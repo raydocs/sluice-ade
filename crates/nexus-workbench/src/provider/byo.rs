@@ -217,6 +217,19 @@ impl ApiKeyProvider {
             KeyVendor::Openai => Agent::Codex,
         }
     }
+
+    fn validated_base_url(&self) -> Result<Option<String>, ProviderError> {
+        let Some(raw) = self
+            .setting
+            .base_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return Ok(None);
+        };
+        checked_server_base_url(raw, true).map(Some)
+    }
 }
 
 impl Provider for ApiKeyProvider {
@@ -270,6 +283,7 @@ impl Provider for ApiKeyProvider {
             if agent.coding() != Some(self.agent()) {
                 return Err(not_offered(agent, self.kind()));
             }
+            self.validated_base_url()?;
             crate::agent_launch::prepare_saved_key(cx.request).map_err(ProviderError::Refused)
         })
     }
@@ -286,10 +300,15 @@ impl Provider for ApiKeyProvider {
                 return Err(not_offered(agent, self.kind()));
             }
             let vendor = self.setting.vendor;
+            let base_url = self.validated_base_url()?;
             let secret = read_key(Some(keys), &self.setting.key)
                 .await?
                 .ok_or(ProviderError::KeyMissing(vendor))?;
-            Ok(Credential::VendorKey { vendor, secret })
+            Ok(Credential::VendorKey {
+                vendor,
+                secret,
+                base_url,
+            })
         })
     }
 
@@ -300,16 +319,24 @@ impl Provider for ApiKeyProvider {
     fn probe<'a>(&'a self, cx: &'a HealthContext<'_>) -> BoxFuture<'a, Health> {
         Box::pin(async move {
             let vendor = self.setting.vendor;
+            let custom_base = match self.validated_base_url() {
+                Ok(base) => base,
+                Err(error) => return Health::Setup(error),
+            };
             let key = match read_key(cx.keys, &self.setting.key).await {
                 Ok(Some(key)) => key,
                 Ok(None) => return Health::Setup(ProviderError::KeyMissing(vendor)),
                 Err(error) => return Health::Setup(error),
             };
-            let base = match vendor {
-                KeyVendor::Anthropic => "https://api.anthropic.com/v1",
-                KeyVendor::Openai => "https://api.openai.com/v1",
+            let base = match custom_base {
+                Some(url) if url.ends_with("/v1") => url,
+                Some(url) => format!("{url}/v1"),
+                None => match vendor {
+                    KeyVendor::Anthropic => "https://api.anthropic.com/v1".to_string(),
+                    KeyVendor::Openai => "https://api.openai.com/v1".to_string(),
+                },
             };
-            probe_health(check_models(base, Some(vendor), Some(&key)).await)
+            probe_health(check_models(&base, Some(vendor), Some(&key)).await)
         })
     }
 }
@@ -461,6 +488,7 @@ mod tests {
                 id: InstanceId::new("key:1".into()),
                 vendor: KeyVendor::Anthropic,
                 key: KeyRef::new("reference".into()),
+                base_url: None,
             }],
             servers: vec![ServerSetting {
                 id: InstanceId::new("server:1".into()),
@@ -650,5 +678,80 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn api_key_provider_supports_custom_sluice_base_url() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("server");
+        let addr = listener.local_addr().expect("address");
+        let server = tokio::spawn(async move {
+            let (mut conn, _) = listener.accept().await.expect("probe");
+            let mut buf = vec![0; 1024];
+            let n = conn.read(&mut buf).await.expect("read");
+            let request = std::str::from_utf8(&buf[..n]).expect("HTTP");
+            assert!(request.starts_with("GET /v1/models "));
+            assert!(
+                request
+                    .to_ascii_lowercase()
+                    .contains("x-api-key: byo-fixture-credential-generation-0")
+            );
+            conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await
+                .expect("reply");
+        });
+        let keys: Arc<dyn KeySource> = Arc::new(crate::saved_provider_tests::Keys::default());
+        let base = format!("http://{addr}");
+        let provider = ApiKeyProvider::new(ApiKeySetting {
+            id: InstanceId::new("key:sluice".into()),
+            vendor: KeyVendor::Anthropic,
+            key: KeyRef::new("ref".into()),
+            base_url: Some(base.clone()),
+        });
+        assert_eq!(
+            provider
+                .probe(&HealthContext {
+                    machine: &MachineFacts::default(),
+                    keys: Some(&keys),
+                })
+                .await,
+            Health::Ready
+        );
+        server.await.expect("probe server");
+
+        let request = LaunchRequest {
+            thread_id: "test".into(),
+            agent: SessionAgent::Claude,
+            cwd: ".".into(),
+            model: None,
+            via: Via::Subscription,
+            required_payer: None,
+            provider: Some(provider.id().clone()),
+            account_dir: None,
+            args: vec![],
+            scope: crate::session_scope::SessionScope::Local,
+            prompt_counts: None,
+            memory_sharing: Default::default(),
+        };
+        let launch = LaunchContext {
+            request: &request,
+            route: LaunchRoute::SavedProvider { keys: &keys },
+            program: Path::new("claude"),
+            env: &HashMap::new(),
+            home: None,
+        };
+        let prepared = provider.prepare(SessionAgent::Claude, &launch).await.expect("prepare");
+        let cred = provider
+            .credential(SessionAgent::Claude, &prepared, &launch)
+            .await
+            .expect("cred");
+        assert!(matches!(
+            cred,
+            Credential::VendorKey {
+                vendor: KeyVendor::Anthropic,
+                base_url: Some(ref u),
+                ..
+            } if u == &base
+        ));
     }
 }

@@ -528,6 +528,7 @@ async fn prove_credential_preparation(cwd: &Path) {
         id: InstanceId::new(id),
         vendor,
         key: KeyRef::new("fixture-reference".into()),
+        base_url: None,
     };
     let settings = ProviderSettings {
         api_keys: vec![

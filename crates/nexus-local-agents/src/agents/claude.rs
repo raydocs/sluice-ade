@@ -127,13 +127,18 @@ impl LocalAgentT for Claude {
             Credential::VendorKey {
                 vendor: nexus_providers::KeyVendor::Anthropic,
                 secret,
+                base_url,
             } => {
                 let mut remove = Claude.entry().billing.plan_overrides.to_vec();
                 remove.extend(["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK"]);
+                let url = match base_url.as_deref() {
+                    Some(custom) => Cow::Owned(custom.trim_end_matches('/').to_string()),
+                    None => Cow::Borrowed("https://api.anthropic.com"),
+                };
                 Ok(CredentialEnv {
                     set: vec![
                         ("ANTHROPIC_API_KEY", Cow::Borrowed(secret.expose())),
-                        ("ANTHROPIC_BASE_URL", Cow::Borrowed("https://api.anthropic.com")),
+                        ("ANTHROPIC_BASE_URL", url),
                         ("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", Cow::Borrowed("1")),
                         ("DISABLE_TELEMETRY", Cow::Borrowed("1")),
                     ],
@@ -396,5 +401,68 @@ fn claude_model(env: &mut HashMap<String, String>, model: Option<&str>) {
         && env.get("ANTHROPIC_MODEL").is_none_or(|m| m.is_empty())
     {
         env.insert("ANTHROPIC_MODEL".into(), model.into());
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+    use crate::launch::Route;
+
+    #[test]
+    fn vendor_key_respects_custom_base_url_or_uses_official_default() {
+        let default_cred = Credential::VendorKey {
+            vendor: nexus_providers::KeyVendor::Anthropic,
+            secret: nexus_providers::Secret::new("sk-ant-test".into()),
+            base_url: None,
+        };
+        let (_, default_env) = Claude.launch_with_credential(
+            LaunchOptions {
+                route: Route::Subscription,
+                core_url: "",
+                api_key: "",
+                session_id: "",
+                team: None,
+                model: None,
+                model_catalog: None,
+                web_search: false,
+                args: vec![],
+                env: HashMap::new(),
+            },
+            default_cred,
+        );
+        assert_eq!(
+            default_env.get("ANTHROPIC_BASE_URL").map(String::as_str),
+            Some("https://api.anthropic.com")
+        );
+
+        let sluice_cred = Credential::VendorKey {
+            vendor: nexus_providers::KeyVendor::Anthropic,
+            secret: nexus_providers::Secret::new("sk-ap-sluice".into()),
+            base_url: Some("http://127.0.0.1:3088/".into()),
+        };
+        let (_, sluice_env) = Claude.launch_with_credential(
+            LaunchOptions {
+                route: Route::Subscription,
+                core_url: "",
+                api_key: "",
+                session_id: "",
+                team: None,
+                model: None,
+                model_catalog: None,
+                web_search: false,
+                args: vec![],
+                env: HashMap::new(),
+            },
+            sluice_cred,
+        );
+        assert_eq!(
+            sluice_env.get("ANTHROPIC_BASE_URL").map(String::as_str),
+            Some("http://127.0.0.1:3088")
+        );
+        assert_eq!(
+            sluice_env.get("ANTHROPIC_API_KEY").map(String::as_str),
+            Some("sk-ap-sluice")
+        );
     }
 }

@@ -151,6 +151,7 @@ impl ProviderSettingsStore {
                 id: id.clone(),
                 vendor,
                 key,
+                base_url: None,
             });
             Ok(())
         })?;

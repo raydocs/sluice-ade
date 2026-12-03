@@ -83,6 +83,7 @@ pub enum Credential {
     VendorKey {
         vendor: KeyVendor,
         secret: Secret,
+        base_url: Option<String>,
     },
     Server {
         /// Identifies the local session's provider inside the selected agent.
@@ -152,6 +153,7 @@ mod tests {
             Credential::VendorKey {
                 vendor: KeyVendor::Openai,
                 secret: secret(),
+                base_url: None,
             },
             Credential::Server {
                 provider_id: "test-provider".into(),

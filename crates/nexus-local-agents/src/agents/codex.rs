@@ -118,10 +118,25 @@ impl LocalAgentT for Codex {
             Credential::VendorKey {
                 vendor: nexus_providers::KeyVendor::Openai,
                 secret,
+                base_url,
             } => {
+                let effective_base = match base_url.as_deref() {
+                    Some(custom) => {
+                        let trimmed = custom.trim_end_matches('/');
+                        if trimmed.ends_with("/v1") {
+                            trimmed.to_string()
+                        } else {
+                            format!("{trimmed}/v1")
+                        }
+                    }
+                    None => "https://api.openai.com/v1".to_string(),
+                };
                 let overrides = vec![
                     "model_provider=\"nexus_byo\"".into(),
-                    "model_providers.nexus_byo={name=\"OpenAI\",base_url=\"https://api.openai.com/v1\",env_key=\"NEXUS_API_KEY\",wire_api=\"responses\"}".into(),
+                    format!(
+                        "model_providers.nexus_byo={{name=\"OpenAI\",base_url={},env_key=\"NEXUS_API_KEY\",wire_api=\"responses\"}}",
+                        toml(&effective_base)
+                    ),
                     "forced_login_method=\"api\"".into(),
                     "otel.exporter=\"none\"".into(),
                     NO_SHELL_SNAPSHOT.into(),
@@ -383,6 +398,7 @@ mod key_tests {
         let credential = Credential::VendorKey {
             vendor: nexus_providers::KeyVendor::Openai,
             secret: nexus_providers::Secret::new("sk-test-key".into()),
+            base_url: None,
         };
         let (args, env) = Codex.launch_with_credential(
             LaunchOptions {
@@ -400,6 +416,35 @@ mod key_tests {
             credential,
         );
         assert_snapshot_off(&args, &env, "sk-test-key");
+    }
+
+    #[test]
+    fn an_openai_key_launch_respects_custom_sluice_base_url() {
+        let credential = Credential::VendorKey {
+            vendor: nexus_providers::KeyVendor::Openai,
+            secret: nexus_providers::Secret::new("sk-ap-sluice".into()),
+            base_url: Some("http://127.0.0.1:3088/".into()),
+        };
+        let (args, env) = Codex.launch_with_credential(
+            LaunchOptions {
+                route: Route::Subscription,
+                core_url: "",
+                api_key: "",
+                session_id: "",
+                team: None,
+                model: None,
+                model_catalog: None,
+                web_search: false,
+                args: vec!["app-server".into()],
+                env: HashMap::new(),
+            },
+            credential,
+        );
+        assert_snapshot_off(&args, &env, "sk-ap-sluice");
+        assert!(
+            args.iter().any(|a| a.contains("base_url=\"http://127.0.0.1:3088/v1\"")),
+            "{args:?}"
+        );
     }
 
     #[test]

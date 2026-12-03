@@ -54,6 +54,8 @@ pub struct ApiKeySetting {
     pub id: InstanceId,
     pub vendor: KeyVendor,
     pub key: KeyRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
 }
 
 /// One model server that speaks the OpenAI API.
@@ -81,6 +83,7 @@ mod tests {
                 id: InstanceId::new("k1".into()),
                 vendor: KeyVendor::Anthropic,
                 key: KeyRef::new("provider-key/abc".into()),
+                base_url: None,
             }],
             servers: vec![ServerSetting {
                 id: InstanceId::new("s1".into()),
@@ -125,6 +128,7 @@ mod tests {
                 id: InstanceId::new("k1".into()),
                 vendor: KeyVendor::Openai,
                 key: KeyRef::new("provider-key/abc".into()),
+                base_url: None,
             }],
             servers: vec![ServerSetting {
                 id: InstanceId::new("s1".into()),
@@ -142,6 +146,17 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<ProviderSettings>("{}").expect("reads"),
             ProviderSettings::default()
+        );
+    }
+
+    #[test]
+    fn api_key_base_url_round_trips() {
+        let json = r#"{"id":"k1","vendor":"anthropic","key":"provider-key/abc","baseUrl":"http://127.0.0.1:8080"}"#;
+        let parsed: ApiKeySetting = serde_json::from_str(json).expect("parses");
+        assert_eq!(parsed.base_url.as_deref(), Some("http://127.0.0.1:8080"));
+        assert_eq!(
+            serde_json::from_str::<ApiKeySetting>(&serde_json::to_string(&parsed).expect("json")).expect("round-trip"),
+            parsed
         );
     }
 }

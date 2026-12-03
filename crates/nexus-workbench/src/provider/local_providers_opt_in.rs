@@ -17,12 +17,12 @@ pub struct LocalProviders {
 
 impl LocalProvidersOptIn {
     pub fn from_env(keys: impl FnOnce() -> Arc<dyn KeySource>) -> Self {
-        if std::env::var("NEXUS_BYO_PROVIDERS")
-            .is_ok_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "on" | "1" | "true"))
-        {
-            Self::Enabled(LocalProviders { keys: keys() })
-        } else {
+        let disabled = std::env::var("NEXUS_BYO_PROVIDERS")
+            .is_ok_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "off" | "0" | "false"));
+        if disabled {
             Self::Disabled
+        } else {
+            Self::Enabled(LocalProviders { keys: keys() })
         }
     }
 
