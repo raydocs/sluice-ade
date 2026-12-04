@@ -1,162 +1,149 @@
 <p align="center">
-  <img src="apps/desktop/assets/brand/app-icon.svg" width="96" alt="Sluice">
+  <a href="https://github.com/raydocs/sluice-ade">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/logo-dark.svg">
+      <img src="docs/assets/readme/logo-light.svg" width="260" alt="Sluice ADE">
+    </picture>
+  </a>
 </p>
 
-<h1 align="center">Sluice ADE</h1>
-
-<p align="center"><strong>The open-source AI IDE for ambitious teams.</strong></p>
+<p align="center"><strong>The dedicated Agentic Development Environment built for the Sluice node gateway.</strong></p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.png">
-    <img src="docs/assets/readme/hero-light.png" width="830" alt="The Sluice ADE desktop app: the sidebar with sessions grouped by project, a coding agent session, and the workbench showing uncommitted changes.">
+    <img src="docs/assets/readme/hero-light.png" width="830" alt="Sluice ADE desktop application: workspace sidebar with live Sluice Usage Limits, coding agent thread routed through Sluice Node with Privacy Masking, and the Changes workbench showing uncommitted Rust diffs.">
   </picture>
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-111113?style=flat-square" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/macOS%20%7C%20Linux%20%7C%20Windows-111113?style=flat-square" alt="Runs on macOS, Linux and Windows">
-  <a href="https://github.com/raydocs/sluice-ade"><img src="https://img.shields.io/badge/project-Sluice%20ADE-111113?style=flat-square" alt="Sluice ADE"></a>
+  <a href="https://github.com/raydocs/sluice-ade"><img src="https://img.shields.io/badge/project-Sluice%20ADE-0284C7?style=flat-square" alt="Sluice ADE"></a>
 </p>
 
 <h3 align="center">
-  <a href="https://github.com/raydocs/sluice-ade">Repository</a> &nbsp;·&nbsp;
+  <a href="#quick-start">Quick Start</a> &nbsp;·&nbsp;
+  <a href="#features">Features</a> &nbsp;·&nbsp;
   <a href="docs/SLUICE_ADE_ARCHITECTURE.md">Architecture</a> &nbsp;·&nbsp;
   <a href="TRADEMARKS.md">Trademarks</a> &nbsp;·&nbsp;
-  <a href="CONTRIBUTING.md">Contribute</a>
+  <a href="CONTRIBUTING.md">Contributing</a>
 </h3>
 
-Sluice (Sluice ADE) is a native Agentic Development Environment for running coding agents (Claude Code, Codex, Cursor, OpenCode, and Antigravity) side by side on your local machine or connected Sluice nodes, backed by the Sluice gateway bridge (`sluice-bridge`) and `~/.sluice` local state.
+Sluice ADE is a native, GPU-accelerated Agentic Development Environment for running coding agents (Claude Code, Codex, Cursor, OpenCode, and Antigravity) side by side on your local machine or connected Sluice nodes. Every session gets an integrated workbench with diffs, files, terminals, and browser preview, backed by the [`sluice-bridge`](crates/sluice-bridge) node gateway adapter with unified 5h/7d **Sluice Usage Limits**, reversible local privacy masking, and private `~/.sluice` local state (`0700` dirs / `0600` files).
 
-> **Upstream attribution**: Sluice ADE is an independent, unofficial fork of [nexus-xyz/nexus](https://github.com/nexus-xyz/nexus) rebranded in accordance with [TRADEMARKS.md](TRADEMARKS.md) while preserving the MIT `LICENSE` and `NOTICE`. It is not affiliated with or endorsed by Nexus.
+> **Upstream attribution**: Sluice ADE is an independent, unofficial derivative fork of [nexus-xyz/nexus](https://github.com/nexus-xyz/nexus) rebranded as **Sluice** in accordance with [TRADEMARKS.md](TRADEMARKS.md) while preserving the MIT [LICENSE](LICENSE) and [NOTICE](NOTICE). It is not affiliated with, sponsored by, or endorsed by Nexus Laboratories.
 
-This repository holds the native desktop app (`sluice-desktop` / `Sluice.app`), the `sluice` command line, the `sluice-bridge` gateway adapter, and the mobile companion app.
-The desktop app draws its interface on the GPU with [GPUI](https://www.gpui.rs), the UI framework behind the Zed editor.
+This repository holds the native desktop app (`sluice-desktop` / `Sluice.app` / `sluice-desktop-helper`), the `sluice` command-line tool, the `sluice-bridge` node gateway adapter, and the `apps/mobile` companion app. The desktop interface renders directly on the GPU with [GPUI](https://www.gpui.rs).
 
-<!--
-  Demo video goes here: a short GIF or MP4 of one session from prompt to merged pull request.
-  Put the file under docs/assets/readme/ and embed it with a relative path.
--->
+## Quick Start
 
-## Install
-
-**Desktop app.** Download a package for your platform from the [download page](https://nexus.inc/download),
-or install it with one command.
-
-On macOS or Linux:
+Build the fast binaries (`sluice`, `sluice-desktop`, `sluice-desktop-helper`, and `sluice-bridge`) from the repository root:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nexus-xyz/nexus/main/apps/desktop/packaging/install/install.sh | sh
+cargo build -p sluice-bridge -p nexus-cli -p nexus-desktop-gpui --locked --profile fast
 ```
 
-On Windows, in PowerShell:
-
-```powershell
-irm https://raw.githubusercontent.com/nexus-xyz/nexus/main/apps/desktop/packaging/install/install.ps1 | iex
-```
-
-The command installs the latest stable release and checks its SHA-256. Run it again to update.
-
-**Command line.** Install the `nexus` command on macOS or Linux:
+Start the local Sluice bridge daemon (listens on loopback and persists state in `~/.sluice` with `0700`/`0600` permissions):
 
 ```sh
-curl -fsSL https://nexus.inc/install.sh | bash
+SLUICE_BRIDGE_LISTEN="127.0.0.1:3188" \
+SLUICE_STATE_DIR="$HOME/.sluice" \
+  ./target/fast/sluice-bridge
 ```
 
-On Windows, in PowerShell:
+Launch Sluice Desktop and sign in from the CLI in another terminal:
 
-```powershell
-irm https://api.nexus.inc/install.ps1 | iex
+```sh
+SLUICE_URL="http://127.0.0.1:3188" \
+CEF_PATH="$HOME/.cache/nexus-cef" \
+  ./target/fast/sluice-desktop
+
+# Optional: authenticate the sluice CLI against the same gateway
+SLUICE_URL="http://127.0.0.1:3188" ./target/fast/sluice auth login
 ```
 
-**Phone.** [The mobile app](#the-mobile-app) is in `apps/mobile`, and you can build it from this repository.
-
-You need a Nexus account to sign in. The app talks to the Nexus Gateway through the `nexus-client` crate.
-Point it at another Gateway with the `NEXUS_URL` environment variable.
+Sluice prefers `SLUICE_*` environment variables (`SLUICE_URL`, `SLUICE_CONFIG`, `SLUICE_API_KEY`, `SLUICE_STATE_DIR`) and accepts legacy `NEXUS_*` fallbacks when present.
 
 ## Features
 
 <table>
 <tr>
 <td width="50%" valign="top">
-  <img src="docs/assets/readme/agents.png" width="100%" alt="The model picker: Auto or a specific agent and model, who pays for the session, the reasoning level and the permissions.">
-  <h3>Every agent, one place</h3>
-  <p>Run Claude Code, Codex, Cursor, OpenCode and Antigravity in parallel sessions. Pick the agent and model per session, and choose who pays: your own plan or your team's budget.</p>
+  <img src="docs/assets/readme/agents.png" width="100%" alt="Sluice model and route picker showing Claude Code, Codex, Cursor, and Antigravity routed via Sluice Node Gateway with 5h quota status and reasoning/permission controls.">
+  <h3>Sluice Node Quota &amp; Routing</h3>
+  <p>Run Claude Code, Codex, Cursor, OpenCode, and Antigravity in parallel sessions. Route models through Auto, your own subscription plan, or your Sluice node gateway with live 5h and 7d usage limit enforcement.</p>
 </td>
 <td width="50%" valign="top">
-  <img src="docs/assets/readme/workbench.png" width="100%" alt="The Changes tab of the workbench, showing the uncommitted diff of a test fix.">
-  <h3>A workbench beside every session</h3>
-  <p>Check the agent's work without leaving the conversation: a browser, terminals, files and changes, and the session's GitHub pull request with its checks, reviews and review threads.</p>
+  <img src="docs/assets/readme/workbench.png" width="100%" alt="Sluice Workbench showing uncommitted Rust changes in crates/sluice-bridge/src/quota.rs and usage_meter.rs.">
+  <h3>Workbench Beside Every Session</h3>
+  <p>Inspect and review every change without leaving the conversation: live diffs, repository files, integrated terminals, embedded CEF web preview, and GitHub pull request checks and review threads.</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-  <img src="docs/assets/readme/sessions.png" width="100%" alt="The sidebar with projects, each listing its sessions, and the team budget left for this month.">
-  <h3>Sessions grouped by project</h3>
-  <p>Every session lives under its project, so you can see at a glance what each agent is working on and pick up where you left off.</p>
+  <img src="docs/assets/readme/sessions.png" width="100%" alt="Sluice sidebar showing project-grouped sessions alongside the live Sluice Usage Limit meter and ~/.sluice profile indicator.">
+  <h3>Project Sessions &amp; Live Usage Limits</h3>
+  <p>Keep sessions organized by repository and track real-time Sluice node quota consumption and reset countdowns directly in the sidebar meter.</p>
 </td>
 <td width="50%" valign="top">
-  <img src="docs/assets/readme/anywhere.png" width="100%" alt="The menu that picks where a session runs: this computer or a cloud machine.">
-  <h3>On your computer or in the cloud</h3>
-  <p>Run a session on this computer, with your files and tools, or on a cloud machine that keeps working when your laptop sleeps.</p>
+  <img src="docs/assets/readme/anywhere.png" width="100%" alt="Sluice execution target selector offering local computer worktrees or Sluice Node execution.">
+  <h3>Local Computer or Sluice Node</h3>
+  <p>Run sessions locally inside isolated Git worktrees with reversible privacy masking in <code>sluice-bridge</code>, or route execution across connected Sluice nodes.</p>
 </td>
 </tr>
 </table>
 
-**Also in the box:**
+**Also included:**
 
-- **Follow from your phone.** The phone app lists the same sessions as the desktop, so you can answer an agent or allow a command from anywhere.
-- **Sign in once.** A browser-approved device flow, with the token kept in the operating system's credential store.
-- **Chat with models.** Answers stream as Markdown with code highlighting. Pick a model, or leave it on Auto.
-- **Always one shortcut away.** The app lives in the tray or menu bar, and opens a small ask window from a global shortcut.
-- **Open source.** The desktop app, the command line and the mobile app are MIT licensed.
+- **Follow from mobile.** The React Native companion app in `apps/mobile` (`sluice://`) connects to your Sluice gateway to monitor sessions and approve actions remotely.
+- **Browser-approved device sign-in.** Local loopback device flow (`sluice-bridge /device`) with credentials stored in your OS Keychain (`dev.sluice.desktop`) or `0600` local state under `~/.sluice`.
+- **Chat with multiple models.** Streaming Markdown answers with syntax highlighting, Auto routing, or pinned provider/model overrides.
+- **Quick-ask tray integration.** Lives in your macOS menu bar or desktop tray (`Sluice.app`) for instant session capture via global shortcut.
+- **MIT open source.** All Sluice ADE crates and apps in this repository remain MIT licensed.
 
 ## How it works
 
-The app is one Rust crate that draws its windows with GPUI. A root `Workspace` view holds the sidebar, the main area,
-the side pane and the overlays. Calls to the Gateway go through `nexus-client`. Coding sessions, the workbench and
-the shared host service live in the `nexus-workbench`, `nexus-host` and `nexus-remote` crates. Embedded web pages run
-in CEF, in a separate web host process, so a page crash does not stop the app. [ARCHITECTURE.md](ARCHITECTURE.md)
-maps the repository, and the [contributor guide](docs/guides/contributing.md) says where code goes.
+Sluice ADE is organized into modular Rust crates and native binaries while retaining internal `crates/nexus-*` package names for clean upstream rebase tracking:
+
+- **`apps/desktop`** (`nexus-desktop-gpui`, binary `sluice-desktop` & `sluice-desktop-helper`): GPUI desktop UI, sidebar, workbench, tray, deep links (`sluice://`), and out-of-process CEF browser integration.
+- **`apps/cli`** (`nexus-cli`, binary `sluice`): Terminal workflows, agent launchers, recordings helper, and gateway auth/status management.
+- **`crates/sluice-bridge`** (binary `sluice-bridge`): Local Sluice node gateway adapter handling `/v1/sluice/usage` quota reconciliation, `/v1/allowance`, reversible local privacy masking, and `~/.sluice` persisted state.
+- **`crates/nexus-*`**: Shared core client, host service, workbench state machine, and local agent integrations (`nexus-client`, `nexus-desktop-core`, `nexus-workbench`, `nexus-host`, `nexus-remote`).
+
+See [docs/SLUICE_ADE_ARCHITECTURE.md](docs/SLUICE_ADE_ARCHITECTURE.md), [ARCHITECTURE.md](ARCHITECTURE.md), and the [contributor guide](docs/guides/contributing.md) for layout rules.
 
 ## Build from source
 
-You need Rust 1.97, installed with [rustup](https://rustup.rs). `rust-toolchain.toml` pins it, so rustup installs it
-the first time you run `cargo` in the repository.
-
-Then install the system packages for your platform.
+You need Rust installed via [rustup](https://rustup.rs) matching `rust-toolchain.toml`, plus platform system dependencies:
 
 | Platform | What to install |
 | --- | --- |
 | macOS | Xcode command line tools (`xcode-select --install`), then `brew install cmake ninja` |
 | Linux (Debian, Ubuntu) | `sudo apt install build-essential clang cmake libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libvulkan1 ninja-build libasound2-dev libgtk-3-dev libayatana-appindicator3-dev` |
-| Linux (Arch) | `sudo pacman -S base-devel clang cmake fontconfig freetype2 wayland libxkbcommon libxkbcommon-x11 libxcb vulkan-icd-loader ninja alsa-lib gtk3 libayatana-appindicator`, plus your GPU's Vulkan driver |
+| Linux (Arch) | `sudo pacman -S base-devel clang cmake fontconfig freetype2 wayland libxkbcommon libxkbcommon-x11 libxcb vulkan-icd-loader ninja alsa-lib gtk3 libayatana-appindicator`, plus your GPU Vulkan driver |
 | Windows | Microsoft C++ Build Tools ("Desktop development with C++") and Ninja |
 
-Build and run from the repository root:
+Run the release build from the repository root:
 
 ```sh
-cargo run -p nexus-desktop-gpui --locked --release
+cargo run -p nexus-desktop-gpui --bin sluice-desktop --locked --release
 ```
 
-The first build takes several minutes. Use the committed `Cargo.lock`.
-A debug build of GPUI is much slower, so use `--release` to judge how the app feels.
-
-For a faster edit loop, use the `fast` profile:
+For faster local iteration, use the `fast` profile:
 
 ```sh
-cargo run -p nexus-desktop-gpui --locked --profile fast
+cargo run -p nexus-desktop-gpui --bin sluice-desktop --locked --profile fast
 ```
 
-Two optional settings save time when you build more than once:
+Two optional environment variables speed up repeated local builds:
 
-- `CEF_PATH=$HOME/.cache/nexus-cef` shares one download of the embedded browser (CEF) between checkouts.
-- `NEXUS_BUILD_SHA=local` stops each commit from rebuilding the app for its version string.
+- `CEF_PATH=$HOME/.cache/nexus-cef` reuses a single downloaded Chromium Embedded Framework (CEF) bundle across checkouts.
+- `NEXUS_BUILD_SHA=local` avoids recompiling version-stamped targets on every local commit.
 
 ## The mobile app
 
-`apps/mobile` is Nexus for iPhone and Android: an Expo (React Native) app on the same Gateway, through the TypeScript
-kit in `packages/kit`. [apps/mobile/README.md](apps/mobile/README.md) describes it.
+`apps/mobile` is the Expo (React Native) companion app configured for Sluice (`slug: sluice`, scheme `sluice://`) using the TypeScript workspace kit in `packages/kit`:
 
 ```sh
 cd apps/mobile
@@ -164,49 +151,19 @@ npm ci
 npx expo run:ios       # needs Xcode; or run:android with Android Studio
 ```
 
-The store accounts, the Nexus icon and Nexus's own hosts are not in this repository. `app.config.ts` reads the
-accounts and hosts from the environment (`NEXUS_MOBILE_*`), so a build from here runs under your own, with Expo's
-default icon.
-
-The kit's and the app's tests run at the repository root:
+Configure mobile gateway endpoints via `apps/mobile/app.config.ts` and environment variables (`SLUICE_URL` / `NEXUS_MOBILE_*`). Repository TypeScript and Vitest checks run from the root:
 
 ```sh
 npm ci
-npm test                                 # vitest: packages/kit and apps/mobile
+npm test
 npm run typecheck:kit
 (cd apps/mobile && npm run typecheck)
 ```
 
-Nexus's store builds come from a run by hand on `main` (`.github/workflows/mobile-release.yml`), which makes the
-`mobile-v*` tag. Anyone with write access starts one (`apps/mobile/README.md`, "Releases").
-
-### The kit as a dependency
-
-Other repositories depend on `@nexus/kit` at a fixed commit of this repository. Each push to `main` that changes
-`packages/kit` publishes the release `kit-<commit sha>`, with `npm pack` of the kit as its asset `nexus-kit.tgz`
-(`.github/workflows/kit-release.yml`). A repository pins it in its `package.json` and lets its lockfile record the
-asset's integrity:
-
-```json
-"@nexus/kit": "https://github.com/nexus-xyz/nexus/releases/download/kit-<commit sha>/nexus-kit.tgz"
-```
-
-To bump a pin, change the sha to a newer `kit-*` release and run `npm install`.
-GitHub marks each `kit-*` release as a prerelease, which sets it apart from the apps on the Releases tab. The download URL is the same.
-
 ## Contributing
 
-We welcome bug reports, fixes and features. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
-All participants follow the [Code of Conduct](CODE_OF_CONDUCT.md).
-For help, see [SUPPORT.md](SUPPORT.md). To find release notes, see [CHANGELOG.md](CHANGELOG.md).
-To report a security problem, follow [SECURITY.md](SECURITY.md).
-What the app sends over the network, and how to turn usage data off, is in [PRIVACY.md](PRIVACY.md).
-Project decisions are described in [GOVERNANCE.md](GOVERNANCE.md).
+Bug reports, fixes, and pull requests are welcome at [github.com/raydocs/sluice-ade](https://github.com/raydocs/sluice-ade). Please read [CONTRIBUTING.md](CONTRIBUTING.md) and follow the [Code of Conduct](CODE_OF_CONDUCT.md). See [SUPPORT.md](SUPPORT.md), [CHANGELOG.md](CHANGELOG.md), [SECURITY.md](SECURITY.md), [PRIVACY.md](PRIVACY.md), and [GOVERNANCE.md](GOVERNANCE.md) for project policies.
 
 ## License
 
-Nexus Desktop, the command line and the mobile app are licensed under the [MIT license](LICENSE).
-Third-party code keeps its own license. Its notices are in [NOTICE](NOTICE).
-The Nexus name and logo are not covered by that license. See [TRADEMARKS.md](TRADEMARKS.md).
-The screenshots in `docs/assets/readme/` use demo data. Where they show other companies' agent logos, it is only to
-name the agents the app runs. Those logos belong to their owners.
+Sluice ADE is licensed under the [MIT license](LICENSE), preserving upstream notices in [NOTICE](NOTICE) and following [TRADEMARKS.md](TRADEMARKS.md). Third-party agent names and marks shown in documentation refer solely to the external coding agents supported by the workspace and remain the property of their respective owners.

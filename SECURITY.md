@@ -2,10 +2,9 @@
 
 ## Report a vulnerability
 
-Do not open a public issue for a security problem. Report it in private, in one of two ways:
+Do not open a public issue for a security problem. Report it in private via GitHub:
 
-- Use GitHub private vulnerability reporting. Open the repository's Security tab and choose "Report a vulnerability".
-- Email <security@nexus.inc>.
+- Use GitHub private vulnerability reporting on [raydocs/sluice-ade](https://github.com/raydocs/sluice-ade/security/advisories/new). Open the repository's **Security** tab and choose **"Report a vulnerability"**.
 
 Include what you found, the version or commit, your platform, and steps to reproduce it.
 A proof of concept helps. Do not include other people's data.
@@ -34,11 +33,9 @@ Good faith means that you:
 
 ## Scope
 
-In scope: the code in this repository, built or installed and run on your own computers.
+In scope: the code in this repository (`sluice-desktop`, `sluice`, `sluice-bridge`, and companion apps), built or installed and run on your own computers.
 
-Out of scope: the Nexus Gateway and every other server or system that we run. Do not test them. Normal use of
-the app with your own account is fine. If you find a problem in a server while you use the app, report it through
-the same channels, and we will route it.
+Out of scope: any third-party hosted infrastructure or external upstream providers. Test against local mock servers or your own Sluice gateway instances only.
 
 ## Supported versions
 

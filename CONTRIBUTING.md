@@ -1,11 +1,11 @@
-# Contributing to Nexus Desktop
+# Contributing to Sluice ADE
 
 Thanks for helping. This guide says how to set up, what we expect in a pull request, and how to sign your work.
 By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Before you start
 
-- Search the [issues](https://github.com/nexus-xyz/nexus/issues) first. Someone may have reported it already.
+- Search the [issues](https://github.com/raydocs/sluice-ade/issues) first. Someone may have reported it already.
 - For a bug, open an issue with steps to reproduce, your platform and the app version.
 - For a large change or a new feature, open an issue and agree on the approach before you write code.
 - For a security problem, do not open an issue. Follow [SECURITY.md](SECURITY.md).
@@ -16,7 +16,7 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 Follow "Build from source" in the [README](README.md). Then run the app in the `fast` profile:
 
 ```sh
-cargo run -p nexus-desktop-gpui --locked --profile fast
+cargo run -p nexus-desktop-gpui --bin sluice-desktop --locked --profile fast
 ```
 
 rustup installs the Rust version that `rust-toolchain.toml` pins on first use.
@@ -94,4 +94,4 @@ We aim to give a first response within a few working days.
 
 ## Help
 
-Ask questions in [GitHub Discussions](https://github.com/nexus-xyz/nexus/discussions).
+Open an issue at [GitHub Issues](https://github.com/raydocs/sluice-ade/issues).
