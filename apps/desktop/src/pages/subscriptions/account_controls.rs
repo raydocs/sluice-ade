@@ -26,7 +26,7 @@ pub(super) fn select(
 
 pub(super) fn login_script(agent: SessionAgent, account: Option<&Path>, cache: &Path) -> Result<PathBuf, String> {
     let login = terminal_window::login_command(agent.as_str())
-        .ok_or_else(|| format!("Nexus cannot sign in {}.", agent.as_str()))?;
+        .ok_or_else(|| format!("Sluice cannot sign in {}.", agent.as_str()))?;
     let directory = account.map(|dir| dir.to_string_lossy().into_owned());
     let env = directory
         .as_deref()

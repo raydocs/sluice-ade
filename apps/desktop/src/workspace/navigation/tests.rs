@@ -681,13 +681,13 @@ fn prompt_links_in_local_explain_the_account_requirement_without_waiting_for_sig
         );
         assert_eq!(
             workspace.notices.read(cx).current().map(|notice| notice.text.as_str()),
-            Some("Sign in to Nexus, then open the link again.")
+            Some("Sign in to Sluice, then open the link again.")
         );
         let before = backend.calls.lock().unwrap().len();
         workspace.arrived(crate::links::Arrival::Link("nexus://new?prompt=old".into()), window, cx);
         assert_eq!(
             workspace.notices.read(cx).current().map(|notice| notice.text.as_str()),
-            Some("Sign in to Nexus, then open the link again.")
+            Some("Sign in to Sluice, then open the link again.")
         );
         assert!(workspace.pending_links.is_empty());
         assert_eq!(backend.calls.lock().unwrap().len(), before);

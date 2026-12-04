@@ -422,7 +422,7 @@ impl AccountGateway {
     }
 }
 
-const ACCOUNT_CONTROL_REASON: &str = "Sign in to Nexus to use this.";
+const ACCOUNT_CONTROL_REASON: &str = "Sign in to Sluice to use this.";
 
 impl Workspace {
     pub(super) fn account_gateway(&self) -> Option<AccountGateway> {

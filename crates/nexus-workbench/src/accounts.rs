@@ -39,7 +39,7 @@ pub const SERVICE_CALL: &str = "host_accounts";
 pub fn account_variable(agent: SessionAgent) -> Option<&'static str> {
     match agent.kind() {
         SessionKind::Coding(coding) => coding.entry().profile.var,
-        SessionKind::Nexus => Some("NEXUS_CONFIG_DIR"),
+        SessionKind::Nexus => Some("SLUICE_CONFIG_DIR"),
     }
 }
 
@@ -63,13 +63,14 @@ pub fn profile_dir(agent: SessionAgent, home: &Path, env: &dyn Fn(&str) -> Optio
         SessionKind::Nexus => account_variable(agent)
             .and_then(env)
             .filter(|dir| !dir.is_empty())
+            .or_else(|| env("NEXUS_CONFIG_DIR").filter(|dir| !dir.is_empty()))
             .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".nexus")),
+            .unwrap_or_else(|| home.join(".sluice")),
     }
 }
 
 pub(crate) fn plan(agent: SessionAgent) -> &'static str {
-    agent.coding().map_or("Nexus", |coding| coding.entry().identity.plan)
+    agent.coding().map_or("Sluice", |coding| coding.entry().identity.plan)
 }
 
 /// The data folder of the Desktop app and its background service.
@@ -82,7 +83,7 @@ pub fn desktop_data_dir(home: Option<&Path>, env: &dyn Fn(&str) -> Option<PathBu
     } else {
         nonempty("XDG_DATA_HOME").or_else(|| home.map(|home| home.join(".local/share")))
     };
-    base.map(|base| base.join("xyz.nexus.desktop"))
+    base.map(|base| base.join("dev.sluice.desktop"))
 }
 
 pub fn memory_profiles(
@@ -370,7 +371,7 @@ mod tests {
             (SessionAgent::Claude, ".claude"),
             (SessionAgent::Codex, ".codex"),
             (SessionAgent::Antigravity, ".gemini/antigravity-cli"),
-            (SessionAgent::Nexus, ".nexus"),
+            (SessionAgent::Nexus, ".sluice"),
         ] {
             assert_eq!(profile_dir(agent, home, &|_| None), home.join(folder));
             assert_eq!(profile_dir(agent, home, &|_| Some(String::new())), home.join(folder));
@@ -398,7 +399,7 @@ mod tests {
     fn account_variables_come_from_the_catalog_and_agy_has_none() {
         assert_eq!(account_variable(SessionAgent::Claude), Some("CLAUDE_CONFIG_DIR"));
         assert_eq!(account_variable(SessionAgent::Codex), Some("CODEX_HOME"));
-        assert_eq!(account_variable(SessionAgent::Nexus), Some("NEXUS_CONFIG_DIR"));
+        assert_eq!(account_variable(SessionAgent::Nexus), Some("SLUICE_CONFIG_DIR"));
         // agy's catalog entry has `profile.var: None`: its folder is always under the home folder.
         assert_eq!(account_variable(SessionAgent::Antigravity), None);
         // The previous desktop app's name for agy is unchanged.

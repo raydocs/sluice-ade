@@ -450,7 +450,7 @@ impl Render for PrivacyPage {
         let (outer, mut page) = frame(
             "assistant-privacy",
             "Privacy",
-            "Two switches that stop everything, and what Nexus can see per account.",
+            "Two switches that stop everything, and what Sluice can see per account.",
             880.,
             palette,
         );
@@ -534,7 +534,7 @@ impl Render for PrivacyPage {
         if ready.rows.is_empty() && ready.view.accounts_error.is_none() {
             see = see.child(ui::empty(
                 "No accounts are connected",
-                "Nexus reads nothing outside Nexus until you connect an account.",
+                "Sluice reads nothing outside Sluice until you connect an account.",
                 palette,
             ));
         } else {

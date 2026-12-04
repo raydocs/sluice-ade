@@ -205,7 +205,7 @@ impl Workspace {
                 } else {
                     match session.via {
                         Via::Subscription => crate::pages::subscriptions::plan_payer(session.agent),
-                        Via::Nexus => "Nexus Gateway · API".to_string(),
+                        Via::Nexus => "Sluice Gateway · API".to_string(),
                     }
                 },
             ),
@@ -234,7 +234,7 @@ impl Workspace {
                     .gap(px(4.))
                     .child(head("Cost", usd_rounded_cents(session.cost_usd)))
                     .child(quiet(if session.saved_provider {
-                        "The saved provider handles billing. This session sends no usage to Nexus Gateway.".into()
+                        "The saved provider handles billing. This session sends no usage to Sluice Gateway.".into()
                     } else if session.via == Via::Subscription {
                         "Your plan pays for model calls; this is the agent's estimate.".into()
                     } else {

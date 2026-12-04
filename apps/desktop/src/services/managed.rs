@@ -90,7 +90,7 @@ pub fn pinned_target(policy: &Policy, orgs: &Value) -> Result<Option<String>, St
 pub fn forced_names(policy: &Policy) -> Vec<&'static str> {
     let name = |forced: &str| match forced {
         key::GATEWAY_URL => Some("Gateway"),
-        key::NEXUS_UI_URL => Some("Nexus UI address"),
+        key::NEXUS_UI_URL => Some("Sluice UI address"),
         key::ORGANIZATION => Some("Organization"),
         key::ALLOW_ORGANIZATION_SWITCHING => Some("Switching organizations"),
         key::ALLOW_LOCAL_CACHE => Some("Saving on this computer"),

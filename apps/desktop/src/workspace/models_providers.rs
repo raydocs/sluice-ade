@@ -81,7 +81,7 @@ const PROFILES: &[(&str, Profile)] = &[
     (
         "baseten",
         Profile {
-            about: "Serves open-weight models through its Model APIs. Nexus calls it for DeepSeek's models.",
+            about: "Serves open-weight models through its Model APIs. Sluice calls it for DeepSeek's models.",
             founded: None,
             hq: Some("San Francisco"),
             site: Some("https://www.baseten.co"),
@@ -90,7 +90,7 @@ const PROFILES: &[(&str, Profile)] = &[
     (
         "deepinfra",
         Profile {
-            about: "Serves open-weight models through an OpenAI-compatible API. Nexus will call it for DeepSeek's \
+            about: "Serves open-weight models through an OpenAI-compatible API. Sluice will call it for DeepSeek's \
                     models.",
             founded: None,
             hq: Some("Palo Alto"),
@@ -100,7 +100,7 @@ const PROFILES: &[(&str, Profile)] = &[
     (
         "google",
         Profile {
-            about: "Serves its Gemini models through the Gemini API. Nexus will call it for Gemini 3.8 Flash.",
+            about: "Serves its Gemini models through the Gemini API. Sluice will call it for Gemini 3.8 Flash.",
             founded: None,
             hq: Some("Mountain View"),
             site: Some("https://ai.google.dev"),
@@ -109,7 +109,7 @@ const PROFILES: &[(&str, Profile)] = &[
     (
         "typesafe",
         Profile {
-            about: "Serves typed decisions (POST /v1/decisions) through its model Jev, on Nexus's own key for every \
+            about: "Serves typed decisions (POST /v1/decisions) through its model Jev, on Sluice's own key for every \
                     organization, each charged at list price.",
             founded: None,
             hq: None,
@@ -156,10 +156,10 @@ const ACTIVE: Hsla = Hsla {
     a: 1.,
 };
 
-pub(super) const INTRO: &str = "The providers Nexus Gateway calls on your behalf: who they are, how they charge beyond \
+pub(super) const INTRO: &str = "The providers Sluice Gateway calls on your behalf: who they are, how they charge beyond \
                                 each model's input and output price, and the models each serves today.";
 const FOOTER: &str =
-    "Rates: Nexus Gateway's catalog, the provider's list prices. Models and prices: Nexus Gateway, live.";
+    "Rates: Sluice Gateway's catalog, the provider's list prices. Models and prices: Sluice Gateway, live.";
 
 /// The models a provider serves today, in Gateway's order: supported ones whose provider is it.
 pub(super) fn served<'a>(models: &'a [CatalogModel], provider: &str) -> Vec<&'a CatalogModel> {
@@ -221,7 +221,7 @@ pub(super) fn stats(provider: &Provider, models: usize) -> [(&'static str, Strin
         ("Cache read", cache_read.0, cache_read.1),
         ("Cache write", cache_write.0, cache_write.1),
         ("Web search", web_search.0, web_search.1),
-        ("Models on Nexus", models.to_string(), host),
+        ("Models on Sluice", models.to_string(), host),
     ]
 }
 
@@ -330,7 +330,7 @@ fn section(provider: &Provider, models: &[&CatalogModel], palette: Palette) -> D
             .text_size(px(13.))
             .text_color(palette.faint)
             .child(if provider.status == Status::Inactive {
-                "No models yet: Nexus Gateway does not call this provider until its models are in the catalog."
+                "No models yet: Sluice Gateway does not call this provider until its models are in the catalog."
             } else {
                 "No models listed for this provider."
             })

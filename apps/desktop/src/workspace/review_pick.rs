@@ -147,7 +147,7 @@ impl Workspace {
             return;
         }
         let Some(runs) = self.runs(&project) else {
-            self.code_form.review.pulls = Some(Err("The Nexus app runs the sessions: review from there.".into()));
+            self.code_form.review.pulls = Some(Err("The Sluice app runs the sessions: review from there.".into()));
             return;
         };
         self.code_form.review.project = Some(project.clone());

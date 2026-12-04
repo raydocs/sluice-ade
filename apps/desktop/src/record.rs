@@ -143,7 +143,7 @@ mod tests {
     fn recordings_go_to_the_shared_data_folder_named_for_this_build() {
         if let Some(data) = crate::paths::data_dir() {
             assert_eq!(folder(), Some(data.join("recordings")));
-            assert!(data.ends_with("xyz.nexus.desktop"));
+            assert!(data.ends_with("dev.sluice.desktop"));
         }
         assert!(app_name().starts_with("desktop/"));
         if !cfg!(target_os = "macos") {

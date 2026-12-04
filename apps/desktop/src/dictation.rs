@@ -55,7 +55,7 @@ impl Problem {
     /// The line under the composer (`dictation.ts`'s messages).
     pub fn message(self) -> &'static str {
         match self {
-            Problem::Denied => "Nexus can't use the microphone.",
+            Problem::Denied => "Sluice can't use the microphone.",
             Problem::NoMicrophone => "No microphone found.",
             Problem::Unavailable => "Dictation isn't available here.",
             Problem::Failed => "Dictation stopped. Try again.",

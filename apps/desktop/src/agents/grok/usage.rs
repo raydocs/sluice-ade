@@ -14,7 +14,7 @@ pub(super) fn details(agent: &Grok, plan: &PlanUsage, now: i64) -> Option<PlanUs
     let (has_limit, note) = match plan.limits.first() {
         None if plan.fetched_at.is_some() => {
             let help = agent.plan_usage_help().unwrap_or_default();
-            (false, format!("Nexus can't read this Grok plan's usage yet. {help}"))
+            (false, format!("Sluice can't read this Grok plan's usage yet. {help}"))
         }
         None => (false, "Run `grok` in a terminal to load your Grok plan usage.".into()),
         Some(limit) if limit.resets_at.is_some_and(|at| at <= now) => (
@@ -80,7 +80,7 @@ mod tests {
         assert!(!unsupported.has_limit);
         assert_eq!(
             unsupported.note,
-            "Nexus can't read this Grok plan's usage yet. Run `grok` in a terminal, then type `/usage` to see it."
+            "Sluice can't read this Grok plan's usage yet. Run `grok` in a terminal, then type `/usage` to see it."
         );
 
         plan.limits.push(Limit {

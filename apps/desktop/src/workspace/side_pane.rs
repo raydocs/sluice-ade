@@ -193,13 +193,13 @@ pub(crate) struct RetainedPrivateTerminals {
 }
 
 /// Why a window does not take an agent's browser call (`Workspace::browser_refusal`).
-pub(crate) const BROWSER_SIGNED_OUT: &str = "Sign in to Nexus in a window to use the browser.";
-pub(crate) const BROWSER_NOT_READ: &str = "The Nexus window is still reading its sessions. Try again shortly.";
+pub(crate) const BROWSER_SIGNED_OUT: &str = "Sign in to Sluice in a window to use the browser.";
+pub(crate) const BROWSER_NOT_READ: &str = "The Sluice window is still reading its sessions. Try again shortly.";
 pub(crate) const BROWSER_OTHER_ORG: &str =
-    "No Nexus window is signed in to this session's organization. Sign in to it to use the browser.";
-pub(crate) const BROWSER_NO_SESSION: &str = "No Nexus window holds this session.";
+    "No Sluice window is signed in to this session's organization. Sign in to it to use the browser.";
+pub(crate) const BROWSER_NO_SESSION: &str = "No Sluice window holds this session.";
 pub(crate) const BROWSER_NO_SERVER_SESSION: &str =
-    "No Nexus window holds this server session. Check that the server is connected in Settings › Remote servers.";
+    "No Sluice window holds this server session. Check that the server is connected in Settings › Remote servers.";
 
 /// Plain local Code pages waiting for their exact store reader; no old native view survives.
 struct ParkedBrowser {
@@ -950,7 +950,7 @@ impl Workspace {
             return Err("This folder is on a server.".into());
         }
         let Some(code) = &self.code else {
-            return Err("The Nexus app's sessions aren't on this computer.".into());
+            return Err("The Sluice app's sessions aren't on this computer.".into());
         };
         match scope {
             Scope::Session(id) => code.folder(id),
@@ -3239,7 +3239,7 @@ mod pending_tests {
             let draft = view.id.clone();
             for failed in [false, true] {
                 if failed {
-                    assert!(workspace.pending_failed(&draft, "Sign in to Nexus to start Codex."));
+                    assert!(workspace.pending_failed(&draft, "Sign in to Sluice to start Codex."));
                 }
                 workspace.sync_agents_tool(cx);
                 assert!(workspace.side.agents.is_none(), "a draft has no agent tree to poll");

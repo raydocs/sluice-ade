@@ -1,4 +1,4 @@
-# Nexus Desktop, on GPUI (Zed's GPU UI framework). It is the only desktop app.
+# Sluice Desktop, on GPUI (Zed's GPU UI framework). It is the only desktop app.
 # It reuses the shared Rust client and the desktop crates (README.md).
 [package]
 name = "nexus-desktop-gpui"
@@ -7,15 +7,15 @@ edition = "2024"
 rust-version = "1.94"
 publish = false
 license = "MIT"
-description = "Nexus Desktop on GPUI, over nexus-client and the shared desktop core."
+description = "Sluice Desktop on GPUI, over nexus-client and the shared desktop core."
 
 [[bin]]
-name = "nexus-desktop-gpui"
+name = "sluice-desktop"
 path = "src/main.rs"
 
 # Chromium's helper processes on macOS, a small binary instead of five copies of the app (`src/helper.rs`).
 [[bin]]
-name = "nexus-desktop-gpui-helper"
+name = "sluice-desktop-helper"
 path = "src/helper.rs"
 
 [features]

@@ -68,7 +68,7 @@ pub(crate) fn setup(form: SetupForm, window: &mut Window, cx: &mut App) -> Entit
 pub(crate) fn read_for_picker(cx: &App) -> Task<Result<ProviderSettings, String>> {
     let file = cx.try_global::<LocalStore>().map(|store| store.0.read(cx).file.clone());
     cx.background_executor().spawn(async move {
-        file.ok_or("Nexus could not open its local configuration folder.")?
+        file.ok_or("Sluice could not open its local configuration folder.")?
             .read()
             .map_err(|error| error.to_string())
     })
@@ -86,7 +86,7 @@ pub(crate) fn validate_for_launch(
         (store.file.clone(), store.keys.clone())
     });
     cx.background_executor().spawn(async move {
-        let (file, keys) = source.ok_or("Nexus could not open its local configuration folder.")?;
+        let (file, keys) = source.ok_or("Sluice could not open its local configuration folder.")?;
         let settings = file.read().map_err(|error| error.to_string())?;
         let providers = ProviderSet::from_settings(&settings, &MachineFacts::default(), None, true);
         let provider = providers

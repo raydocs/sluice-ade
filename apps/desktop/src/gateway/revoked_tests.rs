@@ -29,7 +29,7 @@ const EXEMPT: &[&str] = &[
 
 /// Gateway's body for the refusal on `path`, as `ErrorShape::for_path` picks it.
 fn refusal_body(path: &str) -> String {
-    let message = "This version of the Nexus app (0.11.0) was withdrawn. Update Nexus to continue.";
+    let message = "This version of the Sluice app (0.11.0) was withdrawn. Update Sluice to continue.";
     let body = if path.starts_with("/v1/anthropic/") {
         serde_json::json!({ "type": "error", "error": {
             "type": "invalid_request_error", "message": message, "nexus": { "version": "0.11.0", "code": "desktop_revoked" },

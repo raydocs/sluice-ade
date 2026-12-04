@@ -1,8 +1,8 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const OWN: &str = "xyz.nexus.desktop-gpui";
-const OLD: &str = "xyz.nexus.desktop";
+const OWN: &str = "dev.sluice.desktop-gpui";
+const OLD: &str = "dev.sluice.desktop";
 const GATEWAY: &str = "https://api.nexus.inc";
 const DEVICE: &str = "https://api.nexus.inc#e2e-device";
 

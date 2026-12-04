@@ -57,7 +57,7 @@ fn ask_message(org: &str, provider: &str) -> String {
         "a"
     };
     format!(
-        "Could you add {article} {provider} key for {org} in Nexus Gateway? `nexus keys add {}`",
+        "Could you add {article} {provider} key for {org} in Sluice Gateway? `nexus keys add {}`",
         provider.to_lowercase()
     )
 }
@@ -242,7 +242,7 @@ mod tests {
         assert_eq!(what("", "OpenAI"), "Your organization has no OpenAI key yet.");
         assert_eq!(
             ask_message("Acme", "Anthropic"),
-            "Could you add an Anthropic key for Acme in Nexus Gateway? `nexus keys add anthropic`"
+            "Could you add an Anthropic key for Acme in Sluice Gateway? `nexus keys add anthropic`"
         );
         assert!(ask_message("Acme", "Google").starts_with("Could you add a Google key"));
     }

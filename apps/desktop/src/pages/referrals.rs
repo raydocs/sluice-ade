@@ -28,13 +28,13 @@ pub const NATIVE: bool = true;
 
 /// The condition, in the kit's words (`REFERRAL_CONDITION`): the Gateway rewards only a purchase of at least $10 in the
 /// referred person's personal organization.
-const CONDITION: &str = "buys at least $10 of Nexus credits in their personal account";
+const CONDITION: &str = "buys at least $10 of Sluice credits in their personal account";
 
 /// What the page says while Nexus pays no reward (`NO_REWARD` in the kit).
-const NO_REWARD: &str = "Nexus does not pay referral rewards now.";
+const NO_REWARD: &str = "Sluice does not pay referral rewards now.";
 
 /// The reward's other condition (`REFERRAL_EMAIL_CONDITION` in the kit): a reward needs the person's email.
-const EMAIL_CONDITION: &str = "That person needs a confirmed email address on their Nexus account.";
+const EMAIL_CONDITION: &str = "That person needs a confirmed email address on their Sluice account.";
 
 /// A live person Nexus has no email for yet (`EMAIL_PENDING` in the kit).
 const EMAIL_PENDING: &str = "Email pending";
@@ -55,7 +55,7 @@ struct Terms {
 }
 
 /// The last line of every foot.
-const PROGRAM_CHANGES: &str = "Nexus can change or end the program at any time.";
+const PROGRAM_CHANGES: &str = "Sluice can change or end the program at any time.";
 
 /// The foot of the page: the exact condition, the one place the page states it, then that the program can change.
 fn fine_print(offer: &Terms) -> String {
@@ -79,9 +79,9 @@ fn terms(reward: Option<&str>, progress: Option<(u64, u64)>) -> Terms {
     }
     match reward {
         None => Terms {
-            title: "Invite people to Nexus",
+            title: "Invite people to Sluice",
             step: ("No reward now".into(), String::new(), String::new()),
-            condition: format!("{NO_REWARD} This page shows the reward when Nexus pays one."),
+            condition: format!("{NO_REWARD} This page shows the reward when Sluice pays one."),
         },
         Some(reward) => Terms {
             title: "Invite people, earn promotional credit",
@@ -263,14 +263,14 @@ fn invitations_notice(invites: Invitations) -> Option<(&'static str, String)> {
         Invitations::UsedUp(allowed) => Some((
             "You used all your invitations",
             format!(
-                "All {allowed} {} Nexus approved for you are used. Your link admits nobody new until Nexus approves \
+                "All {allowed} {} Sluice approved for you are used. Your link admits nobody new until Sluice approves \
                  more.",
                 invitation_word(allowed)
             ),
         )),
         Invitations::NotApproved => Some((
             "Invitations come by approval",
-            "Nexus is invite-only for now. Your link admits nobody until Nexus approves invitations for you.".into(),
+            "Sluice is invite-only for now. Your link admits nobody until Sluice approves invitations for you.".into(),
         )),
         _ => None,
     }
@@ -366,7 +366,7 @@ fn inviter_name(me: &Value) -> Option<String> {
 fn join_stop(inviter: Option<Option<&str>>) -> (String, String) {
     match inviter {
         Some(Some(name)) => ("They see".into(), format!("{name} invited you")),
-        Some(None) => ("They see".into(), "You’re invited to Nexus".into()),
+        Some(None) => ("They see".into(), "You’re invited to Sluice".into()),
         None => ("They".into(), "sign up".into()),
     }
 }
@@ -424,7 +424,7 @@ fn referral_link(site: &str, code: &str) -> String {
 fn share_on_x(link: &str) -> String {
     format!(
         "https://x.com/intent/post?text={}",
-        encode(&format!("Join me on Nexus: {link}"))
+        encode(&format!("Join me on Sluice: {link}"))
     )
 }
 
@@ -1039,7 +1039,7 @@ mod tests {
         let (title, body) = invitations_notice(used_up).expect("a notice");
         assert_eq!(title, "You used all your invitations");
         assert!(
-            body.starts_with("All 6 invitations Nexus approved for you are used."),
+            body.starts_with("All 6 invitations Sluice approved for you are used."),
             "{body}"
         );
         let figure = invitations_figure(used_up).expect("a figure");
@@ -1066,7 +1066,7 @@ mod tests {
         assert_eq!(
             (older.label, older.value.as_str(), older.unit, older.meter),
             ("Invitations left", "3", None, None),
-            "an older Gateway does not say how many Nexus approved"
+            "an older Gateway does not say how many Sluice approved"
         );
         assert_eq!(invitations_figure(Invitations::Open), None);
     }
@@ -1121,7 +1121,7 @@ mod tests {
             format!("{lead} {picked}")
         };
         assert_eq!(stop(Some(Some("Ada Lovelace"))), "They see Ada Lovelace invited you");
-        assert_eq!(stop(Some(None)), "They see You’re invited to Nexus");
+        assert_eq!(stop(Some(None)), "They see You’re invited to Sluice");
         assert_eq!(stop(None), "They sign up", "before Gateway says who the person is");
     }
 
@@ -1146,7 +1146,7 @@ mod tests {
             fine_print(&paying),
             format!(
                 "You get $1 of promotional credit when a person who joined through your link {CONDITION}. \
-                 {EMAIL_CONDITION} Nexus can change or end the program at any time."
+                 {EMAIL_CONDITION} Sluice can change or end the program at any time."
             )
         );
         assert!(fine_print(&terms(None, None)).starts_with(NO_REWARD));
@@ -1219,7 +1219,7 @@ mod tests {
         assert_eq!(REWARD_NAME, name.to_lowercase());
         let paying = terms(Some("$1"), None);
         for text in [paying.title, paying.condition.as_str()] {
-            assert!(text.contains(REWARD_NAME) && !text.contains("Nexus credit "), "{text}");
+            assert!(text.contains(REWARD_NAME) && !text.contains("Sluice credit "), "{text}");
         }
     }
 

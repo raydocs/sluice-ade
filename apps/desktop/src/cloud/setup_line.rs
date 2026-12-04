@@ -48,14 +48,14 @@ impl Blocker {
 }
 
 /// Why a read failed when Gateway or the provider struggles (503).
-const TROUBLE: &str = "Cloud machines are having trouble right now. Nexus keeps trying.";
+const TROUBLE: &str = "Cloud machines are having trouble right now. Sluice keeps trying.";
 
 /// The line for `blocker` in organization `org` (its display name). `retry` reads the account again.
 pub fn line(blocker: &Blocker, org: &str, retry: Fix) -> SetupLine {
     let what = what(blocker, org);
     match blocker {
         Blocker::Off => SetupLine::new(KEY, Lucide::Cloud, what)
-            .why("Nexus turns them on for each organization.")
+            .why("Sluice turns them on for each organization.")
             .tone(Tone::Info),
         Blocker::Role => SetupLine::new(KEY, Lucide::Cloud, what)
             .fix("Change role", Fix::open(PageId::Members).needs("members.manage"))
@@ -81,7 +81,7 @@ fn what(blocker: &Blocker, org: &str) -> String {
     match blocker {
         Blocker::Off => format!("Cloud machines aren't on for {org}."),
         Blocker::Role => format!("Your role in {org} can't use cloud machines."),
-        Blocker::SignedOut => "Cloud machines need your Nexus sign-in.".into(),
+        Blocker::SignedOut => "Cloud machines need your Sluice sign-in.".into(),
         Blocker::Failed(_) => format!("Couldn't read {org}'s cloud account."),
     }
 }
@@ -99,7 +99,7 @@ pub fn read_again(synced: Result<(), String>, account: CloudAccount) -> Result<C
 fn plain(error: &str) -> String {
     let text = error.trim();
     if text.is_empty() {
-        return "Nexus didn't answer.".into();
+        return "Sluice didn't answer.".into();
     }
     if text.ends_with(['.', '!', '?']) {
         text.to_string()
@@ -145,16 +145,16 @@ mod tests {
             Some(Blocker::Failed(TROUBLE.into()))
         );
         assert_eq!(
-            Blocker::of(&Err("Nexus didn't answer.".into())),
-            Some(Blocker::Failed("Nexus didn't answer.".into()))
+            Blocker::of(&Err("Sluice didn't answer.".into())),
+            Some(Blocker::Failed("Sluice didn't answer.".into()))
         );
     }
 
     #[test]
     fn a_failed_list_is_a_failed_read_only_while_the_account_says_available() {
         assert_eq!(
-            read_again(Err("Nexus did not answer in time".into()), account(None)),
-            Err("Nexus did not answer in time.".into())
+            read_again(Err("Sluice did not answer in time".into()), account(None)),
+            Err("Sluice did not answer in time.".into())
         );
         // A refusal the cloud machines understood is the account's availability already.
         assert_eq!(

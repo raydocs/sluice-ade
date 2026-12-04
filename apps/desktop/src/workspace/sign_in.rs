@@ -342,7 +342,7 @@ impl Workspace {
                 if key_mode {
                     "Sign in with a key"
                 } else {
-                    "Sign in to Nexus"
+                    "Sign in to Sluice"
                 },
                 palette,
             ),
@@ -361,7 +361,7 @@ impl Workspace {
         let editable_gateway = crate::channel::internal() && locked_url().is_none();
         if editable_gateway && form.gateway_open {
             column.push(rise(
-                parts::field("Nexus Gateway", &form.gateway, palette),
+                parts::field("Sluice Gateway", &form.gateway, palette),
                 "gateway",
                 2,
             ));
@@ -616,7 +616,7 @@ impl Workspace {
                     self.byo_entry() && matches!(self.auth, Auth::SignedOut { .. }),
                     |button| {
                         super::first_connection::focusable_connection_control(button, palette.strong)
-                            .aria_label("Change Nexus Gateway")
+                            .aria_label("Change Sluice Gateway")
                             .px(px(2.))
                             .rounded_sm()
                     },

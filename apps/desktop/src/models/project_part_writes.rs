@@ -80,7 +80,7 @@ pub fn row_key(row: &MemberRow) -> String {
 /// Why a write did not save, and whether it was a 403.
 fn refusal(error: &nexus_client::Error, project: &str) -> (String, bool) {
     if offline(error) {
-        return ("Nexus Gateway didn't answer.".into(), false);
+        return ("Sluice Gateway didn't answer.".into(), false);
     }
     match error {
         nexus_client::Error::Core(core) if core.status == 403 => {
@@ -274,7 +274,7 @@ impl ProjectsMode {
                     let (line, refused) = refusal(&error, &project);
                     page.writes.demoted |= refused;
                     page.writes.secret_save = SecretSave::Failed(format!(
-                        "{secret} wasn't saved. {line} Nothing changed, and Nexus didn't keep the value."
+                        "{secret} wasn't saved. {line} Nothing changed, and Sluice didn't keep the value."
                     ));
                 }
             }

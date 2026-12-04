@@ -59,7 +59,7 @@ const SCRIPT: &str = concat!(
         return;
       }
       if (data && data.nexus === 1) {
-        var error = new Error("This works only when the page is open in Nexus.");
+        var error = new Error("This works only when the page is open in Sluice.");
         error.code = "unavailable";
         throw error;
       }
@@ -154,9 +154,9 @@ impl Ask {
     /// What the panel shows while Gateway opens the chat: Nexus UI's `askBoard`.
     pub(super) fn busy(self, board: &str) -> String {
         match self {
-            Ask::Regenerate => format!("Asking Nexus to regenerate {board}…"),
-            Ask::Variants => format!("Asking Nexus for 3 variants of {board}…"),
-            Ask::Keep => format!("Asking Nexus to keep {board}…"),
+            Ask::Regenerate => format!("Asking Sluice to regenerate {board}…"),
+            Ask::Variants => format!("Asking Sluice for 3 variants of {board}…"),
+            Ask::Keep => format!("Asking Sluice to keep {board}…"),
         }
     }
 }

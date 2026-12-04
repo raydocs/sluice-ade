@@ -14,7 +14,7 @@ pub fn name_or_os() -> String {
 
 fn label(name: Option<&str>) -> String {
     name.map(str::to_string)
-        .unwrap_or_else(|| format!("Nexus for desktop on {}", os()))
+        .unwrap_or_else(|| format!("Sluice for desktop on {}", os()))
 }
 
 fn os() -> &'static str {
@@ -69,7 +69,7 @@ mod tests {
 
     #[test]
     fn a_computer_with_no_name_falls_back_to_the_system() {
-        assert_eq!(label(None), format!("Nexus for desktop on {}", os()));
+        assert_eq!(label(None), format!("Sluice for desktop on {}", os()));
     }
 
     #[test]

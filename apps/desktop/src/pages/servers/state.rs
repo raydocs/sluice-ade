@@ -82,12 +82,12 @@ pub fn row_view(facts: &Facts) -> RowView {
             ..view("Reconnecting…", Tone::Busy)
         },
         Status::Connecting { .. } if facts.new => RowView {
-            message: Some("Installing and starting the Nexus host. The first time takes about a minute.".into()),
+            message: Some("Installing and starting the Sluice host. The first time takes about a minute.".into()),
             ..view("Installing…", Tone::Busy)
         },
         Status::Connecting { .. } => view("Connecting…", Tone::Busy),
         Status::Connected { host, .. } if host.org.is_none() => RowView {
-            message: Some("Sessions can't start here until it is signed in to Nexus.".into()),
+            message: Some("Sessions can't start here until it is signed in to Sluice.".into()),
             meta: sessions(facts.busy),
             slot: Some(Slot::SignIn),
             ..view("Not signed in", Tone::Warn)
@@ -103,7 +103,7 @@ pub fn row_view(facts: &Facts) -> RowView {
         },
         Status::NeedsUpdate { host, .. } => RowView {
             message: Some(format!(
-                "It runs Nexus host {}, which this app can't talk to. Nothing starts there until it updates.",
+                "It runs Sluice host {}, which this app can't talk to. Nothing starts there until it updates.",
                 host.version
             )),
             slot: Some(Slot::Update { required: true }),

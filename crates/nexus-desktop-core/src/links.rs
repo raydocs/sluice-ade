@@ -4,8 +4,8 @@
 
 use std::sync::Mutex;
 
-/// The scheme, the phone app's too (`nexus://a/<key>`); this app opens its `new` links.
-pub const SCHEME: &str = "nexus";
+/// The scheme, the phone app's too (`sluice://a/<key>`); this app opens its `new` links.
+pub const SCHEME: &str = "sluice";
 
 /// The longest link kept: a prompt of 8,000 characters, every one percent-encoded from four UTF-8 bytes, fits.
 pub const MAX_LINK: usize = 100_000;
@@ -50,12 +50,12 @@ mod tests {
 
     #[test]
     fn keeps_only_its_own_links_of_a_reasonable_size() {
-        assert!(accepted("nexus://new?prompt=Fix%20the%20build"));
-        assert!(accepted("NEXUS://new"));
+        assert!(accepted("sluice://new?prompt=Fix%20the%20build"));
+        assert!(accepted("SLUICE://new"));
         assert!(!accepted("https://nexus.xyz/new?prompt=x"));
-        assert!(!accepted("nexusx://new"));
+        assert!(!accepted("sluicex://new"));
         assert!(!accepted("new?prompt=x"));
-        let long = format!("nexus://new?prompt={}", "a".repeat(MAX_LINK));
+        let long = format!("sluice://new?prompt={}", "a".repeat(MAX_LINK));
         assert!(!accepted(&long));
     }
 
@@ -64,9 +64,9 @@ mod tests {
         let links = PromptLinks::default();
         assert!(!links.push("https://example.com"));
         for n in 0..MAX_WAITING {
-            assert!(links.push(&format!("nexus://new?prompt={n}")));
+            assert!(links.push(&format!("sluice://new?prompt={n}")));
         }
-        assert!(!links.push("nexus://new?prompt=one-too-many"));
+        assert!(!links.push("sluice://new?prompt=one-too-many"));
         assert_eq!(links.take().len(), MAX_WAITING);
         assert!(links.take().is_empty());
     }

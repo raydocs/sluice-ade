@@ -1281,7 +1281,7 @@ impl Workspace {
                 .child(div().max_w(px(460.)).text_center().text_size(px(14.)).text_color(palette.muted).child(if offline {
                     "A server is offline right now, and this session may be on it. It will show up here once the server is back."
                 } else {
-                    "It belongs to another organization, it ended when Nexus quit, or it is on a server you removed."
+                    "It belongs to another organization, it ended when Sluice quit, or it is on a server you removed."
                 }))
                 .child(div().id("missing-session-new").cursor_pointer().text_size(px(14.)).child("Start a new session")
                     .on_click(cx.listener(|this, _, window, cx| this.open_new_code(window, cx))))
@@ -2890,7 +2890,7 @@ impl Workspace {
                         .text_color(palette.foreground)
                         .cursor_pointer()
                         .hover(|style| style.bg(palette.hover))
-                        .child(format!("Sign {} in to Nexus", server.name))
+                        .child(format!("Sign {} in to Sluice", server.name))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             crate::machines::get().ask_sign_in(&id);
                             this.open_settings(SettingsSection::Page(PageId::Servers), window, cx);
@@ -3946,7 +3946,7 @@ pub(super) fn answered_label(tool: &str, answer: Option<Decision>, moved: bool) 
 /// An MCP tool gets the MCP mark, retaining the raw server identity in the adjacent label.
 pub(super) fn tool_mark(name: &str, palette: Palette) -> AnyElement {
     let app = mcp_tool(name).and_then(|tool| tool.app.map(|(name, _)| name));
-    if app == Some("Nexus") {
+    if app == Some("Sluice") {
         return super::model_menu::maker_mark("nexus", 14., palette);
     }
     match app.and_then(crate::assets::connector) {
@@ -4010,7 +4010,7 @@ pub(super) fn hidden_tool(name: &str) -> bool {
 /// An app an MCP server talks to (`mcp-apps.ts`'s `APPS`): its name, and the names its servers go by (lowercase,
 /// without `_` and `-`). Nexus's own built-in server first.
 const MCP_APPS: &[(&str, &[&str])] = &[
-    ("Nexus", &["nexus"]),
+    ("Sluice", &["nexus"]),
     ("Linear", &["linear"]),
     ("Slack", &["slack"]),
     ("GitHub", &["github"]),

@@ -17,7 +17,7 @@ use nexus_client::e2e::{self, DeviceKey};
 use serde_json::{Value, json};
 use support::backend::{BackendFixture, Pending};
 
-const NAME: &str = "Nexus for desktop on macOS";
+const NAME: &str = "Sluice for desktop on macOS";
 
 fn row(id: &str, name: &str, key: &DeviceKey, state: &str) -> Value {
     json!({

@@ -144,8 +144,8 @@ pub fn step_line(step: CloudStep) -> &'static str {
         CloudStep::Start => "Starting",
         CloudStep::Ssh => "Connecting",
         CloudStep::Setup => "Preparing",
-        CloudStep::Install => "Installing Nexus",
-        CloudStep::Connect => "Starting Nexus",
+        CloudStep::Install => "Installing Sluice",
+        CloudStep::Connect => "Starting Sluice",
         CloudStep::Ready => "Ready",
     }
 }
@@ -309,11 +309,11 @@ pub fn unavailable_line(reason: Option<&str>) -> &'static str {
     match reason {
         Some("not_enabled" | "cloud_not_enabled") => NOT_ENABLED,
         Some("not_allowed") => ROLE,
-        Some("signed_out") => "Sign in to Nexus to use a cloud machine.",
+        Some("signed_out") => "Sign in to Sluice to use a cloud machine.",
         Some("degraded") => {
-            "Cloud machines are having trouble right now. Nexus keeps trying, and this goes away when they're back."
+            "Cloud machines are having trouble right now. Sluice keeps trying, and this goes away when they're back."
         }
-        _ => "Cloud machines aren't available on this Nexus yet.",
+        _ => "Cloud machines aren't available on this Sluice yet.",
     }
 }
 

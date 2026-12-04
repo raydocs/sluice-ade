@@ -218,7 +218,7 @@ fn main() {
     // start's crash prompt (`crash.rs`).
     crash::install();
     log::info!(
-        "Nexus {} starting on {} (pid {})",
+        "Sluice {} starting on {} (pid {})",
         env!("CARGO_PKG_VERSION"),
         crash::platform(),
         std::process::id()
@@ -319,10 +319,10 @@ fn main() {
         // Windows and Linux have no app menu, and updates stay in the tray and Settings.
         if cfg!(target_os = "macos") {
             cx.set_menus([
-                Menu::new("Nexus").items([
+                Menu::new("Sluice").items([
                     MenuItem::action("Check for Updates…", windows::CheckForUpdates),
                     MenuItem::separator(),
-                    MenuItem::action("Quit Nexus", Quit),
+                    MenuItem::action("Quit Sluice", Quit),
                 ]),
                 Menu::new("File").items([MenuItem::action("New Window", windows::NewWindow)]),
                 Menu::new("Help").items([MenuItem::action("Send Feedback…", windows::SendFeedback)]),
@@ -383,7 +383,7 @@ fn main() {
 /// Shows each Code session notification, and opens its session when it is clicked.
 fn show_notifications(mut notifications: futures::channel::mpsc::UnboundedReceiver<notify::Shown>, cx: &mut App) {
     // The name the notification service shows, and on Windows the AppUserModelID toasts need.
-    cx.set_app_identity("xyz.nexus.desktop-gpui", "Nexus");
+    cx.set_app_identity("dev.sluice.desktop-gpui", "Sluice");
     cx.spawn(async move |cx| {
         use futures::StreamExt as _;
         while let Some(shown) = notifications.next().await {
@@ -571,10 +571,10 @@ mod tests {
     #[ignore = "shows a notification on this computer's desktop"]
     fn real_notification() {
         let mut shown = notify::start();
-        notify::Notifier::show(&notify::GpuiNotifier, None, "t-check", "Nexus check", "Finished");
+        notify::Notifier::show(&notify::GpuiNotifier, None, "t-check", "Sluice check", "Finished");
         let shown = shown.try_recv().expect("queued");
         gpui_kit::application().run(move |cx: &mut App| {
-            cx.set_app_identity("xyz.nexus.desktop-gpui", "Nexus");
+            cx.set_app_identity("dev.sluice.desktop-gpui", "Sluice");
             cx.show_system_notification(SystemNotification {
                 tag: shown.tag.into(),
                 title: shown.title.into(),

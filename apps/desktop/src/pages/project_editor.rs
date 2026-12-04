@@ -752,7 +752,7 @@ impl ProjectEditor {
             .gap(px(6.))
             .child(ui::label("Commands", palette))
             .child(ui::note(
-                "Each runs in a new terminal of the session's folder, from the Nexus app's top bar, Ctrl+K or its key.",
+                "Each runs in a new terminal of the session's folder, from the Sluice app's top bar, Ctrl+K or its key.",
                 palette,
             ))
             .children(self.rows.iter().map(|row| self.render_script(row, palette, cx)))

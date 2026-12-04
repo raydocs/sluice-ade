@@ -182,7 +182,7 @@ pub fn maker_name(maker: &str) -> String {
         "nvidia" => "NVIDIA".into(),
         "zai" | "z-ai" => "Z.ai".into(),
         "zhipu" => "Zhipu".into(),
-        "nexus" => "Nexus".into(),
+        "nexus" => "Sluice".into(),
         other => {
             let mut chars = other.chars();
             chars

@@ -64,7 +64,7 @@ impl Recovery {
             return Err(error.clone());
         }
         if !sessions.is_empty() && (self.file.is_none() || sessions.iter().any(|session| session.identity.is_empty())) {
-            return Err("Nexus cannot save recovery for this sign-in. Finish your agents before restarting.".into());
+            return Err("Sluice cannot save recovery for this sign-in. Finish your agents before restarting.".into());
         }
         let before = self.entries.clone();
         let mut entries = before.clone();

@@ -7,8 +7,8 @@ struct Column;
 impl Render for Column {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::for_choice(crate::palette::ThemeChoice::Dark, WindowAppearance::Dark);
-        let sentence = "The keychain did not let Nexus use the sign-in from the old Nexus app. \
-                        Nexus will not ask for it again. Sign in to continue.";
+        let sentence = "The keychain did not let Sluice use the sign-in from the old Sluice app. \
+                        Sluice will not ask for it again. Sign in to continue.";
         div().size_full().child(
             v_flex()
                 .debug_selector(|| "sign-in-column".into())

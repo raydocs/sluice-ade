@@ -105,7 +105,7 @@ pub(super) fn return_from(owner: u64, expected: WindowId, native_closed: bool, c
         if !presentation::open(owner, cx) {
             if let Some(entry) = cx.global_mut::<Registry>().id_mut(owner) {
                 entry.problem = Some(
-                    "The Browser is kept for its original session. Reopen Nexus and that session to return it.".into(),
+                    "The Browser is kept for its original session. Reopen Sluice and that session to return it.".into(),
                 );
             }
             // QuitMode::Explicit + Returning ownership keeps the pages alive if both native opens failed.

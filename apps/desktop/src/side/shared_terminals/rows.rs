@@ -740,13 +740,14 @@ fn notes(entry: &Entry) -> Vec<String> {
             entry.bypass_code.as_deref().unwrap_or("native_execution_unintercepted")
         ));
         notes.push(
-            "Use the original provider activity for output and controls. Nexus did not rerun this command.".into(),
+            "Use the original provider activity for output and controls. Sluice did not rerun this command.".into(),
         );
     } else if entry.restored {
         notes.push("Recovered history. Process handles and raw output are unavailable after restart.".into());
     }
     if entry.status == "unknown" {
-        notes.push("Nexus could not confirm this command's outcome. Check its effects before running it again.".into());
+        notes
+            .push("Sluice could not confirm this command's outcome. Check its effects before running it again.".into());
     }
     if entry.private {
         notes.push("Private output is hidden.".into());

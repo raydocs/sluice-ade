@@ -128,7 +128,7 @@ impl UsagePage {
         if report.groups.is_empty() {
             return body.child(ui::empty(
                 format!("No spend in these {} days", self.days()),
-                format!("Calls through Nexus Gateway show here by {noun} once there are some."),
+                format!("Calls through Sluice Gateway show here by {noun} once there are some."),
                 palette,
             ));
         }
@@ -479,7 +479,7 @@ impl UsagePage {
                         .iter()
                         .map(|(_, label)| right(col, label.clone(), palette.faint).text_size(px(11.))),
                 )
-                .child(right(150., "Through Nexus Gateway", palette.faint).text_size(px(11.)))
+                .child(right(150., "Through Sluice Gateway", palette.faint).text_size(px(11.)))
                 .child(right(150., "On their own subscription", palette.faint).text_size(px(11.))),
         );
         for row in &view.rows {

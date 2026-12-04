@@ -202,7 +202,7 @@ impl ApiToken {
     /// What the row calls it: its label, else what kind of sign-in it is.
     pub fn title(&self) -> String {
         self.label.clone().unwrap_or_else(|| match self.kind.as_str() {
-            "cli" => "Nexus CLI sign-in".into(),
+            "cli" => "Sluice CLI sign-in".into(),
             "ui" => "App sign-in".into(),
             _ => "API key".into(),
         })

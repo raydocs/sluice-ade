@@ -66,7 +66,7 @@ impl SkillsPage {
                 Load::Ready(None) => {
                     list = list.child(ui::empty(
                         "This Gateway has no skill library yet",
-                        "The library needs a newer Nexus Gateway.",
+                        "The library needs a newer Sluice Gateway.",
                         palette,
                     ))
                 }

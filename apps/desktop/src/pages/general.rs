@@ -831,7 +831,7 @@ impl GeneralPage {
         let name_detail = if org.personal {
             "A personal organization keeps the name Personal. A company organization can have its own name."
         } else if editable {
-            "The name lives with your sign-in provider, so it changes in Nexus on the web."
+            "The name lives with your sign-in provider, so it changes in Sluice on the web."
         } else {
             "Only owners and admins can rename it."
         };
@@ -908,7 +908,7 @@ impl GeneralPage {
                 .child(head)
                 .child(ui::setting(
                     "Not available yet",
-                    "Needs Nexus Gateway 0.4.0 or later.",
+                    "Needs Sluice Gateway 0.4.0 or later.",
                     div(),
                     palette,
                 ))
@@ -1226,7 +1226,7 @@ impl GeneralPage {
         if settings.search_engine.is_none() {
             column = column.child(self.ctx.settings_fields.field(
                 "web-search",
-                ui::note("Web search controls need a newer Nexus Gateway.", palette),
+                ui::note("Web search controls need a newer Sluice Gateway.", palette),
                 None,
                 cx,
             ));
@@ -1278,7 +1278,7 @@ impl GeneralPage {
     fn render_review(&self, palette: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let head = || {
             v_flex().child(ui::section_head("Code review", palette)).child(ui::note(
-                "What automated reviewers, such as Nexus Review, may post on your pull requests.",
+                "What automated reviewers, such as Sluice Review, may post on your pull requests.",
                 palette,
             ))
         };
@@ -1371,7 +1371,7 @@ impl Render for GeneralPage {
                 "Your organization's name, who can open what you share, and how long chats are kept.",
                 palette,
             ))
-            .child(ui::settings_notice("Identity and branding", "Manage your organization’s name, logo and address in Nexus UI. Other supported settings stay editable here.", palette).mb(px(12.)))
+            .child(ui::settings_notice("Identity and branding", "Manage your organization’s name, logo and address in Sluice UI. Other supported settings stay editable here.", palette).mb(px(12.)))
             .child(self.render_org(palette, cx))
             .child(self.ctx.settings_fields.field("synced-sessions", ui::settings_notice("Synced coding sessions", "Manage content sync, encryption and recovery keys in your browser.", palette)
                 .child(ui::web_link("general-sync-browser", "Manage session sync", palette).on_click({
@@ -1628,8 +1628,8 @@ mod tests {
             READ_ONLY
         );
         assert_eq!(
-            plain("Nexus Gateway did not answer in time"),
-            "Nexus Gateway did not answer in time"
+            plain("Sluice Gateway did not answer in time"),
+            "Sluice Gateway did not answer in time"
         );
     }
 }

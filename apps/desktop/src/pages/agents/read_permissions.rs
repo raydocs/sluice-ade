@@ -208,7 +208,7 @@ impl ReadPermissions {
             return if self.loading {
                 "Checking ~/.gemini/config/config.json…".to_string()
             } else {
-                "Allow Antigravity to run read-only Nexus MCP tools without asking.".to_string()
+                "Allow Antigravity to run read-only Sluice MCP tools without asking.".to_string()
             };
         };
         let path = tilde(&status.path.to_string_lossy());
@@ -220,18 +220,18 @@ impl ReadPermissions {
                 format!("Covered by {wildcard} in {path}. Applies to new Antigravity sessions.")
             } else {
                 format!(
-                    "All {} read-only Nexus tools are allowed in {path}. Applies to new Antigravity sessions.",
+                    "All {} read-only Sluice tools are allowed in {path}. Applies to new Antigravity sessions.",
                     self.rules.len()
                 )
             }
         } else if !status.present.is_empty() {
             format!(
-                "{} of {} read-only Nexus tools still ask for approval.",
+                "{} of {} read-only Sluice tools still ask for approval.",
                 status.missing.len(),
                 self.rules.len()
             )
         } else {
-            "Allow Antigravity to run read-only Nexus MCP tools (shared memory, connectors, pages) without asking."
+            "Allow Antigravity to run read-only Sluice MCP tools (shared memory, connectors, pages) without asking."
                 .to_string()
         }
     }
@@ -304,13 +304,13 @@ impl ReadPermissions {
         } else if let Some(wildcard) = &status.covered_by {
             if !status.present.is_empty() {
                 format!(
-                    "Covered by {wildcard} ({} verbatim entries also saved) in {path}. Read-only Nexus tools ({}):",
+                    "Covered by {wildcard} ({} verbatim entries also saved) in {path}. Read-only Sluice tools ({}):",
                     status.present.len(),
                     self.rules.len()
                 )
             } else {
                 format!(
-                    "Covered by {wildcard} in {path}. Read-only Nexus tools ({}):",
+                    "Covered by {wildcard} in {path}. Read-only Sluice tools ({}):",
                     self.rules.len()
                 )
             }
@@ -384,7 +384,7 @@ impl ReadPermissions {
         let footer_note = if adding {
             "Saved to Antigravity's global config. Applies to new agy sessions with a server named nexus. Write tools and ask still prompt."
         } else if !status.present.is_empty() {
-            "Removes only these Nexus rules. Other rules in config.json stay."
+            "Removes only these Sluice rules. Other rules in config.json stay."
         } else {
             "Wildcard rules are managed in Antigravity (/permissions)."
         };
@@ -445,7 +445,7 @@ impl Render for ReadPermissions {
             .w_full()
             .min_w(px(0.))
             .child(ui::setting_row(
-                "Read-only Nexus tools",
+                "Read-only Sluice tools",
                 self.detail(),
                 control,
                 palette,

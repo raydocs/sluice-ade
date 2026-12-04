@@ -37,7 +37,7 @@ use nexus_desktop_core::settings::Settings;
 use nexus_remote::machine::Status;
 
 /// The shared app identifier: the service socket's folder in the runtime folder (`paths.rs` has its data folder).
-pub const APP_ID: &str = "xyz.nexus.desktop";
+pub const APP_ID: &str = "dev.sluice.desktop";
 
 /// Whether this launch runs Code sessions in the service: the switch is on, and the policy lets it be.
 pub fn wanted(settings: &Settings, allow_local_cache: bool) -> bool {
@@ -60,25 +60,25 @@ pub fn note(allow_local_cache: bool, enabled: bool, active: bool, status: Option
     }
     if enabled != active {
         return if enabled {
-            "Restart Nexus to move this computer's sessions into the background service.".into()
+            "Restart Sluice to move this computer's sessions into the background service.".into()
         } else {
-            "Restart Nexus to bring sessions back into the app. The background service stops with its agents.".into()
+            "Restart Sluice to bring sessions back into the app. The background service stops with its agents.".into()
         };
     }
     if !active {
-        return "Off: quitting Nexus stops every agent.".into();
+        return "Off: quitting Sluice stops every agent.".into();
     }
     match status {
         Some(Status::Connected { host, .. }) => {
             format!(
-                "On: agents keep running when Nexus quits. Service version {}.",
+                "On: agents keep running when Sluice quits. Service version {}.",
                 host.version
             )
         }
         Some(Status::Connecting { .. } | Status::Updating) => "On: starting the background service…".into(),
         Some(Status::Unreachable { error, .. }) => format!("On, but the background service is not running: {error}"),
         Some(Status::NeedsUpdate { .. }) => "On, but the background service runs another version.".into(),
-        _ => "On: agents keep running when Nexus quits.".into(),
+        _ => "On: agents keep running when Sluice quits.".into(),
     }
 }
 
@@ -192,9 +192,12 @@ mod tests {
             return;
         }
         assert!(note(false, false, false, None).contains("organization"));
-        assert!(note(true, true, false, None).starts_with("Restart Nexus to move"));
-        assert!(note(true, false, true, None).starts_with("Restart Nexus to bring"));
-        assert_eq!(note(true, false, false, None), "Off: quitting Nexus stops every agent.");
+        assert!(note(true, true, false, None).starts_with("Restart Sluice to move"));
+        assert!(note(true, false, true, None).starts_with("Restart Sluice to bring"));
+        assert_eq!(
+            note(true, false, false, None),
+            "Off: quitting Sluice stops every agent."
+        );
         let unreachable = Status::Unreachable {
             error: "no socket".into(),
             retry_in_secs: 1,

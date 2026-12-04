@@ -238,13 +238,13 @@ impl ServersPage {
                 .children(self.suggestions(draft, &typed, palette, cx)),
             )
             .child(ui::field(
-                "Name in Nexus",
+                "Name in Sluice",
                 ui::input_box(&self.name, palette).when(locked, |field| field.opacity(0.6)),
                 palette,
             ))
             .when(matches!(draft, Draft::Editing), |column| {
                 column.child(sub(
-                    "Nexus connects with your own ssh, keys and config, as your terminal does. It needs a key or \
+                    "Sluice connects with your own ssh, keys and config, as your terminal does. It needs a key or \
                      ssh-agent, not a password. Linux on x86-64 or arm64.",
                     palette,
                 ))
@@ -359,7 +359,7 @@ impl ServersPage {
         };
         let note = draft
             .addable()
-            .then(|| sub(format!("Adding installs the Nexus host on {typed}."), palette).text_color(palette.faint));
+            .then(|| sub(format!("Adding installs the Sluice host on {typed}."), palette).text_color(palette.faint));
         h_flex()
             .gap(px(8.))
             .child(div().flex_1().min_w(px(0.)).children(note))
@@ -446,7 +446,7 @@ fn checked_items(ssh: &str, check: &ServerCheck, palette: Palette) -> Div {
             Tone::Ok,
             "draft-system",
             &format!("{} {}", check.os, check.arch),
-            sub("The Nexus host runs here.", palette),
+            sub("The Sluice host runs here.", palette),
             None,
             palette,
         )
@@ -455,7 +455,7 @@ fn checked_items(ssh: &str, check: &ServerCheck, palette: Palette) -> Div {
             Tone::Error,
             "draft-system",
             &format!("{} {}", check.os, check.arch),
-            sub("The Nexus host runs on Linux (x86-64 or arm64) for now.", palette),
+            sub("The Sluice host runs on Linux (x86-64 or arm64) for now.", palette),
             None,
             palette,
         )

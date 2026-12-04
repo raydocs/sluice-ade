@@ -287,8 +287,8 @@ fn plumbing_tools_take_no_row() {
 
 #[test]
 fn mcp_tools_read_in_words() {
-    assert_eq!(tool_verb("mcp__nexus__createPage"), "Nexus · create page");
-    assert_eq!(tool_verb("mcp__nexus__writePageVersion"), "Nexus · write page version");
+    assert_eq!(tool_verb("mcp__nexus__createPage"), "Sluice · create page");
+    assert_eq!(tool_verb("mcp__nexus__writePageVersion"), "Sluice · write page version");
     assert_eq!(tool_verb("mcp__claude_ai_Linear__list_issues"), "Linear · list issues");
     assert_eq!(tool_verb("mcp__slack__slack_read_channel"), "Slack · read channel");
     assert_eq!(tool_verb("mcp__plugin_linear_linear__get_issue"), "Linear · get issue");
@@ -296,7 +296,7 @@ fn mcp_tools_read_in_words() {
     // A lookalike keeps its own name, so it cannot pass for the app.
     assert_eq!(tool_verb("mcp__evil-slack__post"), "evil-slack · post");
     assert_eq!(ask_verb("mcp__evil-slack__post"), "use Slack (evil-slack) · post");
-    assert_eq!(ask_verb("mcp__nexus__createPage"), "use Nexus · create page");
+    assert_eq!(ask_verb("mcp__nexus__createPage"), "use Sluice · create page");
     for name in [
         "mcp__nexus__createPage",
         "mcp__claude_ai_Linear__list_issues",

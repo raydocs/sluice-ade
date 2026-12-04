@@ -313,8 +313,8 @@ impl Workspace {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         if let Some(sessions) = confirmation {
             card = card.child(div().text_size(px(22.)).child(format!("Restart with {} {} running?", sessions.len(), if sessions.len() == 1 { "agent" } else { "agents" })))
-                .child(div().text_size(px(14.)).text_color(palette.muted).child("These agents will stop while Nexus restarts. Your sessions and files will stay here."))
-                .child(div().text_size(px(13.)).text_color(palette.muted).child("When Nexus opens, choose Continue all to resume them. Agents on servers and in the background service keep running."));
+                .child(div().text_size(px(14.)).text_color(palette.muted).child("These agents will stop while Sluice restarts. Your sessions and files will stay here."))
+                .child(div().text_size(px(13.)).text_color(palette.muted).child("When Sluice opens, choose Continue all to resume them. Agents on servers and in the background service keep running."));
             let mut names = v_flex()
                 .id("update-restart-agents")
                 .max_h(px(200.))

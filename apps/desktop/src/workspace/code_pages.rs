@@ -114,7 +114,7 @@ impl Workspace {
         let key = (page_id.to_string(), LATEST);
         let open = self.code_page_loaded(page_id) && self.side.showing(super::side_pane::Tool::Artifacts);
         let opening = self.page_opening.as_ref() == Some(&key);
-        let title = SharedString::from(title.unwrap_or("Nexus page").to_string());
+        let title = SharedString::from(title.unwrap_or("Sluice page").to_string());
         let id = page_id.to_string();
         let card = super::page_card::PageCard {
             id: ("code-page-open", ix).into(),

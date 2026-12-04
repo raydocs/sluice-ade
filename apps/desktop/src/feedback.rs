@@ -46,22 +46,22 @@ impl Kind {
     pub fn placeholder(self) -> &'static str {
         match self {
             Kind::Bug => "What happened, and what did you expect?",
-            Kind::Idea => "What would make Nexus better for you?",
+            Kind::Idea => "What would make Sluice better for you?",
             Kind::Other => "What's on your mind?",
         }
     }
 }
 
 pub const TITLE: &str = "Send feedback";
-pub const NOTE: &str = "Tell the Nexus team what broke, what you would like, or anything else.";
+pub const NOTE: &str = "Tell the Sluice team what broke, what you would like, or anything else.";
 pub const HINT: &str = "The team sees your name, email and organization, the app version, and the page you are on.";
 pub const SENT_TITLE: &str = "Thanks, it is sent";
 
 /// The note after a send, naming the address the team writes back to when the app knows it.
 pub fn sent_note(email: Option<&str>) -> String {
     match email.filter(|email| !email.is_empty()) {
-        Some(email) => format!("The Nexus team reads every message. If we need more, we will write to {email}."),
-        None => "The Nexus team reads every message.".into(),
+        Some(email) => format!("The Sluice team reads every message. If we need more, we will write to {email}."),
+        None => "The Sluice team reads every message.".into(),
     }
 }
 
@@ -202,9 +202,9 @@ mod tests {
         assert_eq!(Kind::Bug.placeholder(), "What happened, and what did you expect?");
         assert_eq!(
             sent_note(Some("ana@acme.com")),
-            "The Nexus team reads every message. If we need more, we will write to ana@acme.com."
+            "The Sluice team reads every message. If we need more, we will write to ana@acme.com."
         );
-        assert_eq!(sent_note(None), "The Nexus team reads every message.");
+        assert_eq!(sent_note(None), "The Sluice team reads every message.");
         assert_eq!(
             failure(
                 "feedback is not configured on this Gateway",
@@ -216,8 +216,8 @@ mod tests {
             "feedback is not configured on this Gateway",
             "Crash reports"
         )));
-        assert!(failure("Nexus Gateway did not answer in time", "x").contains("try again"));
-        assert!(!unset(&failure("Nexus Gateway did not answer in time", "x")));
+        assert!(failure("Sluice Gateway did not answer in time", "x").contains("try again"));
+        assert!(!unset(&failure("Sluice Gateway did not answer in time", "x")));
     }
 
     /// The whole send through this build's Gateway client, against a fake Gateway on loopback: the path, the client

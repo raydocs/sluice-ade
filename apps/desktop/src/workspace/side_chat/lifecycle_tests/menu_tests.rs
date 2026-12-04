@@ -92,7 +92,7 @@ fn a_nexus_command_opens_the_side_chats_own_menu_and_sends_nothing(cx: &mut Test
     chat.read_with(cx, |chat, _| {
         assert_eq!(
             chat.note.as_deref(),
-            Some("/model opens a Nexus control and accepts no arguments.")
+            Some("/model opens a Sluice control and accepts no arguments.")
         );
     });
     assert_eq!(text(&chat, cx), "/model gpt", "a refused command stays in the composer");

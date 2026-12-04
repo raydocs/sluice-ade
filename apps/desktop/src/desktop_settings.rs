@@ -33,7 +33,7 @@ impl gpui_kit::Global for Changed {}
 
 /// Why a Settings page of this computer does not change anything now.
 pub const READ_ONLY: &str =
-    "Read-only while the Nexus app runs. Quit it, or take over from Code, to change these here.";
+    "Read-only while the Sluice app runs. Quit it, or take over from Code, to change these here.";
 
 /// `settings.json` in the Nexus app's config folder; None when the OS has no config folder.
 pub fn file() -> Option<PathBuf> {

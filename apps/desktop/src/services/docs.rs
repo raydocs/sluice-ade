@@ -83,7 +83,7 @@ mod tests {
 
     #[test]
     fn the_index_lists_the_docs_by_section() {
-        let index = "# Nexus\n\n> About.\n\n## Start\n\n- [Overview](/docs.md): What it is.\n- [Quickstart](/docs/quickstart.md)\n\n## Blog\n\n- [A post](/blog/a.md): Words.\n";
+        let index = "# Sluice\n\n> About.\n\n## Start\n\n- [Overview](/docs.md): What it is.\n- [Quickstart](/docs/quickstart.md)\n\n## Blog\n\n- [A post](/blog/a.md): Words.\n";
         let sections = sections(index);
         assert_eq!(sections.len(), 1);
         assert_eq!(sections[0].title, "Start");

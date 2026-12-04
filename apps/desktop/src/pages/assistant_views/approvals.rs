@@ -452,7 +452,7 @@ impl Render for ApprovalsPage {
             .w_full()
             .child(div().text_size(px(17.)).text_color(palette.foreground).child("Tune the tiers"))
             .child(quiet(
-                "Set the amount where a spend stops asking first and always asks. The other rows are the rules Nexus applies today.",
+                "Set the amount where a spend stops asking first and always asks. The other rows are the rules Sluice applies today.",
                 palette,
             ).pb(px(8.)));
         for (at, row) in ready.rows.iter().enumerate() {
@@ -499,7 +499,7 @@ impl Render for ApprovalsPage {
             learned = learned.child(confirm(
                 "approvals-confirm-all",
                 "Reset every learned rule?",
-                "Nexus asks first again for each of them.",
+                "Sluice asks first again for each of them.",
                 cx.listener(|page, _, window, cx| page.revoke(None, window, cx)),
                 cx.listener(|page, _, _, cx| {
                     page.asking = None;
@@ -510,8 +510,8 @@ impl Render for ApprovalsPage {
         }
         if view.rules.is_empty() {
             learned = learned.child(
-                card(palette).mt(px(8.)).child(div().text_size(px(13.)).text_color(palette.foreground).child("Nexus has learned nothing yet")).child(quiet(
-                    "On a card that asks first, choose Always allow. Nexus then stops asking for that kind of write to that recipient.",
+                card(palette).mt(px(8.)).child(div().text_size(px(13.)).text_color(palette.foreground).child("Sluice has learned nothing yet")).child(quiet(
+                    "On a card that asks first, choose Always allow. Sluice then stops asking for that kind of write to that recipient.",
                     palette,
                 )),
             );
@@ -533,7 +533,7 @@ impl Render for ApprovalsPage {
                     confirm(
                         "approvals-confirm-rule",
                         "Reset this rule?",
-                        "Nexus asks first again.",
+                        "Sluice asks first again.",
                         cx.listener(move |page, _, window, cx| page.revoke(Some(yes.clone()), window, cx)),
                         cx.listener(|page, _, _, cx| {
                             page.asking = None;

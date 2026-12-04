@@ -11,9 +11,8 @@ use crate::settings::{DEFAULT_RECORD_SHORTCUT, DEFAULT_SHORTCUT, Settings};
 /// The argument the login item starts the app with: it then opens to the menu bar only, with no window.
 pub const AUTOSTART_ARG: &str = "--autostart";
 
-/// The login item's name: the app's product name. It matches an older Nexus install's, so the two share one login
-/// item.
-pub const LOGIN_ITEM: &str = "Nexus";
+/// The login item's name: the app's product name.
+pub const LOGIN_ITEM: &str = "Sluice";
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

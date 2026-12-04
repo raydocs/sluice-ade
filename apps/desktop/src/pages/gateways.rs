@@ -444,7 +444,7 @@ impl Render for GatewaysPage {
         let page = v_flex()
             .w_full()
             .child(ui::lead(
-                "The Nexus Gateway this app talks to. Each gateway keeps its own sign-in.",
+                "The Sluice Gateway this app talks to. Each gateway keeps its own sign-in.",
                 palette,
             ))
             .child(head)

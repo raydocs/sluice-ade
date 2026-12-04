@@ -48,7 +48,7 @@ mod words {
     #[allow(dead_code)]
     pub const FREE_START: &str = "Free start";
     pub const PROMOTIONAL_CREDIT: &str = "Promotional credit";
-    pub const CREDITS: &str = "Nexus credits";
+    pub const CREDITS: &str = "Sluice credits";
     pub const PAY_AFTER_THE_FACT: &str = "Pay after the fact";
     pub const USAGE_LIMIT: &str = "Usage limit";
     pub const CHANGE_LIMIT: &str = "Change limit";

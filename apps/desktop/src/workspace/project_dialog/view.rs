@@ -451,7 +451,7 @@ impl Workspace {
         if !clones {
             return empty_state(
                 Lucide::GitBranch,
-                format!("{name}'s Nexus host cannot clone yet."),
+                format!("{name}'s Sluice host cannot clone yet."),
                 "Update it in computer settings, or add a folder that is already on it.",
                 palette,
             )

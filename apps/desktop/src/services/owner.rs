@@ -89,15 +89,15 @@ impl Owner {
         match self {
             Owner::Here | Owner::Unknown => None,
             Owner::Elsewhere { waited: false } => {
-                Some("The Nexus app is running Code sessions. They are read-only here.".into())
+                Some("The Sluice app is running Code sessions. They are read-only here.".into())
             }
             Owner::Elsewhere { waited: true } => Some(
-                "The Nexus app still holds the Code sessions. Quit it. If it keeps agents running in the background, \
+                "The Sluice app still holds the Code sessions. Quit it. If it keeps agents running in the background, \
                  turn that off in its settings first."
                     .into(),
             ),
             Owner::TakingOver { .. } => {
-                Some("Quit the Nexus app. Code sessions move here as soon as it closes.".into())
+                Some("Quit the Sluice app. Code sessions move here as soon as it closes.".into())
             }
             Owner::Failed(error) => Some(error.clone()),
         }
@@ -136,7 +136,7 @@ mod tests {
         assert!(owner.polling());
         assert!(!owner.can_take_over());
         let owner = owner.tried(Err(Refused::Busy), start + POLL);
-        assert!(owner.polling(), "still waiting for the Nexus app to quit");
+        assert!(owner.polling(), "still waiting for the Sluice app to quit");
         let owner = owner.tried(Ok(()), start + POLL * 2);
         assert_eq!(owner, Owner::Here);
     }

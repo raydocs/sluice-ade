@@ -60,7 +60,7 @@ struct Content {
     check_again: bool,
 }
 
-const NO_UPDATE: &str = "No update was found. Download the latest Nexus, then replace this app with it.";
+const NO_UPDATE: &str = "No update was found. Download the latest Sluice, then replace this app with it.";
 
 /// The notice for `revoked` while the updater is at `snapshot` (`None`: this build has no updater). `verified` says the
 /// ready release is verified bytes; `announced` is its address on a platform that only announces it; `problem` is why

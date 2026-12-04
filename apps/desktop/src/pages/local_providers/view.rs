@@ -20,7 +20,7 @@ impl Render for Editor {
             .gap(px(16.));
         let Some(store) = &self.store else {
             let root = root.child(ui::error_line(
-                "Nexus could not open its local configuration folder.",
+                "Sluice could not open its local configuration folder.",
                 palette,
             ));
             return root.when(self.setup, |root| {
@@ -36,7 +36,7 @@ impl Render for Editor {
             .when(pending, |root| {
                 root.child(ui::settings_notice(
                     "Key deletion pending",
-                    "Nexus will retry deleting unused keys from the keychain the next time it starts.",
+                    "Sluice will retry deleting unused keys from the keychain the next time it starts.",
                     palette,
                 ))
             })

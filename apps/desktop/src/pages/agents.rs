@@ -217,7 +217,7 @@ fn plan_of(entry: &AgentEntry) -> String {
 /// A route's name on the "Pays with" control: "Nexus", "Claude plan".
 fn route_button(entry: &AgentEntry, route: Route) -> String {
     match route {
-        Route::Gateway => "Nexus".into(),
+        Route::Gateway => "Sluice".into(),
         Route::Subscription => format!("{} plan", plan_of(entry)),
     }
 }
@@ -237,7 +237,7 @@ fn pays_line(entry: &AgentEntry) -> String {
     let view = agent_setup::route_of(&entry.raw, entry.route);
     match entry.route {
         Route::Subscription => format!(
-            "Your {} plan pays. Nexus records each session but does not bill it.",
+            "Your {} plan pays. Sluice records each session but does not bill it.",
             plan_of(entry)
         ),
         Route::Gateway if entry.routes.iter().any(|v| v.route == Route::Gateway && !v.available) => {
@@ -247,7 +247,7 @@ fn pays_line(entry: &AgentEntry) -> String {
                 .map(provider_name)
                 .unwrap_or_else(|| "provider".into());
             format!(
-                "Your organization's {provider} key pays. Nobody added the key yet, so Nexus refuses the calls from {}.",
+                "Your organization's {provider} key pays. Nobody added the key yet, so Sluice refuses the calls from {}.",
                 entry.name
             )
         }
@@ -258,7 +258,7 @@ fn pays_line(entry: &AgentEntry) -> String {
                 Some(first) => first.to_uppercase().chain(chars).collect(),
                 None => payer,
             };
-            format!("{payer} pays. Nexus meters and checks every call.")
+            format!("{payer} pays. Sluice meters and checks every call.")
         }
     }
 }
@@ -823,7 +823,7 @@ impl AgentsPage {
             )
             .when(signed_in, |section| {
                 section.child(ui::footnote(
-                    "Nexus saves this choice to your account. Every Nexus app that you sign in to uses it.",
+                    "Sluice saves this choice to your account. Every Sluice app that you sign in to uses it.",
                     palette,
                 ))
             });
@@ -893,7 +893,7 @@ impl AgentsPage {
             } else if step.who == "admin" {
                 "An owner or admin of your organization does this step."
             } else if step.done.is_none() {
-                "Nexus cannot check this step. Skip it if you did it already."
+                "Sluice cannot check this step. Skip it if you did it already."
             } else {
                 "You do this step on this computer."
             };
@@ -1107,9 +1107,9 @@ impl AgentsPage {
 fn refusal(error: &str) -> String {
     let lower = error.to_lowercase();
     if lower.contains("owner") || lower.contains("admin") || lower.contains("forbidden") {
-        format!("Nexus did not save the change. Your organization does not allow it: {error}")
+        format!("Sluice did not save the change. Your organization does not allow it: {error}")
     } else {
-        format!("Nexus did not save the change: {error}")
+        format!("Sluice did not save the change: {error}")
     }
 }
 
@@ -1257,17 +1257,17 @@ mod tests {
         let claude = &access.agents[0];
         assert_eq!(claude.route, Route::Subscription);
         assert_eq!(from_label(&claude.from), "Your choice");
-        assert_eq!(route_button(claude, Route::Gateway), "Nexus");
+        assert_eq!(route_button(claude, Route::Gateway), "Sluice");
         assert_eq!(route_button(claude, Route::Subscription), "Claude plan");
         assert_eq!(
             pays_line(claude),
-            "Your Claude plan pays. Nexus records each session but does not bill it."
+            "Your Claude plan pays. Sluice records each session but does not bill it."
         );
         assert_eq!(plan_locked(claude, &access), None);
         let codex = &access.agents[1];
         assert_eq!(
             pays_line(codex),
-            "Your organization's OpenAI key pays. Nobody added the key yet, so Nexus refuses the calls from Codex."
+            "Your organization's OpenAI key pays. Nobody added the key yet, so Sluice refuses the calls from Codex."
         );
         assert_eq!(
             plan_locked(codex, &access).as_deref(),

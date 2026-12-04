@@ -276,7 +276,7 @@ impl Workspace {
         let (icon, label, counts): (Option<Glyph>, _, _) = match &chip {
             Chip::Page { title, .. } => (
                 Some(Lucide::AppWindow.into()),
-                title.clone().unwrap_or_else(|| "Nexus page".into()),
+                title.clone().unwrap_or_else(|| "Sluice page".into()),
                 None,
             ),
             Chip::File(file) => (

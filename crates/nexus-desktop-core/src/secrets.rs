@@ -6,9 +6,9 @@
 
 use keyring::{Entry, Error};
 
-pub const SERVICE: &str = "xyz.nexus.desktop";
+pub const SERVICE: &str = "dev.sluice.desktop";
 
-/// The own service and the old one to copy from: on macOS, an older Nexus install's service (or `named`) with
+/// The own service and the old one to copy from: on macOS, an older install's service (or `named`) with
 /// `-gpui` added, copying from it; elsewhere that service itself, with nothing to copy.
 pub fn keychain_services(named: Option<&str>, macos: bool) -> (String, Option<String>) {
     let old = named.filter(|named| !named.is_empty()).unwrap_or(SERVICE);
@@ -19,20 +19,29 @@ pub fn keychain_services(named: Option<&str>, macos: bool) -> (String, Option<St
     }
 }
 
-/// The service the entries are kept under: `NEXUS_DESKTOP_KEYCHAIN_SERVICE`, else [`SERVICE`].
+/// The service the entries are kept under: `SLUICE_DESKTOP_KEYCHAIN_SERVICE` / `NEXUS_DESKTOP_KEYCHAIN_SERVICE`, else [`SERVICE`].
 fn service() -> String {
-    std::env::var("NEXUS_DESKTOP_KEYCHAIN_SERVICE")
+    std::env::var("SLUICE_DESKTOP_KEYCHAIN_SERVICE")
         .ok()
+        .filter(|service| !service.is_empty())
+        .or_else(|| std::env::var("NEXUS_DESKTOP_KEYCHAIN_SERVICE").ok())
         .filter(|service| !service.is_empty())
         .unwrap_or_else(|| SERVICE.to_string())
 }
 
-/// Where tokens live: the OS store, or memory (tests, and `NEXUS_DESKTOP_KEYCHAIN=memory` for measurements that must
+fn keychain_override() -> Option<String> {
+    std::env::var("SLUICE_DESKTOP_KEYCHAIN")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .or_else(|| std::env::var("NEXUS_DESKTOP_KEYCHAIN").ok())
+}
+
+/// Where tokens live: the OS store, or memory (tests, and `SLUICE_DESKTOP_KEYCHAIN=memory` for measurements that must
 /// not touch the person's keychain).
 #[derive(Debug, Clone)]
 pub enum Vault {
     Os,
-    /// Nexus GPUI's keychain: its own items, each read once per launch and held (src/own_keychain.rs).
+    /// Sluice GPUI's keychain: its own items, each read once per launch and held (src/own_keychain.rs).
     Own(std::sync::Arc<crate::own_keychain::OwnKeychain>),
     /// A JSON file in the config folder, readable by its owner only. Never asks the person for anything: the Linux
     /// Secret Service asks for a password when its keyring is locked or missing, and a fresh install often has neither.
@@ -42,15 +51,15 @@ pub enum Vault {
 
 impl Vault {
     pub fn from_env() -> Vault {
-        if std::env::var("NEXUS_DESKTOP_KEYCHAIN").as_deref() == Ok("memory") {
+        if keychain_override().as_deref() == Some("memory") {
             Vault::Memory(Default::default())
         } else {
             Vault::Os
         }
     }
 
-    /// The store a shell without an older Nexus install's items uses: the OS store on macOS and Windows, where the
-    /// person is asked nothing for an app signed with a stable identity, and the file on Linux. `NEXUS_DESKTOP_KEYCHAIN` overrides:
+    /// The store a shell without an older install's items uses: the OS store on macOS and Windows, where the
+    /// person is asked nothing for an app signed with a stable identity, and the file on Linux. `SLUICE_DESKTOP_KEYCHAIN` overrides:
     /// `memory`, `os` or `file`.
     pub fn native() -> Vault {
         let file = || {
@@ -58,10 +67,10 @@ impl Vault {
                 .map(|dir| Vault::File(dir.join("vault.json")))
                 .unwrap_or_else(|| Vault::Memory(Default::default()))
         };
-        match std::env::var("NEXUS_DESKTOP_KEYCHAIN").as_deref() {
-            Ok("memory") => Vault::Memory(Default::default()),
-            Ok("os") => Vault::Os,
-            Ok("file") => file(),
+        match keychain_override().as_deref() {
+            Some("memory") => Vault::Memory(Default::default()),
+            Some("os") => Vault::Os,
+            Some("file") => file(),
             _ if cfg!(target_os = "linux") => file(),
             _ => Vault::Os,
         }
@@ -167,10 +176,10 @@ static FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn read_file(path: &std::path::Path) -> Result<FileMap, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => serde_json::from_str(&text)
-            .map_err(|error| format!("Nexus could not read its saved sign-ins ({}): {error}", path.display())),
+            .map_err(|error| format!("Sluice could not read its saved sign-ins ({}): {error}", path.display())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(FileMap::new()),
         Err(error) => Err(format!(
-            "Nexus could not read its saved sign-ins ({}): {error}",
+            "Sluice could not read its saved sign-ins ({}): {error}",
             path.display()
         )),
     }
@@ -179,7 +188,7 @@ fn read_file(path: &std::path::Path) -> Result<FileMap, String> {
 /// Apply `change` and write the file back: owner-only from the first byte, replaced whole so a crash never leaves half.
 fn edit_file(path: &std::path::Path, change: impl FnOnce(&mut FileMap)) -> Result<(), String> {
     let _guard = FILE_LOCK.lock().map_err(|_| "file vault poisoned".to_string())?;
-    let fail = |error: std::io::Error| format!("Nexus could not save the sign-in: {error}");
+    let fail = |error: std::io::Error| format!("Sluice could not save the sign-in: {error}");
     let mut map = read_file(path)?;
     change(&mut map);
     if let Some(dir) = path.parent() {
@@ -194,7 +203,7 @@ fn edit_file(path: &std::path::Path, change: impl FnOnce(&mut FileMap)) -> Resul
 pub fn marker(token: &str) -> String {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    "nexus-desktop".hash(&mut hasher);
+    "sluice-desktop".hash(&mut hasher);
     token.hash(&mut hasher);
     format!("desktop:{:016x}", hasher.finish())
 }

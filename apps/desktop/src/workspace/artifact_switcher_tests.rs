@@ -40,9 +40,9 @@ fn a_code_session_lists_its_pages_newest_first_then_its_media() {
     assert_eq!(
         code_artifacts(&blocks),
         vec![
-            code_page("pag_c", "Nexus page"),
+            code_page("pag_c", "Sluice page"),
             code_page("pag_a", "Plan"),
-            code_page("pag_b", "Nexus page"),
+            code_page("pag_b", "Sluice page"),
             media(".nexus/artifacts/one.png"),
             media(".nexus/artifacts/two.webm"),
         ]

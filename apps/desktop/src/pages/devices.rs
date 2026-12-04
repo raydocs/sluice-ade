@@ -597,13 +597,13 @@ fn load_or_create(gateway: &str) -> Result<(DeviceKey, bool), String> {
             let secret: &[u8; DEVICE_SECRET_LEN] = bytes
                 .as_slice()
                 .try_into()
-                .map_err(|_| "The keychain holds a device key Nexus cannot read.".to_string())?;
+                .map_err(|_| "The keychain holds a device key Sluice cannot read.".to_string())?;
             Ok((DeviceKey::from_secret_bytes(secret), false))
         }
         None => {
             let key = DeviceKey::generate();
             crate::keychain::save_device_key(gateway, &e2e::b64u(&key.secret_bytes()[..]))
-                .map_err(|error| format!("Nexus did not save this computer's device key: {error}"))?;
+                .map_err(|error| format!("Sluice did not save this computer's device key: {error}"))?;
             Ok((key, true))
         }
     }
@@ -679,7 +679,7 @@ struct PhoneLink {
 impl PhoneLink {
     fn new(invitation: nexus_workbench::computer::Invitation) -> Result<Self, String> {
         let bytes = serde_json::to_vec(&invitation).map_err(|error| error.to_string())?;
-        let base = crate::services::config::phone_app_url().unwrap_or_else(|| "xyz.nexus.app://connect".into());
+        let base = crate::services::config::phone_app_url().unwrap_or_else(|| "sluice://connect".into());
         let address = base.split('#').next().unwrap_or(&base);
         let link = format!("{address}#invite={}", e2e::b64u(&bytes));
         let qr = Arc::new(qr_modules(&link, PHONE_QR_BORDER).ok_or("The connection link is too long for a QR code.")?);
@@ -803,7 +803,7 @@ impl DevicesPage {
         }
         let Some(commands) = (self.ctx.code)(cx).projects else {
             self.link_outcome = Some((
-                "Show a connection code in the Nexus app that owns Code sessions.".into(),
+                "Show a connection code in the Sluice app that owns Code sessions.".into(),
                 true,
             ));
             cx.notify();
@@ -967,7 +967,7 @@ impl DevicesPage {
         self.watch_control(cx);
         let Some(commands) = (self.ctx.code)(cx).projects else {
             self.phone_control =
-                Load::Failed("The other Nexus app owns Code sessions. Change phone control there.".into());
+                Load::Failed("The other Sluice app owns Code sessions. Change phone control there.".into());
             return;
         };
         let request = commands.code_control();

@@ -50,7 +50,7 @@ const BOOK_TICK: Duration = Duration::from_secs(1);
 
 /// Whose plan an agent runs on.
 pub(crate) fn vendor(agent: SessionAgent) -> &'static str {
-    agent.coding().map_or("Nexus", |agent| agent.entry().identity.plan)
+    agent.coding().map_or("Sluice", |agent| agent.entry().identity.plan)
 }
 
 /// Who pays a session on the person's own plan (`Your Google AI plan`), as its facts and the agent switch name it.
@@ -1176,7 +1176,7 @@ impl Plans {
                         }
                     }
                     Some(Err(error)) => note.push_str(&format!(
-                        " Nexus could not move new sessions to another account: {error}"
+                        " Sluice could not move new sessions to another account: {error}"
                     )),
                     None => {}
                 }

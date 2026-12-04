@@ -285,7 +285,7 @@ impl WatchesPage {
 /// A refusal in the page's words.
 fn refusal(error: Option<&str>) -> Problem {
     Problem {
-        title: "Nexus could not do that".into(),
+        title: "Sluice could not do that".into(),
         detail: words::error_text(error).into(),
     }
 }
@@ -340,7 +340,7 @@ impl Render for WatchesPage {
             State::Off => {
                 return div()
                     .size_full()
-                    .child(outer.child(page.child(quiet("Watches are not on for this Nexus yet.", palette))));
+                    .child(outer.child(page.child(quiet("Watches are not on for this Sluice yet.", palette))));
             }
             State::Failed(failed) => {
                 return div()
@@ -358,7 +358,7 @@ impl Render for WatchesPage {
         };
         if count == 0 {
             page = page.child(quiet(
-                "No watches yet. Ask Nexus to tell you when something changes, such as “tell me when this PR merges”. It proposes a watch, and nothing runs until you press Keep.",
+                "No watches yet. Ask Sluice to tell you when something changes, such as “tell me when this PR merges”. It proposes a watch, and nothing runs until you press Keep.",
                 palette,
             ));
             return div().size_full().child(outer.child(page));

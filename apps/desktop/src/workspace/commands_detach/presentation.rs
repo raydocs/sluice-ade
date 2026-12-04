@@ -23,7 +23,7 @@ impl DetachedCommands {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        window.set_window_title(&format!("Commands · {title} · Nexus"));
+        window.set_window_title(&format!("Commands · {title} · Sluice"));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         Self { owner, commands, focus }

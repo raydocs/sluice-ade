@@ -68,7 +68,7 @@ impl Viewer {
         let tenant = value
             .get("tenant")
             .and_then(Value::as_object)
-            .ok_or("Nexus returned no account scope.")?;
+            .ok_or("Sluice returned no account scope.")?;
         let memberships = value.get("teams").and_then(Value::as_array);
         let mut teams = vec![];
         let mut leads = vec![];

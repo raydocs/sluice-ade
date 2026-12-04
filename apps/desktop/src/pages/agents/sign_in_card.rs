@@ -205,7 +205,7 @@ pub(super) fn card(
     if shown.terminal {
         body = body
             .child(ui::setting_detail(
-                "Finish the sign-in in the terminal. Nexus checks for it every few seconds.",
+                "Finish the sign-in in the terminal. Sluice checks for it every few seconds.",
                 palette,
             ))
             .child(terminal_part(page, shown, copied, palette))
@@ -229,7 +229,7 @@ pub(super) fn card(
     } else if let Step::Duplicate(email) = &shown.step {
         body = body
             .child(ui::setting_detail(
-                format!("{email} is already on this computer. Nexus kept the existing account."),
+                format!("{email} is already on this computer. Sluice kept the existing account."),
                 palette,
             ))
             .child(
@@ -276,7 +276,7 @@ pub(super) fn card(
                     "The code expired.".to_string()
                 } else {
                     format!(
-                        "The code expires in {left} {}. Enter it only if you started this sign-in in Nexus.",
+                        "The code expires in {left} {}. Enter it only if you started this sign-in in Sluice.",
                         if left == 1 { "minute" } else { "minutes" }
                     )
                 },
@@ -422,7 +422,7 @@ fn paste_part(page: &AgentsPage, shown: &Shown, palette: Palette, cx: &mut Conte
                     ),
             )
             .child(ui::setting_detail(
-                "Paste it only if you started this sign-in. Nexus sends it to Claude's login and keeps no copy.",
+                "Paste it only if you started this sign-in. Sluice sends it to Claude's login and keeps no copy.",
                 palette,
             ))
             .when_some(refused, |part, line| part.child(ui::error_line(line, palette)))

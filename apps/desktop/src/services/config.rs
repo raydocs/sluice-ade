@@ -109,13 +109,36 @@ pub(crate) const NAMES: &[&str] = &[
     WEB_TRACE_FILE,
 ];
 
+fn sluice_alias(name: &str) -> Option<String> {
+    name.strip_prefix("NEXUS_").map(|rest| format!("SLUICE_{rest}"))
+}
+
+fn read_var(name: &str) -> Result<String, std::env::VarError> {
+    if let Some(alias) = sluice_alias(name)
+        && let Ok(val) = std::env::var(alias)
+        && !val.is_empty()
+    {
+        return Ok(val);
+    }
+    std::env::var(name)
+}
+
+fn read_var_os(name: &str) -> Option<OsString> {
+    if let Some(alias) = sluice_alias(name)
+        && let Some(val) = std::env::var_os(alias).filter(|v| !v.is_empty())
+    {
+        return Some(val);
+    }
+    std::env::var_os(name)
+}
+
 fn is(name: &str, expected: &str) -> bool {
-    std::env::var(name).is_ok_and(|value| value == expected)
+    read_var(name).is_ok_and(|value| value == expected)
 }
 
 /// A path setting: unset or empty means none.
 fn path(name: &str) -> Option<OsString> {
-    std::env::var_os(name).filter(|path| !path.is_empty())
+    read_var_os(name).filter(|path| !path.is_empty())
 }
 
 // Web views
@@ -127,7 +150,7 @@ pub(crate) fn cef_sandbox_on() -> bool {
 
 /// The web self-test mode as written (`surface`, `surface-cpu`), if set to valid text.
 pub(crate) fn web_selftest() -> Option<String> {
-    std::env::var(WEB_SELFTEST).ok()
+    read_var(WEB_SELFTEST).ok()
 }
 
 /// `NEXUS_WEB_SELFTEST=surface`: the Windows self-test is on.
@@ -137,7 +160,7 @@ pub(crate) fn web_selftest_is_surface() -> bool {
 
 /// Web tracing in the macOS self-test: set, not empty and not `0`.
 pub(crate) fn web_trace_unless_off() -> bool {
-    std::env::var(WEB_TRACE).is_ok_and(|value| !value.is_empty() && value != "0")
+    read_var(WEB_TRACE).is_ok_and(|value| !value.is_empty() && value != "0")
 }
 
 /// `NEXUS_WEB_TRACE=1`: web tracing in the host and the Windows self-test.
@@ -162,22 +185,22 @@ pub(crate) fn web_engine_is_servo() -> bool {
 
 /// Where `nexus-servo-host` is, when set (even to an empty value).
 pub(crate) fn servo_host() -> Option<OsString> {
-    std::env::var_os(SERVO_HOST)
+    read_var_os(SERVO_HOST)
 }
 
 /// Extra `--trace-*` switches for the web engine in a debug build, space separated; empty when unset.
 pub(crate) fn web_chrome_flags() -> String {
-    std::env::var(WEB_CHROME_FLAGS).unwrap_or_default()
+    read_var(WEB_CHROME_FLAGS).unwrap_or_default()
 }
 
 /// Whether the web console is echoed to stderr: set to anything.
 pub(crate) fn web_console_on() -> bool {
-    std::env::var_os(WEB_CONSOLE).is_some()
+    read_var_os(WEB_CONSOLE).is_some()
 }
 
 /// `NEXUS_WEB_PACED`: `0` turns pacing off and `1` on, anything else (or unset) leaves the platform's default.
 pub(crate) fn web_paced() -> Option<bool> {
-    match std::env::var(WEB_PACED).as_deref() {
+    match read_var(WEB_PACED).as_deref() {
         Ok("0") => Some(false),
         Ok("1") => Some(true),
         _ => None,
@@ -196,17 +219,17 @@ pub(crate) fn web_resample_is_off() -> bool {
 
 /// `NEXUS_WEB_FPS` as written, if set to valid text; the caller parses it.
 pub(crate) fn web_fps() -> Option<String> {
-    std::env::var(WEB_FPS).ok()
+    read_var(WEB_FPS).ok()
 }
 
 /// `NEXUS_CEF_OZONE` as written (even empty), if set to valid text: which display backend the engine's processes use.
 pub(crate) fn cef_ozone() -> Option<String> {
-    std::env::var(CEF_OZONE).ok()
+    read_var(CEF_OZONE).ok()
 }
 
 /// `NEXUS_WEB_FAKE_SCROLL` as written, if set to valid text; the caller parses it.
 pub(crate) fn web_fake_scroll() -> Option<String> {
-    std::env::var(WEB_FAKE_SCROLL).ok()
+    read_var(WEB_FAKE_SCROLL).ok()
 }
 
 /// `NEXUS_WEB_GPU=1`: pages ask for GPU frames on Linux.
@@ -222,18 +245,18 @@ pub(crate) fn web_ring_is_off() -> bool {
 /// The socket descriptor the app passed to the web host, as written, if set to valid text. The app sets it with
 /// [`WEB_GPU_FD`].
 pub(crate) fn web_gpu_fd() -> Option<String> {
-    std::env::var(WEB_GPU_FD).ok()
+    read_var(WEB_GPU_FD).ok()
 }
 
 /// The app's GPU id the app passed to the web host, as written, if set to valid text. The app sets it with
 /// [`WEB_GPU_UUID`].
 pub(crate) fn web_gpu_uuid() -> Option<String> {
-    std::env::var(WEB_GPU_UUID).ok()
+    read_var(WEB_GPU_UUID).ok()
 }
 
 /// `NEXUS_FROST_PREVIEW=1`: the window stays opaque, for checking the look where nothing blurs.
 pub(crate) fn frost_preview_is_on() -> bool {
-    std::env::var_os(FROST_PREVIEW).is_some_and(|value| value == "1")
+    read_var_os(FROST_PREVIEW).is_some_and(|value| value == "1")
 }
 
 // Development and checks
@@ -245,7 +268,7 @@ pub(crate) fn layout_dump_path() -> Option<OsString> {
 
 /// `NEXUS_DESKTOP_RECORD=<seconds>`: record the screen that long after launch.
 pub(crate) fn record_seconds() -> Option<u64> {
-    std::env::var(DESKTOP_RECORD)
+    read_var(DESKTOP_RECORD)
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
 }
@@ -259,12 +282,12 @@ pub(crate) fn gpui_update_is_ready() -> bool {
 
 /// The launcher identity Linux matches windows by, as written; the caller checks it is usable.
 pub(crate) fn desktop_app_id() -> Option<String> {
-    std::env::var(DESKTOP_APP_ID).ok()
+    read_var(DESKTOP_APP_ID).ok()
 }
 
 /// The keychain service name to use instead of the default, if set to valid text.
 pub(crate) fn keychain_service() -> Option<String> {
-    std::env::var(DESKTOP_KEYCHAIN_SERVICE).ok()
+    read_var(DESKTOP_KEYCHAIN_SERVICE).ok()
 }
 
 /// `NEXUS_UI_WATCHDOG=1`: a release build runs the UI stall watchdog too.
@@ -276,51 +299,51 @@ pub(crate) fn ui_watchdog_is_on() -> bool {
 
 /// `NEXUS_ONBOARDING=1` (or `true`): the onboarding flow is shown at launch.
 pub(crate) fn onboarding_forced() -> bool {
-    std::env::var(ONBOARDING).is_ok_and(|value| value == "1" || value == "true")
+    read_var(ONBOARDING).is_ok_and(|value| value == "1" || value == "true")
 }
 
 /// A fixed Turnstile token for the guest challenge; unset or blank means none.
 pub(crate) fn guest_turnstile_token() -> Option<String> {
-    std::env::var(DESKTOP_GUEST_TURNSTILE_TOKEN)
+    read_var(DESKTOP_GUEST_TURNSTILE_TOKEN)
         .ok()
         .filter(|token| !token.trim().is_empty())
 }
 
 /// `NEXUS_DESKTOP_SHOW_PANEL`: set and not empty opens the panel once launched.
 pub(crate) fn show_panel_at_launch() -> bool {
-    std::env::var(SHOW_PANEL).is_ok_and(|value| !value.is_empty())
+    read_var(SHOW_PANEL).is_ok_and(|value| !value.is_empty())
 }
 
 /// `NEXUS_DESKTOP_SHOW_FEEDBACK`: set and not empty opens the feedback dialog once launched.
 pub(crate) fn show_feedback_at_launch() -> bool {
-    std::env::var(SHOW_FEEDBACK).is_ok_and(|value| !value.is_empty())
+    read_var(SHOW_FEEDBACK).is_ok_and(|value| !value.is_empty())
 }
 
 /// `NEXUS_GPUI_WINDOWS=<n>`: how many windows a debug build opens at start, if it is a number.
 pub(crate) fn gpui_windows() -> Option<usize> {
-    std::env::var(GPUI_WINDOWS)
+    read_var(GPUI_WINDOWS)
         .ok()
         .and_then(|count| count.parse::<usize>().ok())
 }
 
 /// `NEXUS_GPUI_UPDATE_RELEASE`: the folder the update test reads its release from, if set.
 pub(crate) fn gpui_update_release() -> Option<OsString> {
-    std::env::var_os(GPUI_UPDATE_RELEASE)
+    read_var_os(GPUI_UPDATE_RELEASE)
 }
 
 /// `NEXUS_GPUI_UPDATE_VERSION`: the version the update test expects, if set to valid text.
 pub(crate) fn gpui_update_version() -> Option<String> {
-    std::env::var(GPUI_UPDATE_VERSION).ok()
+    read_var(GPUI_UPDATE_VERSION).ok()
 }
 
 /// `NEXUS_RESTARTED` is set: this copy was started by the running one in its place.
 pub(crate) fn restarted() -> bool {
-    std::env::var_os(RESTARTED).is_some()
+    read_var_os(RESTARTED).is_some()
 }
 
 /// `NEXUS_LOG` as written, if set to valid text: the log filter.
 pub(crate) fn log_filter() -> Option<String> {
-    std::env::var(LOG).ok()
+    read_var(LOG).ok()
 }
 
 /// `NEXUS_DESKTOP_GUEST=on`: guest chat is on.
@@ -352,48 +375,48 @@ pub(crate) fn shift_tab_modes_is_on() -> bool {
 
 /// The API key measure signs in with, as written, if set to valid text.
 pub(crate) fn measure_key() -> Option<String> {
-    std::env::var(MEASURE_KEY).ok()
+    read_var(MEASURE_KEY).ok()
 }
 
 /// The two seeded session ids (`<first>,<second>`), as written, if set to valid text.
 pub(crate) fn measure_sessions() -> Option<String> {
-    std::env::var(MEASURE_SESSIONS).ok()
+    read_var(MEASURE_SESSIONS).ok()
 }
 
 /// The seeded page to open, as written, if set to valid text.
 pub(crate) fn measure_page() -> Option<String> {
-    std::env::var(MEASURE_PAGE).ok()
+    read_var(MEASURE_PAGE).ok()
 }
 
 /// The page journey (`id@version,...`) as written; empty when unset.
 pub(crate) fn measure_pages() -> String {
-    std::env::var(MEASURE_PAGES).unwrap_or_default()
+    read_var(MEASURE_PAGES).unwrap_or_default()
 }
 
 /// Milliseconds the journey rests on each page, if set to a number.
 pub(crate) fn measure_page_dwell_ms() -> Option<u64> {
-    std::env::var(MEASURE_PAGE_DWELL_MS).ok().and_then(|ms| ms.parse().ok())
+    read_var(MEASURE_PAGE_DWELL_MS).ok().and_then(|ms| ms.parse().ok())
 }
 
 /// Milliseconds the pointer rests on a page's card before the click, if set to a number.
 pub(crate) fn measure_page_hover_ms() -> Option<u64> {
-    std::env::var(MEASURE_PAGE_HOVER_MS).ok().and_then(|ms| ms.parse().ok())
+    read_var(MEASURE_PAGE_HOVER_MS).ok().and_then(|ms| ms.parse().ok())
 }
 
 // Addresses and launch
 
-/// `NEXUS_URL`: the Gateway to use at launch; unset or empty means none.
+/// `SLUICE_URL` / `NEXUS_URL`: the Gateway to use at launch; unset or empty means none.
 pub(crate) fn gateway_url() -> Option<String> {
-    std::env::var(URL).ok().filter(|url| !url.is_empty())
+    read_var(URL).ok().filter(|url| !url.is_empty())
 }
 
 /// `NEXUS_UPDATER_STABLE_PUBKEY`, compiled in by the release workflow, not read at run time: the stable feed's update
 /// keys, for a build of another channel that also reads the stable feed (`updates.rs`).
 pub(crate) const UPDATER_STABLE_PUBKEY: Option<&str> = option_env!("NEXUS_UPDATER_STABLE_PUBKEY");
 
-/// `NEXUS_PHONE_APP_URL`: the phone app's connect address, if set to valid text.
+/// `SLUICE_PHONE_APP_URL` / `NEXUS_PHONE_APP_URL`: the phone app's connect address, if set to valid text.
 pub(crate) fn phone_app_url() -> Option<String> {
-    std::env::var(PHONE_APP_URL).ok()
+    read_var(PHONE_APP_URL).ok()
 }
 
 #[cfg(test)]

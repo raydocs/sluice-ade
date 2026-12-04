@@ -14,7 +14,7 @@ use super::{Moves, Part, problem};
 use nexus_desktop_core::agent_privacy as words;
 
 /// The page's line under its title.
-pub const LEDE: &str = "Your Nexus: what it knows and what it does without asking.";
+pub const LEDE: &str = "Your Sluice: what it knows and what it does without asking.";
 const PAUSE_TITLE: &str = "Pause the Assistant";
 const PAUSE_DETAIL: &str = "Every errand, watch, brief and message stops at once. Nothing is deleted.";
 

@@ -93,9 +93,9 @@ impl Fields {
 }
 
 /// The foot of the Nexus vault: where a login lives and who sees what.
-pub(super) const DEVICE_FOOT: &str = "Kept in this Mac’s Keychain. A password never leaves this device: Nexus gets names and sites only, and each use takes Touch ID.";
+pub(super) const DEVICE_FOOT: &str = "Kept in this Mac’s Keychain. A password never leaves this device: Sluice gets names and sites only, and each use takes Touch ID.";
 /// What an approved grant ends at, while no browser exists to type the login.
-pub(super) const READY_ON_DEVICE: &str = "Approved. It is ready on this device. Nexus has no browser of its own to type it into yet, so nothing was filled in.";
+pub(super) const READY_ON_DEVICE: &str = "Approved. It is ready on this device. Sluice has no browser of its own to type it into yet, so nothing was filled in.";
 
 /// Whether a login id belongs to this device's vault (the Nexus vault or 1Password), not to a source this device does
 /// not hold.
@@ -200,7 +200,7 @@ impl VaultPage {
         };
         self.index_note = (built.left_out > 0).then(|| {
             format!(
-                "{} logins are not shared with Nexus: their names look like a secret. Rename them to share them.",
+                "{} logins are not shared with Sluice: their names look like a secret. Rename them to share them.",
                 built.left_out
             )
         });
@@ -231,7 +231,7 @@ impl VaultPage {
                     Some(_) => {}
                     None => {
                         page.index_note =
-                            Some("Nexus could not take your vault’s index now. Your logins are unchanged.".into())
+                            Some("Sluice could not take your vault’s index now. Your logins are unchanged.".into())
                     }
                 }
                 cx.notify();
@@ -388,7 +388,7 @@ impl VaultPage {
             move |page, done, window, cx| {
                 page.working = false;
                 page.status = Some(match done {
-                    Ok(()) if was_granted => format!("{} deleted. Nexus can’t use it now.", login.name),
+                    Ok(()) if was_granted => format!("{} deleted. Sluice can’t use it now.", login.name),
                     Ok(()) => format!("{} deleted.", login.name),
                     Err(error) => error,
                 });
@@ -415,7 +415,7 @@ impl VaultPage {
             |page, done, window, cx| {
                 page.working = false;
                 page.status = Some(match done {
-                    Ok(()) => "Every login is deleted from this Mac’s Keychain. Nexus can’t use any.".into(),
+                    Ok(()) => "Every login is deleted from this Mac’s Keychain. Sluice can’t use any.".into(),
                     Err(error) => error,
                 });
                 page.reload(window, cx);
@@ -491,7 +491,7 @@ impl VaultPage {
                         if report.over > 0 {
                             said.push_str(&format!(" {} did not fit: the vault holds {}.", report.over, nexus_desktop_core::vault_local::MAX_LOGINS));
                         }
-                        said.push_str(" Nexus may use none until you allow it. Delete the CSV: it holds your passwords in plain text.");
+                        said.push_str(" Sluice may use none until you allow it. Delete the CSV: it holds your passwords in plain text.");
                         page.importing = Some(Some(said));
                         page.reload(window, cx);
                     }
@@ -610,7 +610,7 @@ impl VaultPage {
                 source_card(
                     Lucide::KeyRound,
                     "Not connected",
-                    "The Nexus vault and 1Password work on the Mac. Nexus can’t use a login here, and it never reads, stores or repeats a password.",
+                    "The Sluice vault and 1Password work on the Mac. Sluice can’t use a login here, and it never reads, stores or repeats a password.",
                     palette,
                 )
                 .into_any_element(),
@@ -621,12 +621,12 @@ impl VaultPage {
             "Logins kept in this Mac’s Keychain. None yet.".to_string()
         } else {
             format!(
-                "{} logins in this Mac’s Keychain · Nexus may use {}",
+                "{} logins in this Mac’s Keychain · Sluice may use {}",
                 loaded.nexus.len(),
                 granted(&loaded.nexus)
             )
         };
-        let nexus = source_card(Lucide::KeyRound, "Nexus vault · on this Mac", nexus_line, palette);
+        let nexus = source_card(Lucide::KeyRound, "Sluice vault · on this Mac", nexus_line, palette);
         let nexus = nexus.child(
             h_flex()
                 .gap(px(8.))
@@ -646,7 +646,7 @@ impl VaultPage {
             ),
             OpState::Ready { .. } => (
                 format!(
-                    "{} logins · Nexus may use {}. 1Password keeps the passwords and asks for Touch ID itself.",
+                    "{} logins · Sluice may use {}. 1Password keeps the passwords and asks for Touch ID itself.",
                     loaded.op.len(),
                     granted(&loaded.op)
                 ),
@@ -695,7 +695,7 @@ impl VaultPage {
         };
         if !self.device.native {
             return page.child(quiet(
-                "The Nexus vault and 1Password work on the Mac. They are not connected here.",
+                "The Sluice vault and 1Password work on the Mac. They are not connected here.",
                 palette,
             ));
         }
@@ -707,7 +707,7 @@ impl VaultPage {
         }
         let logins: &[LoginMeta] = if nexus { &loaded.nexus } else { &loaded.op };
         let may_use = logins.iter().filter(|login| login.granted()).count();
-        let sub = format!("{} logins · Nexus may use {may_use}", logins.len());
+        let sub = format!("{} logins · Sluice may use {may_use}", logins.len());
         let mut head = h_flex().gap(px(8.)).child(div().flex_1().child(quiet(sub, palette)));
         if nexus {
             head = head
@@ -730,7 +730,7 @@ impl VaultPage {
         page = page.child(head);
         if !nexus {
             page = page.child(quiet(
-                "Nexus lists names and sites only. It reads a password from 1Password only for a use you approve, here, with Touch ID.",
+                "Sluice lists names and sites only. It reads a password from 1Password only for a use you approve, here, with Touch ID.",
                 palette,
             ));
         }
@@ -750,7 +750,7 @@ impl VaultPage {
                         (Some(190.), label("Login", palette)),
                         (None, label("Site", palette)),
                         (Some(110.), label("Account", palette)),
-                        (Some(110.), label("Nexus may use", palette)),
+                        (Some(110.), label("Sluice may use", palette)),
                         (Some(90.), label("Note", palette)),
                         (Some(130.), div().into_any_element()),
                     ],
@@ -816,7 +816,7 @@ impl VaultPage {
             if nexus {
                 DEVICE_FOOT
             } else {
-                "1Password keeps the passwords. Nexus never sees them, stores them or repeats them."
+                "1Password keeps the passwords. Sluice never sees them, stores them or repeats them."
             },
             palette,
         ));
@@ -836,7 +836,7 @@ impl VaultPage {
         let (title, lede) = match state {
             OpState::NotInstalled => (
                 "1Password is not connected",
-                "Nexus uses the 1Password CLI (`op`) with your own 1Password app. It needs no admin and no service account, and it never installs anything.",
+                "Sluice uses the 1Password CLI (`op`) with your own 1Password app. It needs no admin and no service account, and it never installs anything.",
             ),
             OpState::IntegrationOff => (
                 "Turn on 1Password’s CLI integration",
@@ -955,7 +955,7 @@ impl VaultPage {
                 }))
                 .child(div().text_size(px(16.)).text_color(palette.strong).child("Delete every login?"))
                 .child(quiet(
-                    "This removes each login from this Mac’s Keychain, and Nexus loses every grant. It can’t be undone. Your 1Password is not touched.",
+                    "This removes each login from this Mac’s Keychain, and Sluice loses every grant. It can’t be undone. Your 1Password is not touched.",
                     palette,
                 ))
                 .child(

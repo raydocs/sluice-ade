@@ -287,7 +287,7 @@ impl DesktopAppPage {
             }));
         Some(ui::setting_row(
             "Apply the change",
-            "Nexus restarts. It won't while sessions are running.",
+            "Sluice restarts. It won't while sessions are running.",
             button,
             palette,
         ))
@@ -380,7 +380,7 @@ impl DesktopAppPage {
             .children(parts.error.map(|error| ui::error_line(error, palette)))
             .child(ui::setting(
                 "Automatic updates",
-                "Check on startup and while Nexus is open. Download and verify updates in the background.",
+                "Check on startup and while Sluice is open. Download and verify updates in the background.",
                 ui::switch("app-automatic-updates", crate::updates::automatic(), disabled, palette).when(
                     !disabled,
                     |control| {
@@ -399,7 +399,7 @@ impl DesktopAppPage {
                 palette,
             ))
             .child(ui::note(
-                "You choose when to restart. Nexus won't interrupt running agents without confirmation.",
+                "You choose when to restart. Sluice won't interrupt running agents without confirmation.",
                 palette,
             ))
     }
@@ -421,7 +421,7 @@ impl DesktopAppPage {
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(palette.strong)
-                    .child("Nexus for desktop"),
+                    .child("Sluice for desktop"),
             )
             .child(ui::badge("Experimental", palette));
         let (status, controls, error) = match parts {
@@ -720,7 +720,7 @@ fn apply_menu_bar_only(on: bool, cx: &mut App) {
 /// The Menu bar only row's name and line, as the Nexus app words them on each platform.
 fn menu_bar_only_text() -> (&'static str, &'static str) {
     if cfg!(target_os = "macos") {
-        ("Menu bar only", "No Dock icon; Nexus stays in the menu bar.")
+        ("Menu bar only", "No Dock icon; Sluice stays in the menu bar.")
     } else {
         ("Start in the tray", "No window at launch.")
     }
@@ -740,7 +740,7 @@ fn launch_at_login_line(policy: &nexus_desktop_core::policy::Policy) -> String {
     match policy.launch_at_login {
         Some(on) => format!("{}: {}.", crate::managed::SET_BY_ORG, if on { "on" } else { "off" }),
         None => {
-            "Start Nexus in the tray when you log in. Of the two apps, the one that turned it on last opens.".into()
+            "Start Sluice in the tray when you log in. Of the two apps, the one that turned it on last opens.".into()
         }
     }
 }
@@ -760,7 +760,7 @@ fn shortcut_line(
     }
     match &status.error {
         Some(error) => error.clone(),
-        None => "Opens Nexus on a new chat from any app. The Nexus app opens its panel with it.".into(),
+        None => "Opens Sluice on a new chat from any app. The Sluice app opens its panel with it.".into(),
     }
 }
 
@@ -909,7 +909,7 @@ impl Render for DesktopAppPage {
                             "chat-bar",
                             ui::setting_row(
                                 "Chat bar (⌥Space)",
-                                "The shortcut opens a small bar over any app to ask the Assistant. Off, it opens the Ask Nexus panel.",
+                                "The shortcut opens a small bar over any app to ask the Assistant. Off, it opens the Ask Sluice panel.",
                                 self.choice_switch("app-chat-bar", Choice::ChatBar, palette, cx),
                                 palette,
                             ),
@@ -980,7 +980,7 @@ impl Render for DesktopAppPage {
                 Some(self.keep_awake_row(palette, cx).into_any_element()),
                 Some(
                     ui::setting_row(
-                        "Keep agents running when Nexus quits",
+                        "Keep agents running when Sluice quits",
                         self.service_line(cx),
                         self.choice_switch("app-keep-agents", Choice::KeepAgentsRunning, palette, cx),
                         palette,
@@ -1036,7 +1036,7 @@ impl Render for DesktopAppPage {
         v_flex()
             .w_full()
             .child(ui::lead(
-                "How this build starts, runs and updates. The Nexus app shares these choices.",
+                "How this build starts, runs and updates. The Sluice app shares these choices.",
                 palette,
             ))
             .child(fields.field("desktop-updates", self.about_card(palette, cx), None, cx))
@@ -1063,7 +1063,7 @@ impl Render for DesktopAppPage {
             .child(ui::group_head("Files", palette))
             .child(files)
             .child(ui::footnote(
-                "Shared: the Nexus app reads and writes it too. The cache is safe to delete while this build is closed.",
+                "Shared: the Sluice app reads and writes it too. The cache is safe to delete while this build is closed.",
                 palette,
             ))
             .children((!forced.is_empty()).then(|| {
@@ -1124,7 +1124,7 @@ mod tests {
         assert_eq!(
             shared.open_browser_on_server,
             Some(false),
-            "the Nexus app's `openBrowserOnServer`"
+            "the Sluice app's `openBrowserOnServer`"
         );
     }
 
@@ -1141,7 +1141,7 @@ mod tests {
             .expect("saved");
         assert!(!choice.of(&saved));
         let shared = nexus_desktop_core::settings::load(file.path());
-        assert_eq!(shared.follow_edits, Some(false), "the Nexus app's `followEdits`");
+        assert_eq!(shared.follow_edits, Some(false), "the Sluice app's `followEdits`");
     }
 
     #[test]
@@ -1157,7 +1157,7 @@ mod tests {
             .expect("saved");
         assert!(choice.of(&saved));
         let shared = nexus_desktop_core::settings::load(file.path());
-        assert_eq!(shared.archive_merged, Some(true), "the Nexus app's `archiveMerged`");
+        assert_eq!(shared.archive_merged, Some(true), "the Sluice app's `archiveMerged`");
     }
 
     #[test]
@@ -1209,11 +1209,11 @@ mod tests {
         assert_eq!(record_line(&free, &status, true), "Press the new keys. Esc cancels.");
         let taken = nexus_desktop_core::prefs::ShortcutStatus {
             active: None,
-            error: Some("Alt+Space is already Nexus's other shortcut.".into()),
+            error: Some("Alt+Space is already Sluice's other shortcut.".into()),
         };
         assert_eq!(
             record_line(&free, &taken, false),
-            "Alt+Space is already Nexus's other shortcut."
+            "Alt+Space is already Sluice's other shortcut."
         );
     }
 }

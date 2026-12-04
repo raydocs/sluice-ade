@@ -20,7 +20,7 @@ use super::{Ctx, Load, Verb, fetch, palette, ui};
 pub const NATIVE: bool = true;
 
 /// The gateway's own tag in openapi.json, listed first.
-const CORE: &str = "Nexus Gateway";
+const CORE: &str = "Sluice Gateway";
 /// How deep `$ref`s are inlined, as the web page.
 const REF_DEPTH: usize = 4;
 
@@ -569,7 +569,7 @@ impl ApiExplorerPage {
                 continue;
             }
             list = list.child(
-                ui::label(tag.replace("Nexus Gateway › ", ""), palette)
+                ui::label(tag.replace("Sluice Gateway › ", ""), palette)
                     .pt(px(14.))
                     .pb(px(4.)),
             );
@@ -1020,18 +1020,18 @@ mod tests {
     fn spec() -> Value {
         serde_json::from_str(
             r##"{
-              "info": {"title": "Nexus Gateway", "version": "1"},
-              "tags": [{"name": "Nexus Gateway › Agents"}, {"name": "Empty"}, {"name": "Nexus Gateway"}],
+              "info": {"title": "Sluice Gateway", "version": "1"},
+              "tags": [{"name": "Sluice Gateway › Agents"}, {"name": "Empty"}, {"name": "Sluice Gateway"}],
               "paths": {
                 "/v1/agents/access": {
-                  "get": {"tags": ["Nexus Gateway › Agents"], "summary": "Your routes",
+                  "get": {"tags": ["Sluice Gateway › Agents"], "summary": "Your routes",
                           "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AgentAccess"}}}}}},
-                  "put": {"tags": ["Nexus Gateway › Agents"], "summary": "Choose a route",
+                  "put": {"tags": ["Sluice Gateway › Agents"], "summary": "Choose a route",
                           "parameters": [{"$ref": "#/components/parameters/IdempotencyKey"}],
                           "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"claude": {"type": "string", "enum": ["gateway", "subscription"]}}}}}}}
                 },
                 "/v1/teams/{slug}": {
-                  "delete": {"tags": ["Nexus Gateway"], "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "force", "in": "query", "schema": {"type": "boolean"}}]},
+                  "delete": {"tags": ["Sluice Gateway"], "parameters": [{"name": "slug", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "force", "in": "query", "schema": {"type": "boolean"}}]},
                   "parameters": []
                 },
                 "/v1/health": {"get": {"security": [], "summary": "Health"}}
@@ -1052,7 +1052,7 @@ mod tests {
         let tags: Vec<&str> = spec.groups.iter().map(|(tag, _)| tag.as_str()).collect();
         assert_eq!(
             tags,
-            ["Nexus Gateway › Agents", "Nexus Gateway", "Other"],
+            ["Sluice Gateway › Agents", "Sluice Gateway", "Other"],
             "empty tags go, untagged is Other"
         );
         let put = spec.find("put:/v1/agents/access").expect("put");

@@ -197,7 +197,7 @@ impl SubsessionsPage {
             )
             .when(needs_restart, |row| {
                 row.child(ui::note(
-                    "Restart the Nexus background service to apply the wake-up limit.",
+                    "Restart the Sluice background service to apply the wake-up limit.",
                     palette,
                 ))
             });

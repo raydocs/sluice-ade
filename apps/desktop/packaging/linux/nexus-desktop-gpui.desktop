@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Nexus
-Comment=Nexus for desktop, drawn with GPUI
-Exec=nexus-desktop-gpui %u
-Icon=nexus-desktop-gpui
+Name=Sluice
+Comment=Sluice for desktop, drawn with GPUI
+Exec=sluice-desktop %u
+Icon=sluice-desktop
 Terminal=false
 Categories=Development;
-MimeType=x-scheme-handler/nexus;
-StartupWMClass=nexus-desktop-gpui
+MimeType=x-scheme-handler/sluice;
+StartupWMClass=sluice-desktop

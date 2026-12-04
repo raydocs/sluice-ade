@@ -13,7 +13,7 @@ const EXPIRY_NOTICE_DAYS: i64 = 7;
 const LIMIT_NEAR_PERCENT: i64 = 80;
 /// The billing glossary's name for the card's monthly limit (kit's `BILLING_TERMS.usageLimit`).
 const USAGE_LIMIT: &str = "Usage limit";
-const PAUSED: &str = "Models Nexus runs are paused";
+const PAUSED: &str = "Models Sluice runs are paused";
 /// The composer notice's actions, as kit's `BILLING_TERMS` names them (`PAY_NOTICE_ACTION`). The tests check
 /// each reason's title and action against `kit/src/fixtures/billing-words.json`.
 const SET_UP_BILLING: &str = "Set up billing";
@@ -31,7 +31,7 @@ const KEEPS: &str = "Your own keys keep working. Nothing is lost.";
 /// A charge for usage that is still going through, in the billing glossary's words (kit's
 /// `CHARGE_PROCESSING`, checked against `kit/src/fixtures/billing-words.json`).
 const CHARGING_TITLE: &str = "A payment is still going through";
-const CHARGING_BODY: &str = "Models Nexus runs on the card are paused until it's paid. A card payment takes seconds, and a bank payment can take a few days. Credits and your own keys still work.";
+const CHARGING_BODY: &str = "Models Sluice runs on the card are paused until it's paid. A card payment takes seconds, and a bank payment can take a few days. Credits and your own keys still work.";
 
 /// Above the chat composer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,7 +200,7 @@ fn refused(reason: &str, granted: Option<i64>, changes_at: Option<&str>) -> PayN
         ),
         "credits_out" => (
             // The billing glossary's title (kit's `usedUpTitle`), as on the Billing page and in every app.
-            "Your Nexus credits are used up".to_string(),
+            "Your Sluice credits are used up".to_string(),
             format!("{PAUSED}. {BUY_CREDITS}, or turn on auto top-up or paying after the fact. {KEEPS}"),
             BUY_CREDITS,
         ),
@@ -237,13 +237,13 @@ fn refused(reason: &str, granted: Option<i64>, changes_at: Option<&str>) -> PayN
         ),
         "billing_off" => (
             "Pay as you go isn't set up".to_string(),
-            format!("{SET_UP_BILLING} to use models Nexus runs. {KEEPS}"),
+            format!("{SET_UP_BILLING} to use models Sluice runs. {KEEPS}"),
             SET_UP_BILLING,
         ),
         "charge_processing" => (CHARGING_TITLE.to_string(), CHARGING_BODY.to_string(), BUY_CREDITS),
         // A reason this build does not know yet: say what stops, and open Billing (kit's `PAY_NOTICE_FALLBACK_TITLE`).
         _ => (
-            "Nexus can't pay for model calls now".to_string(),
+            "Sluice can't pay for model calls now".to_string(),
             format!("{PAUSED}. {KEEPS}"),
             OPEN_BILLING,
         ),
@@ -353,7 +353,7 @@ pub(crate) fn missing_key(refusal: &str) -> Option<&str> {
 /// `refusals`.
 fn refusal_title(code: &str, reason: Option<&str>) -> Option<&'static str> {
     Some(match (code, reason) {
-        ("credit_exhausted", _) => "Your Nexus credits don't cover this call",
+        ("credit_exhausted", _) => "Your Sluice credits don't cover this call",
         ("payment_failed", Some("disputed")) => "A payment on the card was disputed",
         ("payment_failed", Some("authentication_required")) => "The bank wants you to confirm a payment",
         ("payment_failed", _) => "A payment didn't go through",
@@ -423,7 +423,7 @@ mod tests {
         assert_eq!(title, "Your free $2 expired");
         assert_eq!(
             body,
-            "Models Nexus runs are paused. Set up billing to keep going. Your own keys keep working. Nothing is lost."
+            "Models Sluice runs are paused. Set up billing to keep going. Your own keys keep working. Nothing is lost."
         );
         assert_eq!(action, "Set up billing");
         let reasons = [
@@ -482,7 +482,7 @@ mod tests {
         };
         assert_eq!(
             body,
-            "Models Nexus runs are paused until 1 Dec, 00:00 UTC, or until an owner raises the limit. Your own keys keep working. Nothing is lost."
+            "Models Sluice runs are paused until 1 Dec, 00:00 UTC, or until an owner raises the limit. Your own keys keep working. Nothing is lost."
         );
     }
 
@@ -498,7 +498,7 @@ mod tests {
             refused("charge_processing", None, None),
             PayNotice::Refused {
                 title: "A payment is still going through".into(),
-                body: "Models Nexus runs on the card are paused until it's paid. A card payment takes seconds, and a bank payment can take a few days. Credits and your own keys still work.".into(),
+                body: "Models Sluice runs on the card are paused until it's paid. A card payment takes seconds, and a bank payment can take a few days. Credits and your own keys still work.".into(),
                 action: "Buy credits",
             }
         );
@@ -511,7 +511,7 @@ mod tests {
         });
         assert_eq!(
             refusal(&error),
-            "A payment is still going through. Models Nexus runs on the card are paused until it's paid. A card payment takes seconds, and a bank payment can take a few days. Credits and your own keys still work."
+            "A payment is still going through. Models Sluice runs on the card are paused until it's paid. A card payment takes seconds, and a bank payment can take a few days. Credits and your own keys still work."
         );
     }
 
@@ -616,7 +616,7 @@ mod tests {
         assert_eq!(plain, "No Anthropic key for this organization yet.");
         assert_eq!(missing_key(&plain), Some("Anthropic"));
         let credit = refused(
-            "this organization's Nexus credit is used up: model calls need your own OpenAI key; an owner or admin adds one with `nexus keys add openai <key>`",
+            "this organization's Sluice credit is used up: model calls need your own OpenAI key; an owner or admin adds one with `nexus keys add openai <key>`",
             "provider_key_required",
         );
         assert_eq!(missing_key(&credit), Some("OpenAI"));
@@ -631,7 +631,7 @@ mod tests {
         let refused = |details: Option<Value>| {
             refusal(&nexus_client::Error::from(nexus_client::error::CoreError {
                 status: 451,
-                message: "Anthropic models are not available on Nexus usage from your country (CN).".into(),
+                message: "Anthropic models are not available on Sluice usage from your country (CN).".into(),
                 code: Some("model_region_unsupported".into()),
                 interval: None,
                 details,
@@ -662,7 +662,7 @@ mod tests {
         };
         assert_eq!(
             refusal(&failed("disputed")),
-            "A payment on the card was disputed. Models Nexus runs are paused until an owner adds another card. Your own keys keep working. Nothing is lost."
+            "A payment on the card was disputed. Models Sluice runs are paused until an owner adds another card. Your own keys keep working. Nothing is lost."
         );
         assert!(refusal(&failed("declined")).starts_with("A payment didn't go through."));
     }
@@ -679,7 +679,7 @@ mod tests {
         });
         assert_eq!(
             refusal(&error),
-            "The bank wants you to confirm a payment. Models Nexus runs are paused until an owner confirms it: Confirm payment under Billing. Nothing is charged twice. Your own keys keep working. Nothing is lost."
+            "The bank wants you to confirm a payment. Models Sluice runs are paused until an owner confirms it: Confirm payment under Billing. Nothing is charged twice. Your own keys keep working. Nothing is lost."
         );
         let PayNotice::Refused { action, .. } = refused("card_needs_confirming", None, None) else {
             unreachable!()

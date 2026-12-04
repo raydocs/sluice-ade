@@ -4,7 +4,7 @@ pub use nexus_desktop_core::prompt_link::*;
 /// A phone can hand this fixed route to Desktop. Setup still happens in the signed-in app.
 pub(crate) fn is_agent_setup(url: &str) -> bool {
     url.split_once(':')
-        .is_some_and(|(scheme, path)| scheme.eq_ignore_ascii_case("nexus") && path == "//settings/agents")
+        .is_some_and(|(scheme, path)| scheme.eq_ignore_ascii_case(SCHEME) && path == "//settings/agents")
 }
 
 /// What reaches the running copy from a second launch.
@@ -65,15 +65,15 @@ mod tests {
     use super::*;
     #[test]
     fn only_the_fixed_agent_settings_link_opens_setup() {
-        assert!(is_agent_setup("nexus://settings/agents"));
-        assert!(is_agent_setup("NEXUS://settings/agents"));
+        assert!(is_agent_setup("sluice://settings/agents"));
+        assert!(is_agent_setup("SLUICE://settings/agents"));
         for url in [
             "https://settings/agents",
-            "nexus://settings/agents?install=codex",
-            "nexus://settings/agents#sign-in",
-            "nexus://user@settings/agents",
-            "nexus://settings/agents/claude",
-            "nexus://settings/%61gents",
+            "sluice://settings/agents?install=codex",
+            "sluice://settings/agents#sign-in",
+            "sluice://user@settings/agents",
+            "sluice://settings/agents/claude",
+            "sluice://settings/%61gents",
         ] {
             assert!(!is_agent_setup(url), "{url}");
         }
@@ -83,13 +83,16 @@ mod tests {
     #[test]
     fn a_second_launch_asks_for_a_window_its_links_or_a_show() {
         let args = |list: &[&str]| list.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
-        assert_eq!(arrivals(&args(&["nexus"])), [Arrival::Show]);
-        assert_eq!(arrivals(&args(&["nexus", NEW_WINDOW_ARG])), [Arrival::NewWindow]);
-        let link = "nexus://new?prompt=a";
+        assert_eq!(arrivals(&args(&["sluice-desktop"])), [Arrival::Show]);
         assert_eq!(
-            arrivals(&args(&["nexus", link, NEW_WINDOW_ARG])),
+            arrivals(&args(&["sluice-desktop", NEW_WINDOW_ARG])),
+            [Arrival::NewWindow]
+        );
+        let link = "sluice://new?prompt=a";
+        assert_eq!(
+            arrivals(&args(&["sluice-desktop", link, NEW_WINDOW_ARG])),
             [Arrival::NewWindow, Arrival::Link(link.into())]
         );
-        assert_eq!(arrivals(&args(&["nexus", link])), [Arrival::Link(link.into())]);
+        assert_eq!(arrivals(&args(&["sluice-desktop", link])), [Arrival::Link(link.into())]);
     }
 }

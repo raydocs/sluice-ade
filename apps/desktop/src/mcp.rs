@@ -89,8 +89,8 @@ pub fn serve() -> Option<i32> {
         .ok()
         .and_then(|dir| dir.file_name().map(|name| name.to_string_lossy().to_string()))
     {
-        Some(folder) => format!("Nexus for desktop session in {folder}"),
-        None => "Nexus for desktop session".to_string(),
+        Some(folder) => format!("Sluice for desktop session in {folder}"),
+        None => "Sluice for desktop session".to_string(),
     };
     let session = nexus_client::mcp::SessionLink::new(Some(token.clone()), label);
     let unfenced = |method: nexus_client::Method, path: &str, headers: Vec<(String, String)>, body: Option<Value>| {
@@ -193,7 +193,7 @@ mod tests {
     #[test]
     fn the_persons_nexus_server_wins_over_the_builtin() {
         assert!(builtin(&[], "/app", "https://g", "t").is_some());
-        assert!(builtin(&[local("Nexus", &[])], "/app", "https://g", "t").is_none());
+        assert!(builtin(&[local("Sluice", &[])], "/app", "https://g", "t").is_none());
     }
 
     #[test]

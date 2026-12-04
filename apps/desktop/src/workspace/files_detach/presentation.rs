@@ -23,7 +23,7 @@ impl DetachedFiles {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        window.set_window_title(&format!("Files · {title} · Nexus"));
+        window.set_window_title(&format!("Files · {title} · Sluice"));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         Self { owner, files, focus }

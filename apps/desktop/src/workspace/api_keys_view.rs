@@ -233,7 +233,7 @@ impl Workspace {
         let mut column = v_flex()
             .child(
                 ui::lead(
-                    "Keys let scripts and tools call Nexus Gateway as you. Each key reaches what you can reach.",
+                    "Keys let scripts and tools call Sluice Gateway as you. Each key reaches what you can reach.",
                     palette,
                 )
                 .mb(px(0.)),
@@ -458,7 +458,7 @@ impl Workspace {
                                 div()
                                     .text_size(px(12.))
                                     .text_color(palette.faint)
-                                    .child("Copy it now. Nexus does not show it again."),
+                                    .child("Copy it now. Sluice does not show it again."),
                             ),
                     ),
             )
@@ -790,16 +790,16 @@ mod tests {
         let tokens = [
             token("k1", "api", "CI deploy bot", "2026-10-30T00:00:00Z", false),
             token("d1", "cli", "Desktop", "2026-11-12T01:00:00Z", false),
-            token("w1", "ui", "Nexus UI", "2026-11-12T03:00:00Z", false),
+            token("w1", "ui", "Sluice UI", "2026-11-12T03:00:00Z", false),
             token("d2", "cli", "Desktop", "2026-11-12T02:00:00Z", true),
-            token("w2", "ui", "Nexus UI", "2026-11-11T00:00:00Z", false),
+            token("w2", "ui", "Sluice UI", "2026-11-11T00:00:00Z", false),
         ];
         assert_eq!(keys(&tokens).iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["k1"]);
         let apps = apps(&tokens);
         // The app signed in here comes first, though Nexus UI signed in later; its own sign-in leads its list.
         assert_eq!(
             apps.iter().map(|app| app.title.as_str()).collect::<Vec<_>>(),
-            ["Desktop", "Nexus UI"]
+            ["Desktop", "Sluice UI"]
         );
         assert_eq!(
             apps[0].sign_ins.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),

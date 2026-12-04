@@ -1,4 +1,4 @@
-# The Nexus Desktop workspace: the app and its crates.
+# The Sluice Desktop & CLI workspace: the app and its crates.
 [workspace]
 resolver = "3"
 members = ["apps/desktop", "apps/cli", "crates/*"]
@@ -6,9 +6,9 @@ exclude = ["vendor"]
 
 [workspace.package]
 edition = "2024"
-homepage = "https://nexus.inc"
+homepage = "https://github.com/raydocs/sluice-ade"
 publish = false
-repository = "https://github.com/nexus-xyz/nexus"
+repository = "https://github.com/raydocs/sluice-ade"
 rust-version = "1.94"
 version = "0.1.0"
 

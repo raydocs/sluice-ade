@@ -654,7 +654,7 @@ impl NewProjectDialog {
                 );
             }
             let foot = format!(
-                "The repositories {} linked with the Nexus GitHub App.",
+                "The repositories {} linked with the Sluice GitHub App.",
                 self.who.org.clone()
             );
             repos = repos.child(picker_box(
@@ -738,9 +738,9 @@ impl NewProjectDialog {
                     .child(format!("{org} has no linked repositories yet")),
             )
             .child(if admin {
-                "An admin links them with the Nexus GitHub App, in Settings › Repositories.".to_string()
+                "An admin links them with the Sluice GitHub App, in Settings › Repositories.".to_string()
             } else {
-                format!("Ask an admin of {org} to link them with the Nexus GitHub App.")
+                format!("Ask an admin of {org} to link them with the Sluice GitHub App.")
             })
             .when(admin, |block| {
                 block.child(
@@ -860,7 +860,7 @@ impl NewProjectDialog {
             } else if offline {
                 Some((
                     Lucide::CloudOff,
-                    "You're offline. Create waits until Nexus reconnects.".into(),
+                    "You're offline. Create waits until Sluice reconnects.".into(),
                 ))
             } else if made {
                 None

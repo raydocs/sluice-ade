@@ -109,7 +109,7 @@ impl Session {
         }
         match (self.access.as_deref(), self.via.as_str()) {
             (Some("byok"), _) => "Org key",
-            (Some("nexus"), _) => "Nexus credit",
+            (Some("nexus"), _) => "Sluice credit",
             (_, "nexus") => "Gateway",
             _ => "–",
         }
@@ -195,7 +195,7 @@ fn product_copy(slug: &str, name: &str, description: &str) -> (String, String) {
             "The control plane of your factory: any model through one gateway, on your own keys, under one set of controls.".into(),
         ),
         "robustness" => ("Robustness".into(), "Every pull request reviewed against your own rules, on your own models.".into()),
-        _ => (name.trim_start_matches("Nexus ").to_string(), description.to_string()),
+        _ => (name.trim_start_matches("Sluice ").to_string(), description.to_string()),
     }
 }
 
@@ -710,7 +710,7 @@ fn ask_step(title: &str, org: &str) -> String {
         "" => "our organization",
         org => org,
     };
-    format!("Could you do a Nexus setup step for {org}? It is \"{title}\".")
+    format!("Could you do a Sluice setup step for {org}? It is \"{title}\".")
 }
 
 impl Render for OverviewPage {
@@ -1049,7 +1049,7 @@ impl OverviewPage {
             .child(
                 h_flex().gap(px(16.)).items_center()
                     .child(v_flex().flex_1().min_w(px(0.)).gap(px(4.))
-                        .child(div().text_size(px(14.)).text_color(palette.foreground).child("Run Claude Code in Nexus"))
+                        .child(div().text_size(px(14.)).text_color(palette.foreground).child("Run Claude Code in Sluice"))
                         .child(div().text_size(px(13.)).text_color(palette.muted)
                             .child("Open a repository. Approve what the agent runs and see each session's cost. You are already signed in.")))
                     .child(ui::button("overview-open-code", "Open Code", palette)
@@ -1499,7 +1499,7 @@ mod tests {
         .unwrap();
         assert_eq!(products.products.len(), 2);
         assert_eq!(products.down, 1);
-        assert_eq!(product_copy("core", "Nexus Gateway", "x").0, "Gateway");
+        assert_eq!(product_copy("core", "Sluice Gateway", "x").0, "Gateway");
 
         assert!(setup_keys(
             &json!({ "providers": [{ "unused": true }, { "unused": false }] })

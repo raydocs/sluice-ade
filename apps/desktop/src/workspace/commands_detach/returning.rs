@@ -91,7 +91,7 @@ pub(super) fn return_from(owner: u64, expected: WindowId, native_closed: bool, c
     } else if !super::presentation::open(owner, cx) {
         if let Some(entry) = cx.global_mut::<Registry>().id_mut(owner) {
             entry.problem =
-                Some("Commands is kept for its original session. Reopen Nexus and that session to return it.".into());
+                Some("Commands is kept for its original session. Reopen Sluice and that session to return it.".into());
         }
     }
 }

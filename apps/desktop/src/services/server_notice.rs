@@ -80,9 +80,9 @@ mod tests {
 
     #[test]
     fn a_missing_or_broken_file_clears_the_notice_and_a_network_failure_keeps_it() {
-        let posted = Notice::parse(r#"{"message": "Update Nexus."}"#);
+        let posted = Notice::parse(r#"{"message": "Update Sluice."}"#);
         assert!(posted.is_some());
-        let body = || Read::Body(r#"{"message": "Update Nexus."}"#.into());
+        let body = || Read::Body(r#"{"message": "Update Sluice."}"#.into());
         assert_eq!(next(None, body()), posted);
         assert_eq!(next(posted.clone(), Read::Unreachable), posted);
         assert_eq!(next(posted.clone(), Read::Missing), None);

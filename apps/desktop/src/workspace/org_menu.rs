@@ -433,7 +433,7 @@ mod tests {
     fn each_row_says_what_the_web_row_says() {
         let list = json!([
             { "id": "p", "name": "Ada", "kind": "personal", "role": "owner" },
-            { "id": "t1", "slug": "nexus-xyz", "name": "Nexus Labs", "kind": "company", "role": "admin" },
+            { "id": "t1", "slug": "nexus-xyz", "name": "Sluice Labs", "kind": "company", "role": "admin" },
             { "id": "t2", "clerkOrgId": "org_2a", "name": "Acme", "kind": "company", "role": "member" },
             { "id": "t3", "name": "Bare", "kind": "company" },
         ]);

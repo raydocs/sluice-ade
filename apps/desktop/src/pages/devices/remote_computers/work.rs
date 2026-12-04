@@ -187,7 +187,7 @@ impl RemoteComputers {
                     let local = answer(local_request).await?;
                     let value = answer(peers_request).await?;
                     let Some(computers) = value["computers"].as_array() else {
-                        return Err("Nexus could not read the list of computers.".into());
+                        return Err("Sluice could not read the list of computers.".into());
                     };
                     Ok(computers
                         .iter()
@@ -384,7 +384,7 @@ impl RemoteComputers {
                     }
                 }
                 Outcome::Uncertain { thread_id: None } => {
-                    self.work.message = Some("Nexus could not confirm the start. Check the other computer for a new session before trying again.".into());
+                    self.work.message = Some("Sluice could not confirm the start. Check the other computer for a new session before trying again.".into());
                 }
                 Outcome::Refused { message, .. } => self.work.message = Some(message),
                 _ => self.work.message = Some("The other computer returned an unexpected result.".into()),

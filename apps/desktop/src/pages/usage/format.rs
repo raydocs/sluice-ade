@@ -169,7 +169,7 @@ pub(in crate::pages) fn load_of<T>(answer: Result<Value, String>, parse: impl Fn
     match answer {
         Ok(value) => match parse(&value) {
             Some(parsed) => Load::Ready(parsed),
-            None => Load::Failed("Nexus Gateway answered in a shape this app doesn't read.".into()),
+            None => Load::Failed("Sluice Gateway answered in a shape this app doesn't read.".into()),
         },
         Err(error) => Load::Failed(error.into()),
     }

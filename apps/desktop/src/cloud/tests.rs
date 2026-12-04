@@ -510,7 +510,7 @@ async fn refusals_and_a_failed_step_say_why_and_try_again_resumes() {
     let refused = start_session(&machines, &cloud, &settings, &start(SESSION_4)).await;
     assert_eq!(
         refused,
-        Err("Cloud machines aren't available on this Nexus yet.".into())
+        Err("Cloud machines aren't available on this Sluice yet.".into())
     );
     gateway.refuse(Some((402, "budget_exceeded")));
     let refused = start_session(&machines, &cloud, &settings, &start(SESSION_4)).await;
@@ -541,7 +541,7 @@ async fn refusals_and_a_failed_step_say_why_and_try_again_resumes() {
     // Signed out: the machines end here, and a start says to sign in.
     env.sign_in(&gateway, None);
     let signed_out = start_session(&machines, &cloud, &settings, &start(SESSION_5)).await;
-    assert_eq!(signed_out, Err("Sign in to Nexus to use your cloud machine.".into()));
+    assert_eq!(signed_out, Err("Sign in to Sluice to use your cloud machine.".into()));
     assert!(machines.cloud().is_empty());
 }
 
@@ -881,7 +881,7 @@ fn a_machine_reads_in_the_nexus_desktop_words() {
         words::machine_line(&waking, now()),
         Some(busy("Waking the machine · Connecting"))
     );
-    assert_eq!(words::step_line(CloudStep::Connect), "Starting Nexus");
+    assert_eq!(words::step_line(CloudStep::Connect), "Starting Sluice");
 }
 
 #[test]

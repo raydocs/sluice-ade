@@ -615,7 +615,7 @@ fn same_share(followed: &str, answer: &Value) -> Result<(), String> {
         Ok(())
     } else {
         Err(
-            "Nexus Gateway made a new version instead of updating the link; this Gateway cannot keep a share updated."
+            "Sluice Gateway made a new version instead of updating the link; this Gateway cannot keep a share updated."
                 .into(),
         )
     }

@@ -1,6 +1,6 @@
 [package]
 name = "nexus-cli"
-description = "The `nexus` CLI as one Rust binary: every command of commands.json, the same config, output and exit codes as the TypeScript CLI (@nexus/cli), and `nexus update` for a native binary."
+description = "The `sluice` CLI as one Rust binary."
 # The CLI's semver is the repository's VERSION file; build.rs reads it and adds the git sha.
 version.workspace = true
 edition.workspace = true
@@ -16,7 +16,7 @@ name = "nexus_cli"
 path = "src/lib.rs"
 
 [[bin]]
-name = "nexus"
+name = "sluice"
 path = "src/main.rs"
 
 [features]

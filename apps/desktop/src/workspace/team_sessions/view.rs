@@ -21,7 +21,7 @@ fn off_note(team: bool, gateway_lacks_presence: bool, sessions_on: bool) -> Opti
     if !team {
         Some("Team sessions are for organization accounts.")
     } else if gateway_lacks_presence {
-        Some("Team sessions need a newer Nexus Gateway.")
+        Some("Team sessions need a newer Sluice Gateway.")
     } else if !sessions_on {
         Some("Your organization keeps team sessions off.")
     } else {
@@ -355,7 +355,7 @@ mod tests {
         );
         assert_eq!(
             off_note(true, true, true),
-            Some("Team sessions need a newer Nexus Gateway.")
+            Some("Team sessions need a newer Sluice Gateway.")
         );
         assert_eq!(
             off_note(true, false, false),

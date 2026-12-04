@@ -743,9 +743,9 @@ impl McpPage {
                     )
                     .child(ui::setting_detail(
                         if replaced {
-                            "Your server named nexus replaces it. Its configuration decides which Nexus tools your agents receive."
+                            "Your server named nexus replaces it. Its configuration decides which Sluice tools your agents receive."
                         } else {
-                            "Nexus tools and connectors, signed in as this app."
+                            "Sluice tools and connectors, signed in as this app."
                         },
                         palette,
                     )),
@@ -761,7 +761,7 @@ impl McpPage {
         )
         .on_click(move |_, window, cx| navigate(super::PageId::Connectors, window, cx));
         v_flex()
-            .child(ui::group_head("Included with Nexus", palette))
+            .child(ui::group_head("Included with Sluice", palette))
             .child(ui::group(
                 [Some(builtin.into_any_element()), Some(connectors.into_any_element())],
                 palette,

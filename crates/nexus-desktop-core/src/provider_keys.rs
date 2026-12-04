@@ -5,7 +5,10 @@ use nexus_providers::{KeyRef, KeySource, ProviderError, Secret};
 pub struct OsProviderKeys;
 
 fn service() -> String {
-    let named = std::env::var("NEXUS_DESKTOP_KEYCHAIN_SERVICE").ok();
+    let named = std::env::var("SLUICE_DESKTOP_KEYCHAIN_SERVICE")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| std::env::var("NEXUS_DESKTOP_KEYCHAIN_SERVICE").ok());
     super::secrets::keychain_services(named.as_deref(), cfg!(target_os = "macos")).0
 }
 
@@ -92,19 +95,21 @@ mod tests {
     #[test]
     fn provider_keys_share_the_desktop_service_derivation() {
         use super::super::secrets::keychain_services;
-        assert_eq!(keychain_services(None, true).0, "xyz.nexus.desktop-gpui");
-        assert_eq!(keychain_services(None, false).0, "xyz.nexus.desktop");
+        assert_eq!(keychain_services(None, true).0, "dev.sluice.desktop-gpui");
+        assert_eq!(keychain_services(None, false).0, "dev.sluice.desktop");
         assert_eq!(keychain_services(Some("desktop.dev"), true).0, "desktop.dev-gpui");
         assert_eq!(keychain_services(Some("desktop.dev"), false).0, "desktop.dev");
-        assert_eq!(keychain_services(Some(""), false).0, "xyz.nexus.desktop");
+        assert_eq!(keychain_services(Some(""), false).0, "dev.sluice.desktop");
     }
 
     #[test]
     #[ignore = "requires an unlocked OS keychain and a test service override"]
     fn os_provider_key_round_trip() {
-        let name = std::env::var("NEXUS_DESKTOP_KEYCHAIN_SERVICE").expect("set a test service override");
+        let name = std::env::var("SLUICE_DESKTOP_KEYCHAIN_SERVICE")
+            .or_else(|_| std::env::var("NEXUS_DESKTOP_KEYCHAIN_SERVICE"))
+            .expect("set a test service override");
         assert!(!name.is_empty() && name != super::super::secrets::SERVICE);
-        assert_ne!(service(), "xyz.nexus.desktop-gpui");
+        assert_ne!(service(), "dev.sluice.desktop-gpui");
         let key = KeyRef::new(format!("provider-key/{}", uuid::Uuid::new_v4()));
         let keys = OsProviderKeys;
         assert!(keys.read(&key).expect("read missing entry").is_none());

@@ -834,10 +834,11 @@ pub fn launch_agent(agent: Agent, argv: &[String], ctx: &Context, config: &Confi
         ctx.io.err(&format!("{} {line}", style.warn));
     }
 
-    // --team, else NEXUS_TEAM; Gateway checks the person is in it.
+    // --team, else SLUICE_TEAM / NEXUS_TEAM; Gateway checks the person is in it.
     let team = args
         .team
         .clone()
+        .or_else(|| ctx.var("SLUICE_TEAM").filter(|t| !t.is_empty()))
         .or_else(|| ctx.var("NEXUS_TEAM").filter(|t| !t.is_empty()));
     // `--recording`: found before anything is opened, so a wrong id stops here.
     let recording = match args.recording.as_deref() {
@@ -1169,7 +1170,8 @@ pub fn launch_agent(agent: Agent, argv: &[String], ctx: &Context, config: &Confi
     let started = Instant::now();
     let started_at = std::time::SystemTime::now();
     let every = ctx
-        .var("NEXUS_SESSION_HEARTBEAT_MS")
+        .var("SLUICE_SESSION_HEARTBEAT_MS")
+        .or_else(|| ctx.var("NEXUS_SESSION_HEARTBEAT_MS"))
         .and_then(|ms| ms.parse().ok())
         .map_or(HEARTBEAT, Duration::from_millis);
     let beating = Heartbeat::start(&core, &session_id, every);

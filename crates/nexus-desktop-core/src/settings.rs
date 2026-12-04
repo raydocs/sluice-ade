@@ -815,7 +815,7 @@ impl OrchestrationLimits {
 }
 
 /// The app's identifier: the name of its config folder.
-pub const APP_IDENTIFIER: &str = "xyz.nexus.desktop";
+pub const APP_IDENTIFIER: &str = "dev.sluice.desktop";
 /// The settings' file name, in the config folder.
 pub const FILE: &str = "settings.json";
 

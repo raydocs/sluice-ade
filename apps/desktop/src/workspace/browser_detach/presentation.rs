@@ -18,7 +18,7 @@ pub(super) struct DetachedBrowser {
 }
 impl DetachedBrowser {
     fn new(owner: u64, browser: Option<Entity<Browser>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        window.set_window_title("Browser · Nexus");
+        window.set_window_title("Browser · Sluice");
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let events = browser.as_ref().map(|browser| {

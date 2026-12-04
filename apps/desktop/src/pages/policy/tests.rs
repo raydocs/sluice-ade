@@ -42,7 +42,7 @@ fn sample(text: &str) -> Value {
 
 fn view() -> PolicyView {
     parse_view(&sample(
-        r#"{"level": "organization", "subject": "organization", "rule": {"deny": ["openai/gpt-6-astra", "deepseek/*"], "defaults": {"chat": "anthropic/claude-opus-5-5", "codex": "openai/gpt-6"}, "maxPrice": {"input": 20, "output": 80}, "providers": {"deny": ["mistral"]}}, "custom": true, "updatedAt": "2026-11-01T10:00:00Z", "inherited": [], "effective": {"allowed": ["anthropic/claude-opus-5-5", "anthropic/claude-haiku-5", "openai/gpt-6"], "defaults": {"chat": {"model": "anthropic/claude-opus-5-5", "from": {"level": "organization", "list": "defaults"}}, "claude": {"model": "anthropic/claude-opus-5-5", "from": {"level": "catalog"}, "note": "Nexus's default"}, "codex": {"model": null}}}}"#,
+        r#"{"level": "organization", "subject": "organization", "rule": {"deny": ["openai/gpt-6-astra", "deepseek/*"], "defaults": {"chat": "anthropic/claude-opus-5-5", "codex": "openai/gpt-6"}, "maxPrice": {"input": 20, "output": 80}, "providers": {"deny": ["mistral"]}}, "custom": true, "updatedAt": "2026-11-01T10:00:00Z", "inherited": [], "effective": {"allowed": ["anthropic/claude-opus-5-5", "anthropic/claude-haiku-5", "openai/gpt-6"], "defaults": {"chat": {"model": "anthropic/claude-opus-5-5", "from": {"level": "organization", "list": "defaults"}}, "claude": {"model": "anthropic/claude-opus-5-5", "from": {"level": "catalog"}, "note": "Sluice's default"}, "codex": {"model": null}}}}"#,
     ))
 }
 
@@ -55,7 +55,7 @@ fn reads_a_policy_view() {
     assert!(view.allow.is_empty());
     assert_eq!(view.allowed.len(), 3);
     assert_eq!(view.defaults["codex"], "openai/gpt-6");
-    assert_eq!(view.effective_defaults["claude"].1.as_deref(), Some("Nexus's default"));
+    assert_eq!(view.effective_defaults["claude"].1.as_deref(), Some("Sluice's default"));
     assert_eq!(view.effective_defaults["codex"].0, None);
 }
 

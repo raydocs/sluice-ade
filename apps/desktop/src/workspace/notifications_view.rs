@@ -427,7 +427,7 @@ impl ThisComputer {
             .when(locked, |column| {
                 column.child(
                     note(
-                        "Read-only while the Nexus app runs: it owns this computer's settings. Take over in Computer to \
+                        "Read-only while the Sluice app runs: it owns this computer's settings. Take over in Computer to \
                          change them here.",
                         palette,
                     )

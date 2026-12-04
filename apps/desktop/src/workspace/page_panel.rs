@@ -958,7 +958,7 @@ impl Workspace {
         };
         let Some(page_id) = panel.page_id.clone() else {
             // Only a page opened by address (`NEXUS_WEB_URL`) has none.
-            panel.board_error = Some("Gateway did not name this page, so Nexus can't change it from here.".into());
+            panel.board_error = Some("Gateway did not name this page, so Sluice can't change it from here.".into());
             return cx.notify();
         };
         panel.board_busy = Some(ask.busy(&board));

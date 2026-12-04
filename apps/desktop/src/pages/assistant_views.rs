@@ -188,10 +188,10 @@ impl Part {
         match self {
             Part::Memory => "What it noted about you. Import, export or forget it.",
             Part::Approvals => "What it does freely, what it asks first, and what it always asks.",
-            Part::Proactivity => "How often Nexus writes first, and its quiet hours.",
+            Part::Proactivity => "How often Sluice writes first, and its quiet hours.",
             Part::Watches => "Standing instructions. They tell and ask; they never act on their own.",
-            Part::Vault => "The logins and the card Nexus may use. It never sees a password or a card number.",
-            Part::Privacy => "Revoke all access, and what Nexus can see in each account.",
+            Part::Vault => "The logins and the card Sluice may use. It never sees a password or a card number.",
+            Part::Privacy => "Revoke all access, and what Sluice can see in each account.",
         }
     }
 
@@ -588,13 +588,13 @@ mod tests {
     fn a_view_names_the_assistant_nexus() {
         use super::{Moves, Section};
         let moves = Moves::default();
-        assert_eq!(moves.name(), "Nexus");
+        assert_eq!(moves.name(), "Sluice");
         assert_eq!(
             Section::Try.lede(&moves.name()),
-            "One tap sends the words to Nexus. Change them in the chat if you like."
+            "One tap sends the words to Sluice. Change them in the chat if you like."
         );
         assert_eq!(
-            Section::Teach.lede("Nexus"),
+            Section::Teach.lede("Sluice"),
             "It learns as you go. Correct anything in Memory; it forgets at once."
         );
     }

@@ -94,7 +94,7 @@ impl UsageLimit {
                 this.billing = match answer {
                     Ok(value) => parse_billing(&value)
                         .map(|value| Load::Ready(Some(value)))
-                        .unwrap_or_else(|| Load::Failed("Nexus sent billing this app cannot read.".into())),
+                        .unwrap_or_else(|| Load::Failed("Sluice sent billing this app cannot read.".into())),
                     Err(error) if billing_off(&error) => Load::Ready(None),
                     Err(error) => Load::Failed(error.into()),
                 };

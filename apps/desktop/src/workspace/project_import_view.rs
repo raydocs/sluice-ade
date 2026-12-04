@@ -659,7 +659,7 @@ impl ImportSheet {
                 )),
                 _ if offline => Some((
                     Lucide::CloudOff,
-                    "You're offline. Import waits until Nexus reconnects.".into(),
+                    "You're offline. Import waits until Sluice reconnects.".into(),
                 )),
                 Phase::Finished if sheet.failed() > 0 => {
                     Some((Lucide::Info, format!("{done} of {} imported.", sheet.runs.len())))

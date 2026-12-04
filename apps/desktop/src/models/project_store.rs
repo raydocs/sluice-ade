@@ -220,7 +220,7 @@ pub fn rename_error(error: &nexus_client::Error, to: &str, org: &str) -> String 
         nexus_client::Error::Core(core) if core.status == 409 => format!("That name is taken in {org}."),
         nexus_client::Error::Core(core) if core.status == 403 => "Only a project admin can rename it.".to_string(),
         nexus_client::Error::Core(core) if core.status == 404 => "The project is gone.".to_string(),
-        error if offline(error) => "Nexus couldn't reach the Gateway.".to_string(),
+        error if offline(error) => "Sluice couldn't reach the Gateway.".to_string(),
         // The Gateway's own words, as a sentence: "A project's name is 1 to 80 characters."
         nexus_client::Error::Core(core) if !core.message.is_empty() => {
             let message = core.message.trim().trim_end_matches('.');

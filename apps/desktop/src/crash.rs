@@ -121,7 +121,7 @@ pub fn summary(report: &Value) -> String {
     );
     lines.push(String::new());
     lines.push(format!(
-        "Nexus {} · {} {}",
+        "Sluice {} · {} {}",
         text("appVersion"),
         text("platform"),
         text("osVersion")

@@ -64,9 +64,9 @@ pub fn default_state_dir() -> PathBuf {
         return PathBuf::from(dir);
     }
     if let Some(home) = std::env::var_os("HOME").filter(|s| !s.is_empty()) {
-        return PathBuf::from(home).join(".sluice-ade");
+        return PathBuf::from(home).join(".sluice");
     }
-    std::env::temp_dir().join("sluice-ade")
+    std::env::temp_dir().join("sluice")
 }
 
 pub fn now_rfc3339() -> String {

@@ -86,7 +86,7 @@ impl AgentUi for Cursor {
     }
 
     fn login_args(&self, _email: Option<&str>, _mode: Mode) -> Result<Vec<String>, String> {
-        Err("Nexus cannot sign in cursor.".into())
+        Err("Sluice cannot sign in cursor.".into())
     }
 
     fn device_code(&self) -> bool {

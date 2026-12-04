@@ -152,7 +152,7 @@ impl Device {
         self.vault
             .log(line(
                 format!("Added the {} login", added.name),
-                Some("Nexus vault"),
+                Some("Sluice vault"),
                 None,
                 "Saved on this device",
                 Outcome::Done,
@@ -166,7 +166,7 @@ impl Device {
         self.vault
             .log(line(
                 format!("Changed the {} login", edited.name),
-                Some("Nexus vault"),
+                Some("Sluice vault"),
                 None,
                 "Saved on this device",
                 Outcome::Done,
@@ -180,7 +180,7 @@ impl Device {
         self.vault
             .log(line(
                 format!("Deleted the {name} login"),
-                Some("Nexus vault"),
+                Some("Sluice vault"),
                 None,
                 "Gone from this device",
                 Outcome::Done,
@@ -203,7 +203,7 @@ impl Device {
         self.vault
             .log(line(
                 format!("Imported {} logins from {}", report.added, format.name()),
-                Some("Nexus vault"),
+                Some("Sluice vault"),
                 None,
                 "Saved on this device",
                 Outcome::Done,
@@ -233,7 +233,7 @@ impl Device {
         self.vault
             .log(line(
                 format!("Showed the {name} password"),
-                Some("Nexus vault"),
+                Some("Sluice vault"),
                 Some("Touch ID"),
                 "Shown on this screen",
                 Outcome::Done,
@@ -253,7 +253,7 @@ impl Device {
         self.vault.used(&used.login).map_err(|error| error.to_string())?;
         let source = match used.source {
             ManagerKind::OnePassword => "1Password",
-            _ => "Nexus vault",
+            _ => "Sluice vault",
         };
         self.vault
             .log(line(
@@ -286,7 +286,7 @@ impl nexus_desktop_core::own_keychain::Store for NoStore {
 
 /// The words for Touch ID's system sheet when Nexus asks to use a login: the person reads them there.
 pub fn use_reason(name: &str, site: &str) -> String {
-    format!("let Nexus use your {name} login on {site}")
+    format!("let Sluice use your {name} login on {site}")
 }
 
 #[cfg(test)]

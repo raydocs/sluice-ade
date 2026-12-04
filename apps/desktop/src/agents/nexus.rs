@@ -36,7 +36,7 @@ impl AgentUi for Nexus {
     }
 
     fn short_name(&self) -> &'static str {
-        "Nexus"
+        "Sluice"
     }
 
     fn interrupt_title(&self) -> &'static str {
@@ -48,7 +48,7 @@ impl AgentUi for Nexus {
     }
 
     fn sign_in_hint(&self) -> &'static str {
-        "Sign in to Nexus."
+        "Sign in to Sluice."
     }
 
     fn hint_in_terminal(&self) -> bool {
@@ -56,7 +56,7 @@ impl AgentUi for Nexus {
     }
 
     fn plan_name(&self, _plan: Option<&str>) -> String {
-        "Nexus".into()
+        "Sluice".into()
     }
 
     fn chosen_account(&self, _settings: &Settings) -> Option<String> {
@@ -64,7 +64,7 @@ impl AgentUi for Nexus {
     }
 
     fn choose_account(&self, _settings: &mut Settings, _account: Option<String>) -> Result<(), String> {
-        Err("Nexus runs on your organization's budget, not a plan account.".into())
+        Err("Sluice runs on your organization's budget, not a plan account.".into())
     }
 
     /// It has no plan accounts; the setting it reads is the shared one.
@@ -85,7 +85,7 @@ impl AgentUi for Nexus {
     }
 
     fn login_args(&self, _email: Option<&str>, _mode: Mode) -> Result<Vec<String>, String> {
-        Err("Nexus cannot sign in nexus.".into())
+        Err("Sluice cannot sign in nexus.".into())
     }
 
     fn device_code(&self) -> bool {

@@ -60,9 +60,9 @@ pub const RETRY_MS: u64 = 5_000;
 /// The pane adds its offer, "Switch to text?".
 pub const POOR_CONNECTION: &str = "Connection is weak.";
 pub const SILENT: &str = "I can't hear you. Check your microphone, or click Type.";
-pub const UNANSWERED_TEXT: &str = "Nexus did not answer. Say it again, or click Type.";
+pub const UNANSWERED_TEXT: &str = "Sluice did not answer. Say it again, or click Type.";
 /// The system refused the microphone: the pane adds "Open System Settings ›" and "Type instead".
-pub const DENIED: &str = "Nexus can't use the microphone.";
+pub const DENIED: &str = "Sluice can't use the microphone.";
 
 /// Why the ears cannot hear: the line under the captions.
 fn deaf(problem: Problem) -> &'static str {

@@ -75,7 +75,7 @@ impl BillingPage {
                 frame(words::SET_UP_BILLING)
                     .child(ui::note(
                         format!(
-                            "Choose one or both. AI that Nexus runs costs the provider's price + {}%.",
+                            "Choose one or both. AI that Sluice runs costs the provider's price + {}%.",
                             pricing.markup_bps as f64 / 100.
                         ),
                         palette,
@@ -125,7 +125,7 @@ impl BillingPage {
                             .child(
                                 ui::note(
                                     method_note.clone().unwrap_or_else(|| {
-                                        "Your card is entered on Stripe's page in your browser. Nexus never sees it.".into()
+                                        "Your card is entered on Stripe's page in your browser. Sluice never sees it.".into()
                                     }),
                                     palette,
                                 )
@@ -312,7 +312,7 @@ impl BillingPage {
                 frame(words::USAGE_LIMIT)
                     .child(ui::note(
                         format!(
-                            "After the fact, Nexus charges the card every {} of unpaid usage; less carries over. Above the limit, Nexus-run AI pauses until the limit resets or goes up. {}.",
+                            "After the fact, Sluice charges the card every {} of unpaid usage; less carries over. Above the limit, Sluice-run AI pauses until the limit resets or goes up. {}.",
                             money(&pricing.threshold),
                             limit_resets(today())
                         ),
@@ -353,7 +353,7 @@ impl BillingPage {
                 frame("Turn on auto top-up?")
                     .child(ui::note(
                         format!(
-                            "Each time {org}'s credits fall under {}, Nexus charges {card} {} and adds {} of credits.{}",
+                            "Each time {org}'s credits fall under {}, Sluice charges {card} {} and adds {} of credits.{}",
                             money(&below),
                             money(&add),
                             money(&add),
@@ -370,7 +370,7 @@ impl BillingPage {
                         palette,
                     ))
                     .child(facts(
-                        vec![("When credits fall under", cents(&below)), ("Nexus charges", cents(&add))],
+                        vec![("When credits fall under", cents(&below)), ("Sluice charges", cents(&add))],
                         palette,
                     ))
                     .child(ui::label(
@@ -417,7 +417,7 @@ impl BillingPage {
                 frame("Turn on pay after the fact?")
                     .child(ui::note(
                         format!(
-                            "Nexus charges {card} each time {org}'s unpaid usage reaches {}. Less than that carries over to the next charge.",
+                            "Sluice charges {card} each time {org}'s unpaid usage reaches {}. Less than that carries over to the next charge.",
                             money(&pricing.threshold)
                         ),
                         palette,
@@ -433,7 +433,7 @@ impl BillingPage {
                     ))
                     .child(ui::label(
                         format!(
-                            "Credits pay first. At the limit, models Nexus runs stop until the limit resets or an owner raises it.{}",
+                            "Credits pay first. At the limit, models Sluice runs stop until the limit resets or an owner raises it.{}",
                             if has_method { "" } else { " It turns on once Stripe saves the card." }
                         ),
                         palette,

@@ -555,7 +555,7 @@ pub(super) fn pay_mode(billing: &Billing) -> (&'static str, String, bool) {
     let credits = billing.credits.is_some();
     let after = billing.after.as_ref().is_some_and(|after| after.enabled);
     match (credits, after) {
-        (true, true) => (words::PAY_AS_YOU_GO, "Nexus credits and after the fact".into(), true),
+        (true, true) => (words::PAY_AS_YOU_GO, "Sluice credits and after the fact".into(), true),
         (true, false) => (words::PAY_AS_YOU_GO, words::CREDITS.into(), true),
         (false, true) => (words::PAY_AS_YOU_GO, "After the fact".into(), true),
         (false, false)
@@ -629,7 +629,9 @@ pub(super) fn usage_limit_text(org: &str, after: &After, today: (i64, u32, u32))
             crate::pay_notice::down_to_cent(left),
             crate::pay_notice::up_to_cent(refused)
         ),
-        _ => format!("{org} has used this month's usage limit of {limit}. Nexus-run AI the card pays is paused {rest}"),
+        _ => {
+            format!("{org} has used this month's usage limit of {limit}. Sluice-run AI the card pays is paused {rest}")
+        }
     }
 }
 
@@ -703,7 +705,7 @@ pub(super) fn stop_after_note(after: &After, pricing: &Pricing) -> String {
     };
     let settlement = if owed > 0. && owed >= number(&pricing.min_final_charge) {
         format!(
-            "Final charge for current unpaid usage: {}. Nexus rounds down to whole cents and waits for open calls to settle.",
+            "Final charge for current unpaid usage: {}. Sluice rounds down to whole cents and waits for open calls to settle.",
             cents(&after.owed)
         )
     } else if owed > 0. && reserved {

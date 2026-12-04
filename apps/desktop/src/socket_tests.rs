@@ -320,7 +320,7 @@ fn outside_access_stays_with_the_app_that_listened_first() {
     assert!(!view.listening);
     assert_eq!(
         view.problem.as_deref(),
-        Some("Another Nexus already offers outside access on this computer.")
+        Some("Another Sluice already offers outside access on this computer.")
     );
     drop(runner);
     let _ = std::fs::remove_dir_all(dir);

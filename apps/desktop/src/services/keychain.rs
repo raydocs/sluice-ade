@@ -19,7 +19,7 @@ use nexus_desktop_core::own_keychain::{OsStore, OwnKeychain, Unread};
 use nexus_desktop_core::secrets::{Vault, keychain_services as services};
 
 /// This app's own keychain service on macOS: its bundle id.
-pub const OWN_SERVICE: &str = "xyz.nexus.desktop-gpui";
+pub const OWN_SERVICE: &str = "dev.sluice.desktop-gpui";
 
 static VAULT: OnceLock<Vault> = OnceLock::new();
 
@@ -56,10 +56,10 @@ fn sign_in_sentence(unread: &Unread) -> Option<String> {
     let sentence = match unread {
         Unread::NoKeychain => return None,
         Unread::Denied => {
-            "The keychain did not let Nexus use the sign-in from the old Nexus app. \
-                           Nexus will not ask for it again. Sign in to continue."
+            "The keychain did not let Sluice use the sign-in from the old Sluice app. \
+                           Sluice will not ask for it again. Sign in to continue."
         }
-        Unread::Failed(_) => "Nexus could not read your saved sign-in from the keychain. Sign in to continue.",
+        Unread::Failed(_) => "Sluice could not read your saved sign-in from the keychain. Sign in to continue.",
     };
     Some(sentence.into())
 }
@@ -67,9 +67,9 @@ fn sign_in_sentence(unread: &Unread) -> Option<String> {
 /// The plain sentence for a device key that could not be read.
 fn device_key_sentence(unread: &Unread) -> String {
     match unread {
-        Unread::NoKeychain => "Nexus could not find the system keychain for this computer's device key.".into(),
-        Unread::Denied => "The keychain did not let Nexus read this computer's device key from the old Nexus app. \
-                           Nexus made no new key, so your paired devices still match. \
+        Unread::NoKeychain => "Sluice could not find the system keychain for this computer's device key.".into(),
+        Unread::Denied => "The keychain did not let Sluice read this computer's device key from the old Sluice app. \
+                           Sluice made no new key, so your paired devices still match. \
                            Choose Try again to be asked once more."
             .into(),
         Unread::Failed(error) => format!("The keychain did not give this computer's device key: {error}"),
@@ -159,17 +159,17 @@ mod tests {
     fn macos_copies_from_the_old_service_and_the_others_read_it_in_place() {
         assert_eq!(
             services(None, true),
-            (OWN_SERVICE.to_string(), Some("xyz.nexus.desktop".to_string()))
+            (OWN_SERVICE.to_string(), Some("dev.sluice.desktop".to_string()))
         );
         assert_eq!(
-            services(Some("xyz.nexus.desktop.test"), true),
+            services(Some("dev.sluice.desktop.test"), true),
             (
-                "xyz.nexus.desktop.test-gpui".to_string(),
-                Some("xyz.nexus.desktop.test".to_string())
+                "dev.sluice.desktop.test-gpui".to_string(),
+                Some("dev.sluice.desktop.test".to_string())
             )
         );
-        assert_eq!(services(None, false), ("xyz.nexus.desktop".to_string(), None));
-        assert_eq!(services(Some(""), false), ("xyz.nexus.desktop".to_string(), None));
+        assert_eq!(services(None, false), ("dev.sluice.desktop".to_string(), None));
+        assert_eq!(services(Some(""), false), ("dev.sluice.desktop".to_string(), None));
         assert_eq!(services(Some("dev"), false), ("dev".to_string(), None));
     }
 
@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn the_sentences_say_what_happened_without_the_error_text() {
         let denied = sign_in_sentence(&Unread::Denied).expect("a denied prompt shows a notice");
-        assert!(denied.contains("old Nexus app") && denied.contains("Sign in"));
+        assert!(denied.contains("old Sluice app") && denied.contains("Sign in"));
         let device = device_key_sentence(&Unread::Denied);
         assert!(device.contains("Try again") && device.contains("no new key"));
     }

@@ -337,7 +337,7 @@ fn security_text(action: &str) -> Option<&'static str> {
         "member.removed" => "A member was removed",
         "org.owner_transferred" => "Organization ownership changed",
         "auth.device_approved" => "A new sign-in was approved",
-        "cloud_history.break_glass_read" => "Nexus read a cloud session's history",
+        "cloud_history.break_glass_read" => "Sluice read a cloud session's history",
         _ => return None,
     })
 }

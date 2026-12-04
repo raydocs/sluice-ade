@@ -105,7 +105,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let result = answered
                 .await
-                .unwrap_or_else(|_| Err("Nexus stopped running Code sessions here.".into()));
+                .unwrap_or_else(|_| Err("Sluice stopped running Code sessions here.".into()));
             let _ = this.update_in(cx, |this, window, cx| {
                 let View::Code(view) = &mut this.view else {
                     return;

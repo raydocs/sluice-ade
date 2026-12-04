@@ -71,13 +71,13 @@ impl Block {
         let key = self.key(scope);
         match self {
             Block::SignedOut => SetupLine::new(key, Lucide::Github, format!("Sign in to GitHub to {doing}."))
-                .why("Nexus uses the GitHub CLI on this computer.")
+                .why("Sluice uses the GitHub CLI on this computer.")
                 .fix("Sign in to GitHub", step(SIGN_IN, "GitHub sign-in")),
             Block::Missing(install) => {
                 let line = SetupLine::new(key, Lucide::Github, format!("Install the GitHub CLI to {doing}."));
                 match install {
                     Install::Run(command) => line
-                        .why("Nexus uses it to talk to GitHub.")
+                        .why("Sluice uses it to talk to GitHub.")
                         .fix("Install GitHub CLI", step(command, "GitHub CLI install")),
                     Install::Guide => line
                         .why("Install it, then try again.")

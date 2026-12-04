@@ -316,7 +316,7 @@ fn the_nexus_app_holding_the_store_itself_starts_no_second_owner() {
     let root = root("inproc");
     let data = root.join("data");
     // Another app with its switch off holds the lock in its own process.
-    let app = StoreOwner::take(&data).expect("the Nexus app's hold");
+    let app = StoreOwner::take(&data).expect("the Sluice app's hold");
     let local = LocalService {
         program: PathBuf::from("/nonexistent/nexus-host"),
         command: vec!["local".into()],

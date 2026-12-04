@@ -58,7 +58,7 @@ struct List<T> {
 }
 
 pub fn parse<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
-    serde_json::from_value(value).map_err(|error| format!("Nexus returned an invalid Skills answer: {error}"))
+    serde_json::from_value(value).map_err(|error| format!("Sluice returned an invalid Skills answer: {error}"))
 }
 
 pub fn own(value: Value) -> Result<Vec<Skill>, String> {

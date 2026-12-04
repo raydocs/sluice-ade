@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-const APP_ID: &str = "xyz.nexus.desktop";
+const APP_ID: &str = "dev.sluice.desktop";
 
 fn home() -> Option<PathBuf> {
     std::env::var_os("HOME")
@@ -65,7 +65,7 @@ pub fn data_dir() -> Option<PathBuf> {
 /// This build's own data folder, apart from the shared one: its crash file (`crash.rs`), so neither app takes the
 /// other's crash.
 pub fn own_data_dir() -> Option<PathBuf> {
-    data_dir().and_then(|dir| dir.parent().map(|base| base.join("nexus-desktop-gpui")))
+    data_dir().and_then(|dir| dir.parent().map(|base| base.join("sluice-desktop")))
 }
 
 /// This build's own cache folder (the web engine's profile): nothing there is shared.
@@ -79,17 +79,17 @@ pub fn cache_dir() -> PathBuf {
             env_dir("XDG_CACHE_HOME").or_else(|| home().map(|home| home.join(".cache")))
         }
     });
-    base.unwrap_or_else(std::env::temp_dir).join("nexus-desktop-gpui")
+    base.unwrap_or_else(std::env::temp_dir).join("sluice-desktop")
 }
 
-/// This build's own settings, apart from the Nexus app's `settings.json` (`desktop_settings.rs`).
+/// This build's own settings, apart from the app's `settings.json` (`desktop_settings.rs`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AppSettings {
     /// `system`, `light` or `dark`.
     pub theme: Option<String>,
 }
 
-/// Where this build keeps its own settings: `nexus-desktop-gpui/settings.json` in the config folder.
+/// Where this build keeps its own settings: `sluice-desktop/settings.json` in the config folder.
 pub(crate) fn app_settings_file() -> Option<PathBuf> {
     #[cfg(test)]
     if let Some(file) = TEST_APP_SETTINGS.with_borrow(|dir| dir.as_ref().map(|dir| dir.path().join("settings.json"))) {
@@ -104,7 +104,7 @@ pub(crate) fn app_settings_file() -> Option<PathBuf> {
             env_dir("XDG_CONFIG_HOME").or_else(|| home().map(|home| home.join(".config")))
         }
     });
-    base.map(|base| base.join("nexus-desktop-gpui").join("settings.json"))
+    base.map(|base| base.join("sluice-desktop").join("settings.json"))
 }
 
 #[cfg(test)]

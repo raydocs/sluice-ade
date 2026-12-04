@@ -284,7 +284,7 @@ impl BillingPage {
                             this.panel = None;
                             this.watch(WaitKind::Credits, before, deferred, cx);
                         }
-                        None => this.panel_note = failed("Nexus's answer had no Stripe page to pay on."),
+                        None => this.panel_note = failed("Sluice's answer had no Stripe page to pay on."),
                     },
                 }
             },

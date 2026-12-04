@@ -292,7 +292,7 @@ pub fn create_error(error: &nexus_client::Error, owner: Owner, org: &str) -> Str
             format!("{org} has as many projects as it can have. An admin archives one to make room.")
         }
         (403, _) => format!("You can't make projects in {org}."),
-        _ if offline(error) => "Nexus couldn't reach the Gateway. Try again.".into(),
+        _ if offline(error) => "Sluice couldn't reach the Gateway. Try again.".into(),
         _ => gateway_words(error),
     }
 }
@@ -301,7 +301,7 @@ pub fn create_error(error: &nexus_client::Error, owner: Owner, org: &str) -> Str
 pub fn step_error(error: &nexus_client::Error, step: &Step, org: &str) -> String {
     let code = code_of(error);
     if offline(error) {
-        return "Nexus couldn't reach the Gateway.".into();
+        return "Sluice couldn't reach the Gateway.".into();
     }
     match (step, code) {
         (Step::Repo(repo), (_, "repository_not_linked")) => format!(

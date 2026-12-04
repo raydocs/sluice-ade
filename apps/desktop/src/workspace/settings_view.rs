@@ -176,7 +176,7 @@ impl Workspace {
             theme: Some(theme.into()),
         }) {
             Ok(()) => RowStatus::Saved(std::time::Instant::now()),
-            Err(error) => RowStatus::Failed(format!("Applied until Nexus quits, but not kept. {error}").into()),
+            Err(error) => RowStatus::Failed(format!("Applied until Sluice quits, but not kept. {error}").into()),
         };
         self.set_row_status("theme", status, cx);
     }
@@ -299,7 +299,13 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         v_flex()
-            .child(ui::lead(tr("How Nexus looks, and what it sends when something breaks."), palette).mb(px(0.)))
+            .child(
+                ui::lead(
+                    tr("How Sluice looks, and what it sends when something breaks."),
+                    palette,
+                )
+                .mb(px(0.)),
+            )
             .child(ui::section_head(tr("Theme"), palette))
             .child(note(
                 tr("The theme, text size and motion are kept on this computer."),
@@ -380,7 +386,7 @@ impl Workspace {
         } else {
             tr(
                 "How much of your desktop shows through the window, blurred. This desktop can't blur behind windows, \
-                so Nexus stays opaque here.",
+                so Sluice stays opaque here.",
             )
         };
         v_flex()
@@ -511,7 +517,7 @@ impl Workspace {
                     .child(div().text_size(px(13.)).child(tr("Assistant sounds")))
                     .child(note(
                         tr(
-                            "A soft sound when you send and when Nexus replies, while Nexus is in front. Quiet under \
+                            "A soft sound when you send and when Sluice replies, while Sluice is in front. Quiet under \
                             Reduce motion.",
                         ),
                         palette,
@@ -550,7 +556,7 @@ impl Workspace {
             .child(
                 setting_row(
                     "Send usage data",
-                    "How often Nexus is used, its version and errors by name, never your chats, code, files or keys. \
+                    "How often Sluice is used, its version and errors by name, never your chats, code, files or keys. \
                      PRIVACY.md lists every field.",
                     palette,
                 )
@@ -584,7 +590,7 @@ impl Workspace {
                 install_id_line(
                     format!(
                         "{} {id}",
-                        tr("Install ID, now deleted. Copy it to ask privacy@nexus.inc to delete its data:")
+                        tr("Install ID, now deleted. Copy it to ask the privacy contact to delete its data:")
                     ),
                     id,
                     "settings-copy-last-install-id",
@@ -595,7 +601,7 @@ impl Workspace {
             .child(
                 setting_row(
                     "Send crash and error reports",
-                    "When Nexus crashes, it sends what failed and where in its code, never your chats, code or keys, \
+                    "When Sluice crashes, it sends what failed and where in its code, never your chats, code or keys, \
                      with your name and email. Off, it asks after each crash.",
                     palette,
                 )
@@ -941,7 +947,7 @@ impl Workspace {
                     .child(gateway),
             )
             .child(
-                ui::setting_detail("Signing out also signs out the Nexus app on this computer.", palette)
+                ui::setting_detail("Signing out also signs out the Sluice app on this computer.", palette)
                     .mt(px(8.))
                     .px(px(16.)),
             )
@@ -1014,7 +1020,7 @@ fn locked_state(id: String, on: bool, palette: Palette) -> Stateful<Div> {
         .child(if on { "On" } else { "Off" })
         .tooltip(|window, cx| {
             gpui_kit::component::tooltip::Tooltip::new(
-                "Nexus always sends this group's required notices, such as a security change",
+                "Sluice always sends this group's required notices, such as a security change",
             )
             .build(window, cx)
         })

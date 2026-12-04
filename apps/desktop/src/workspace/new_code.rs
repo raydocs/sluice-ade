@@ -1044,7 +1044,7 @@ impl Workspace {
         if !matches!(self.auth, Auth::SignedIn) {
             if self.is_local() {
                 self.show_notice(
-                    "Sign in to Nexus, then open the link again.",
+                    "Sign in to Sluice, then open the link again.",
                     None,
                     std::time::Duration::from_secs(8),
                     cx,
@@ -1411,7 +1411,7 @@ impl Workspace {
             };
             let low = tightest.is_some_and(|tightest| tightest.left <= LOW_ALLOWANCE);
             let hint = if nexus {
-                "Nexus Gateway usage for the selected organization. Provider plan allowances are separate.".to_string()
+                "Sluice Gateway usage for the selected organization. Provider plan allowances are separate.".to_string()
             } else {
                 usage_hint(source, read, now)
             };
@@ -2096,9 +2096,9 @@ impl Workspace {
                     crate::code::THIS_COMPUTER.into(),
                     Some(
                         if cfg!(target_os = "macos") {
-                            "Stops when this Mac sleeps or Nexus quits"
+                            "Stops when this Mac sleeps or Sluice quits"
                         } else {
-                            "Stops when this computer sleeps or Nexus quits"
+                            "Stops when this computer sleeps or Sluice quits"
                         }
                         .into(),
                     ),
@@ -4597,7 +4597,7 @@ mod tests {
         let read = PlanRead::not_reported(source).expect("the agent has no plan reader");
         assert_eq!(
             usage_hint(source, read, 0),
-            "Nexus can't read Cursor's plan usage. Check it in Cursor."
+            "Sluice can't read Cursor's plan usage. Check it in Cursor."
         );
     }
 
@@ -4625,7 +4625,7 @@ mod tests {
         plan.fetched_at = Some(0);
         assert_eq!(
             usage_hint(source, PlanRead::Read(Some(&plan)), 0),
-            "Nexus can't read this Grok plan's usage yet. Run `grok` in a terminal, then type `/usage` to see it."
+            "Sluice can't read this Grok plan's usage yet. Run `grok` in a terminal, then type `/usage` to see it."
         );
         assert!(five_hour(Some(&plan), None, 0).is_none());
 

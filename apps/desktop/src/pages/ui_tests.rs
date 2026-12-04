@@ -105,7 +105,7 @@ impl Render for Details {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div().w(px(self.width)).font_family("DM Sans").child(
             setting_detail(
-                "This setting controls how long Nexus keeps your conversations. Older conversations are deleted after the selected retention period. Your organization can enforce a shorter retention period. Review the complete rule before you save a change because deleted conversations cannot be recovered.",
+                "This setting controls how long Sluice keeps your conversations. Older conversations are deleted after the selected retention period. Your organization can enforce a shorter retention period. Review the complete rule before you save a change because deleted conversations cannot be recovered.",
                 self.palette,
             ).debug_selector(|| "setting-explanation".into()),
         )

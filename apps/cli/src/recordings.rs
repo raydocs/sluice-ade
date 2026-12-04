@@ -32,16 +32,20 @@ pub const RECORDINGS_COMMANDS: &[(&str, &str)] = &[
 const NONE_HINT: &str =
     "Record one with Nexus for Mac: ⌥⇧S starts and stops it (hold ⇧ and move to draw on the screen).";
 
-/// Where Nexus for Mac keeps its recordings, or none on this computer.
+/// Where Sluice for Mac keeps its recordings, or none on this computer.
 pub fn folder(ctx: &Context) -> Option<PathBuf> {
-    if let Some(dir) = ctx.var("NEXUS_RECORDINGS_DIR").filter(|dir| !dir.is_empty()) {
+    if let Some(dir) = ctx
+        .var("SLUICE_RECORDINGS_DIR")
+        .or_else(|| ctx.var("NEXUS_RECORDINGS_DIR"))
+        .filter(|dir| !dir.is_empty())
+    {
         return Some(PathBuf::from(dir));
     }
     if !cfg!(target_os = "macos") {
         return None;
     }
     let home = ctx.var("HOME")?;
-    Some(Path::new(&home).join("Library/Application Support/xyz.nexus.desktop/recordings"))
+    Some(Path::new(&home).join("Library/Application Support/dev.sluice.desktop/recordings"))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -192,7 +196,11 @@ fn desktop_binary(ctx: &Context) -> Option<PathBuf> {
 /// `Nexus GPUI.app`, and on Windows `Programs\Nexus GPUI`. `root` is the file system's root, a temp folder in tests.
 fn desktop_binary_in(os: &str, root: &Path, var: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
     let set = |name: &str| var(name).filter(|value| !value.is_empty());
-    let mut candidates: Vec<PathBuf> = set("NEXUS_DESKTOP_BIN").map(PathBuf::from).into_iter().collect();
+    let mut candidates: Vec<PathBuf> = set("SLUICE_DESKTOP_BIN")
+        .or_else(|| set("NEXUS_DESKTOP_BIN"))
+        .map(PathBuf::from)
+        .into_iter()
+        .collect();
     let home = set("HOME").or_else(|| set("USERPROFILE")).map(PathBuf::from);
     match os {
         "macos" => {
@@ -201,6 +209,7 @@ fn desktop_binary_in(os: &str, root: &Path, var: &dyn Fn(&str) -> Option<String>
                 home.as_ref().map(|home| home.join("Applications")),
             ];
             for (bundle, bin) in [
+                ("Sluice.app", "sluice-desktop"),
                 ("Nexus.app", "nexus-desktop-gpui"),
                 ("Nexus.app", "nexus-desktop"),
                 ("Nexus GPUI.app", "nexus-desktop-gpui"),
@@ -212,13 +221,12 @@ fn desktop_binary_in(os: &str, root: &Path, var: &dyn Fn(&str) -> Option<String>
         }
         "windows" => {
             if let Some(local) = set("LOCALAPPDATA") {
-                for folder in ["Nexus", "Nexus GPUI"] {
-                    candidates.push(
-                        Path::new(&local)
-                            .join("Programs")
-                            .join(folder)
-                            .join("nexus-desktop-gpui.exe"),
-                    );
+                for (folder, bin) in [
+                    ("Sluice", "sluice-desktop.exe"),
+                    ("Nexus", "nexus-desktop-gpui.exe"),
+                    ("Nexus GPUI", "nexus-desktop-gpui.exe"),
+                ] {
+                    candidates.push(Path::new(&local).join("Programs").join(folder).join(bin));
                 }
             }
         }
@@ -227,9 +235,11 @@ fn desktop_binary_in(os: &str, root: &Path, var: &dyn Fn(&str) -> Option<String>
                 .map(PathBuf::from)
                 .or_else(|| home.as_ref().map(|home| home.join(".local/share")));
             if let Some(data) = data {
+                candidates.push(data.join("sluice-desktop/sluice-desktop"));
                 candidates.push(data.join("nexus-desktop-gpui/nexus-desktop-gpui"));
             }
             if let Some(home) = &home {
+                candidates.push(home.join(".local/bin/sluice-desktop"));
                 candidates.push(home.join(".local/bin/nexus-desktop-gpui"));
             }
         }
@@ -240,13 +250,13 @@ fn desktop_binary_in(os: &str, root: &Path, var: &dyn Fn(&str) -> Option<String>
 pub fn recordings_help(style: &Style) -> Vec<String> {
     let mut lines = vec![
         format!(
-            "{}  nexus recordings [list|show|path|frames] [<id>|latest]",
+            "{}  sluice recordings [list|show|path|frames] [<id>|latest]",
             style.bold("Usage")
         ),
         String::new(),
-        "Screen recordings Nexus for Mac makes for agents (⌥⇧S), on this computer. `nexus claude --recording latest` starts"
+        "Screen recordings Sluice for Mac makes for agents (⌥⇧S), on this computer. `sluice claude --recording latest` starts"
             .to_string(),
-        "Claude Code on one; `nexus codex --recording latest`, Codex.".to_string(),
+        "Claude Code on one; `sluice codex --recording latest`, Codex.".to_string(),
         String::new(),
     ];
     lines.extend(

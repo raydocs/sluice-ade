@@ -158,7 +158,7 @@ fn reads_billing() {
     let after = billing.after.as_ref().unwrap();
     assert!(after.enabled && after.failed.is_none());
     assert_eq!(pay_mode(&billing).0, "Pay as you go");
-    assert_eq!(pay_mode(&billing).1, "Nexus credits and after the fact");
+    assert_eq!(pay_mode(&billing).1, "Sluice credits and after the fact");
     assert!(credits_low(&billing));
     assert!(!usage_limit_reached(&billing));
     assert!(!free_start_used_up(&billing));
@@ -203,7 +203,7 @@ fn an_older_gateway_s_unpaid_month_is_paid_on_its_receipt_page() {
     let month = |id: &str, url: Option<&str>| Receipt {
         id: id.into(),
         at: "2026-11-01T00:00:00Z".into(),
-        description: "Nexus usage".into(),
+        description: "Sluice usage".into(),
         amount: "12.000000".into(),
         status: "open".into(),
         url: url.map(String::from),
@@ -361,7 +361,7 @@ fn turning_paying_after_the_fact_off_says_the_final_charge_first() {
     assert_eq!(billing.pricing.min_final_charge, "0.50");
     assert_eq!(
         stop_after_note(&after, &billing.pricing),
-        "Final charge for current unpaid usage: $3.12. Nexus rounds down to whole cents and waits for open calls to settle."
+        "Final charge for current unpaid usage: $3.12. Sluice rounds down to whole cents and waits for open calls to settle."
     );
     let small = After {
         owed: "0.300000".into(),
@@ -444,7 +444,7 @@ fn the_charge_banner_names_the_unpaid_usage_in_each_phase() {
     assert_eq!(
         retrying,
         (
-            "The last charge of $12.00 didn't go through. Nexus is trying it again now. Nexus-run AI the card pays stays paused until it's paid. Credits and your own keys still work.".into(),
+            "The last charge of $12.00 didn't go through. Sluice is trying it again now. Sluice-run AI the card pays stays paused until it's paid. Credits and your own keys still work.".into(),
             charge::Action::FixPayment,
             true
         )
@@ -537,7 +537,7 @@ fn an_older_gateway_without_a_phase_still_shows_the_problem() {
     assert_eq!(charge::phase_of(after), charge::Phase::Retrying);
     let (text, _, urgent) = charge_banner(&billing).expect("a banner");
     assert!(
-        text.starts_with("The last charge didn't go through. Nexus is trying it again now."),
+        text.starts_with("The last charge didn't go through. Sluice is trying it again now."),
         "{text}"
     );
     assert!(!text.contains("$0.00") && urgent);

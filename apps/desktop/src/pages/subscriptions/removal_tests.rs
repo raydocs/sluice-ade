@@ -317,7 +317,7 @@ fn signing_out_the_own_login_moves_new_sessions_and_keeps_the_card(cx: &mut Test
             .map(|(_, note)| note.clone())
             .unwrap_or_default();
         assert!(note.starts_with("Removed bo@acme.dev from this computer."));
-        assert!(note.ends_with("Nexus could not move new sessions to another account: Disk full."));
+        assert!(note.ends_with("Sluice could not move new sessions to another account: Disk full."));
         assert!(plans.removed.contains_key(BO));
     });
 }

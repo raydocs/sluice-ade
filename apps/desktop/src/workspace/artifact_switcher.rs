@@ -104,7 +104,7 @@ pub(super) fn code_artifacts(blocks: &[Block]) -> Vec<SessionArtifact> {
         if let SessionArtifact::Page { title, .. } = page
             && title.is_empty()
         {
-            *title = "Nexus page".into();
+            *title = "Sluice page".into();
         }
     }
     pages.extend(media);

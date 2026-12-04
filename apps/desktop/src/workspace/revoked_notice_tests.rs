@@ -5,7 +5,7 @@ use nexus_desktop_updates::{
     App, Coordinator, DOWNLOAD_PAGE, Disabled, Failure, INTERNAL_INSTALL, Phase, Snapshot, Trigger,
 };
 
-const MESSAGE: &str = "This version of the Nexus app (0.11.0) was withdrawn. Update Nexus to continue.";
+const MESSAGE: &str = "This version of the Sluice app (0.11.0) was withdrawn. Update Sluice to continue.";
 
 fn revoked() -> Revoked {
     Revoked {
@@ -79,11 +79,11 @@ fn no_update_or_a_failed_check_offers_the_download_page_and_another_check() {
     assert!(notice.check_again);
     let failed = checked(Err(Failure::new(
         "network",
-        "Nexus could not reach the update feed.",
+        "Sluice could not reach the update feed.",
         true,
     )));
     let notice = content(&revoked(), Some(&failed), false, None, None);
-    assert_eq!(notice.note, "Nexus could not reach the update feed.");
+    assert_eq!(notice.note, "Sluice could not reach the update feed.");
     assert_eq!(notice.offer, Offer::Download(DOWNLOAD_PAGE.into()));
     assert!(notice.check_again);
 }

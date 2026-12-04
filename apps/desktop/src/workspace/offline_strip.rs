@@ -36,7 +36,7 @@ pub fn sentence(place: &Where) -> String {
     match place {
         Where::Local => "Sessions on this computer keep running; the rest reconnect when you're back.".into(),
         Where::Paired(machine) => format!("Sessions on {machine} keep running; this view reconnects when you're back."),
-        Where::Cloud => "Your cloud sessions keep running. Nexus reconnects when you're back.".into(),
+        Where::Cloud => "Your cloud sessions keep running. Sluice reconnects when you're back.".into(),
     }
 }
 

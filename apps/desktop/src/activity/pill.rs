@@ -95,7 +95,7 @@ impl Pill {
                     .child(div().text_size(px(11.)).child(format!(
                         "{} · {}",
                         status.agent,
-                        if status.paused { "Paused" } else { "Nexus browser" }
+                        if status.paused { "Paused" } else { "Sluice browser" }
                     ))),
             )
             .child(

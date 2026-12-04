@@ -68,7 +68,7 @@ fn a_launch_reads_one_active_client_and_honors_sign_out() {
 
     *active.lock().unwrap() = None;
     let error = futures::executor::block_on(host.launch(request(&host.scope()))).unwrap_err();
-    assert_eq!(error, "Sign in to Nexus to start Codex.");
+    assert_eq!(error, "Sign in to Sluice to start Codex.");
     assert!(host.session_choice_identity().is_none());
 }
 
@@ -87,7 +87,7 @@ fn a_client_for_another_gateway_never_authorizes_a_session() {
         "the background service receives no mismatched credential"
     );
     let error = futures::executor::block_on(host.launch(request(&host.scope()))).unwrap_err();
-    assert_eq!(error, "Sign in to Nexus to start Codex.");
+    assert_eq!(error, "Sign in to Sluice to start Codex.");
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn an_early_sign_in_keeps_saved_providers_signed_out() {
     host.scope = Arc::new(RwLock::new(LOCAL_SCOPE.into()));
     assert_eq!(
         host.check_saved_provider_owner().unwrap_err(),
-        "Sign out of Nexus to use this provider on this computer."
+        "Sign out of Sluice to use this provider on this computer."
     );
     assert!(
         host.sign_in().is_none(),

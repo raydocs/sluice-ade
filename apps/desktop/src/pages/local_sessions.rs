@@ -36,7 +36,7 @@ pub const NATIVE: bool = true;
 const LIMIT: usize = 50;
 const FIRST: usize = 12;
 const WATCH_UNAVAILABLE: &str =
-    "History is paused because Nexus could not monitor privacy changes. Retry before reading local conversations.";
+    "History is paused because Sluice could not monitor privacy changes. Retry before reading local conversations.";
 
 pub fn build(ctx: DeviceCtx, _window: &mut Window, cx: &mut App) -> Option<AnyView> {
     Some(page(ctx, false, cx).into())
@@ -520,14 +520,14 @@ impl Render for LocalSessionsPage {
             .child(ui::section_head("On this computer", palette))
             .child(ui::note(
                 "Claude Code and Codex conversations here, newest first. Resume one in a new terminal window, or copy \
-                 its command: it runs through Nexus, in the conversation's folder.",
+                 its command: it runs through Sluice, in the conversation's folder.",
                 palette,
             ));
         page = match &self.history.sessions {
             Load::Loading => page.child(ui::skeleton(3, palette)),
             Load::Failed(error) => page.child(ui::failed(error.clone(), palette)),
             Load::Ready(_) if !self.history.enabled => page.child(ui::note(
-                "Local conversation history is off. Nexus does not discover conversations from other apps.",
+                "Local conversation history is off. Sluice does not discover conversations from other apps.",
                 palette,
             )),
             Load::Ready(sessions) if sessions.is_empty() => page.child(ui::empty(

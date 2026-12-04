@@ -135,7 +135,7 @@ impl Ready {
                 until: matches!(login.grant, Some(Grant::Until(_))),
                 source: match login.source {
                     Some(ManagerKind::OnePassword) => Some("1Password"),
-                    Some(ManagerKind::Nexus) => Some("Nexus vault"),
+                    Some(ManagerKind::Nexus) => Some("Sluice vault"),
                     Some(ManagerKind::Bitwarden) => Some("Bitwarden"),
                     None => None,
                 },
@@ -477,7 +477,7 @@ impl VaultPage {
         if local::on_device(id) {
             if on {
                 self.device_grant(id, Some(Grant::EachUse), window, cx);
-                self.status = Some(format!("Nexus may use {name} now. Each use takes Touch ID."));
+                self.status = Some(format!("Sluice may use {name} now. Each use takes Touch ID."));
             } else {
                 self.revoke(id, window, cx);
             }
@@ -486,7 +486,7 @@ impl VaultPage {
         let change = if on { LoginChange::EachUse } else { LoginChange::Revoke };
         self.act(Request::login(id, &change), window, cx, move |_| {
             if on {
-                format!("Nexus may use {name} now. Each use takes Face ID.")
+                format!("Sluice may use {name} now. Each use takes Face ID.")
             } else {
                 format!("{name} revoked.")
             }
@@ -539,7 +539,7 @@ impl VaultPage {
                     Err(sentence) => {
                         page.status = Some(if sentence == "Not approved." {
                             format!(
-                                "Not approved. Nexus can’t use {} until you approve with Touch ID.",
+                                "Not approved. Sluice can’t use {} until you approve with Touch ID.",
                                 ask.login_name
                             )
                         } else {
@@ -557,7 +557,7 @@ impl VaultPage {
                         let asked = ask.clone();
                         page.act_then(made, follow, window, cx, move |changed| match changed.decided {
                             Some(words::Decided::Approved) => local::READY_ON_DEVICE.into(),
-                            None => "Nexus did not record an approval. Nothing changed.".to_string(),
+                            None => "Sluice did not record an approval. Nothing changed.".to_string(),
                             other => words::decided_text(&asked, other),
                         });
                     }
@@ -753,7 +753,7 @@ impl VaultPage {
         }
         if ready.off {
             page = page.child(quiet(
-                "Nexus can’t keep an index of your vault here yet, so it can’t use any login. Your logins stay on this Mac.",
+                "Sluice can’t keep an index of your vault here yet, so it can’t use any login. Your logins stay on this Mac.",
                 palette,
             ));
         }
@@ -848,7 +848,7 @@ impl VaultPage {
                                 div()
                                     .text_size(px(14.))
                                     .text_color(palette.foreground)
-                                    .child(format!("Nexus card · virtual ••{}", card_of.last4)),
+                                    .child(format!("Sluice card · virtual ••{}", card_of.last4)),
                             )
                             .when(card_of.frozen, |line| line.child(ui::badge("Frozen", palette)))
                             .child(div().flex_1())
@@ -925,10 +925,10 @@ impl VaultPage {
                                         div()
                                             .text_size(px(14.))
                                             .text_color(palette.foreground)
-                                            .child("No Nexus card is linked"),
+                                            .child("No Sluice card is linked"),
                                     )
                                     .child(quiet(
-                                        "Nexus can’t pay for anything. A payment it starts opens on the merchant’s own page, for you to finish.",
+                                        "Sluice can’t pay for anything. A payment it starts opens on the merchant’s own page, for you to finish.",
                                         palette,
                                     )),
                             ),
@@ -1069,10 +1069,10 @@ impl VaultPage {
             .child(line("For", segments.into_any_element()))
             .child(foot(
                 if here {
-                    "Approve here with Touch ID. It is then ready on this device: Nexus has no browser to type it into yet, so it fills nothing in. Nexus never sees it, stores it or repeats it.".to_string()
+                    "Approve here with Touch ID. It is then ready on this device: Sluice has no browser to type it into yet, so it fills nothing in. Sluice never sees it, stores it or repeats it.".to_string()
                 } else {
                     format!(
-                        "{} fills it in, in a sealed browser. Nexus never sees it, stores it or repeats it.",
+                        "{} fills it in, in a sealed browser. Sluice never sees it, stores it or repeats it.",
                         row.filler
                     )
                 },
@@ -1098,11 +1098,11 @@ impl VaultPage {
                 palette,
             )),
             Log::Off => page.child(quiet(
-                "Nothing yet. Each password Nexus uses and each payment shows here.",
+                "Nothing yet. Each password Sluice uses and each payment shows here.",
                 palette,
             )),
             Log::Entries(rows) if rows.is_empty() => page.child(quiet(
-                "Nothing yet. Each password Nexus uses and each payment shows here.",
+                "Nothing yet. Each password Sluice uses and each payment shows here.",
                 palette,
             )),
             Log::Entries(rows) => {
@@ -1197,19 +1197,19 @@ impl Render for VaultPage {
             ),
             VaultPart::Nexus => (
                 "assistant-vault-nexus",
-                "Nexus vault",
-                "Logins kept in this Mac’s Keychain, for Nexus to use only where you allow.",
+                "Sluice vault",
+                "Logins kept in this Mac’s Keychain, for Sluice to use only where you allow.",
             ),
             VaultPart::OnePassword => (
                 "assistant-vault-1password",
                 "1Password",
-                "Your own 1Password, through its app. Nexus lists names and sites, and never holds a password.",
+                "Your own 1Password, through its app. Sluice lists names and sites, and never holds a password.",
             ),
         };
         let (outer, mut page) = frame(id, title, lede, 1040., palette);
         match self.part {
             VaultPart::Activity => page = page.child(crumb("Activity", cx, palette)),
-            VaultPart::Nexus => page = page.child(crumb("Nexus vault", cx, palette)),
+            VaultPart::Nexus => page = page.child(crumb("Sluice vault", cx, palette)),
             VaultPart::OnePassword => page = page.child(crumb("1Password", cx, palette)),
             VaultPart::Main => {}
         }

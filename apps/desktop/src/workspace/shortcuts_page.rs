@@ -120,7 +120,7 @@ fn entries(cx: &App) -> Vec<Entry> {
     };
     let ask = canon.then(|| {
         fixed(
-            "Ask about Nexus",
+            "Ask about Sluice",
             Area::App,
             format!("{MOD}{}/", if cfg!(target_os = "macos") { "⇧" } else { "Shift " }),
         )
@@ -128,7 +128,7 @@ fn entries(cx: &App) -> Vec<Entry> {
     let fixed = [
         Entry {
             note: Some("Change it in This computer › App."),
-            ..fixed("Open Nexus from any app", Area::App, global_shortcut(cx))
+            ..fixed("Open Sluice from any app", Area::App, global_shortcut(cx))
         },
         fixed("Search", Area::App, FIND_HINT.into()),
         fixed("Settings", Area::App, format!("{MOD},")),

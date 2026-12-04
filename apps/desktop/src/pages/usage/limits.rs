@@ -84,7 +84,7 @@ impl UsagePage {
         body.child(
             h_flex()
                 .gap(px(8.))
-                .child(ui::note("Product budgets are set in Nexus web.", palette))
+                .child(ui::note("Product budgets are set in Sluice web.", palette))
                 .child(
                     ui::web_link("usage-products-web", "Open product budgets", palette)
                         .on_click(cx.listener(|this, _, _, cx| this.ctx.open_web("settings/budgets", cx))),

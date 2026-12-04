@@ -366,7 +366,7 @@ impl Workspace {
                                                     "project-new-offline",
                                                     Lucide::Info,
                                                     palette.icon,
-                                                    "You're offline. New projects wait until Nexus reconnects.",
+                                                    "You're offline. New projects wait until Sluice reconnects.",
                                                     palette,
                                                 )
                                                 .debug_selector(|| "project-new-offline".into())

@@ -18,7 +18,7 @@ pub fn build(ctx: Ctx, _window: &mut Window, cx: &mut App) -> Option<AnyView> {
 }
 
 const DESCRIPTION: &str =
-    "Repositories your organization linked through the Nexus GitHub App (read-only contents and metadata).";
+    "Repositories your organization linked through the Sluice GitHub App (read-only contents and metadata).";
 
 // ------------------------------------------------------------------ What Gateway answers
 
@@ -333,7 +333,7 @@ impl Render for RepositoriesPage {
                     v_flex()
                         .items_center()
                         .child(ui::empty(
-                            "The Nexus GitHub App is not set up on this Gateway yet",
+                            "The Sluice GitHub App is not set up on this Gateway yet",
                             if manage {
                                 "Create it once from GitHub's App manifest, then connect repositories."
                             } else {

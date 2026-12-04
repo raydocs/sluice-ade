@@ -1,16 +1,15 @@
 {
   "expo": {
-    "name": "Nexus",
-    "slug": "nexus",
+    "name": "Sluice",
+    "slug": "sluice",
     "version": "0.1.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": false,
-      "associatedDomains": ["webcredentials:nexus.inc", "applinks:nexus.inc"],
       "entitlements": {
-        "com.apple.security.application-groups": ["group.xyz.nexus.ios"]
+        "com.apple.security.application-groups": ["group.dev.sluice.ios"]
       },
       "privacyManifests": {
         "NSPrivacyTracking": false,
@@ -93,17 +92,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.WRITE_CONTACTS"],
-      "intentFilters": [
-        {
-          "action": "VIEW",
-          "autoVerify": true,
-          "data": [
-            { "scheme": "https", "host": "nexus.inc", "pathPrefix": "/a/" }
-          ],
-          "category": ["BROWSABLE", "DEFAULT"]
-        }
-      ]
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.WRITE_CONTACTS"]
     },
     "plugins": [
       "./plugins/with-optional-portrait-feature.js",
@@ -133,46 +122,46 @@
       "expo-web-browser",
       "expo-font",
       "expo-sqlite",
-      ["expo-contacts", { "contactsPermission": "Nexus finds the people you ask it to text. Your contacts stay on this iPhone." }],
-      ["expo-camera", { "cameraPermission": "Nexus uses the camera to scan connection codes and take photos you choose to attach.", "recordAudioAndroid": false }],
-      [
-        "expo-image-picker",
-        {
-          "photosPermission": "Nexus attaches the photos you pick to your question.",
-          "cameraPermission": "Nexus uses the camera to scan connection codes and take photos you choose to attach.",
-          "microphonePermission": "Nexus hears you while you dictate a message or talk to Nexus."
-        }
-      ],
-      [
-        "expo-audio",
-        {
-          "microphonePermission": "Nexus hears you while you dictate a message or talk to Nexus.",
-          "recordAudioAndroid": true,
-          "enableBackgroundPlayback": false,
-          "enableBackgroundRecording": false
-        }
-      ],
-      [
-        "expo-speech-recognition",
-        {
-          "microphonePermission": "Nexus hears you while you dictate a message or talk to Nexus.",
-          "speechRecognitionPermission": "Nexus turns what you say to Nexus into words, on this iPhone when it can."
-        }
-      ],
-      [
-        "expo-splash-screen",
-        {
-          "image": "./assets/splash-icon.png",
-          "imageWidth": 100,
-          "backgroundColor": "#FBFBFC",
-          "dark": {
-            "image": "./assets/splash-icon-dark.png",
-            "backgroundColor": "#18181A"
+        ["expo-contacts", { "contactsPermission": "Sluice finds the people you ask it to text. Your contacts stay on this iPhone." }],
+        ["expo-camera", { "cameraPermission": "Sluice uses the camera to scan connection codes and take photos you choose to attach.", "recordAudioAndroid": false }],
+        [
+          "expo-image-picker",
+          {
+            "photosPermission": "Sluice attaches the photos you pick to your question.",
+            "cameraPermission": "Sluice uses the camera to scan connection codes and take photos you choose to attach.",
+            "microphonePermission": "Sluice hears you while you dictate a message or talk to Sluice."
           }
-        }
-      ]
-    ],
-    "scheme": ["nexus", "xyz.nexus.app"],
+        ],
+        [
+          "expo-audio",
+          {
+            "microphonePermission": "Sluice hears you while you dictate a message or talk to Sluice.",
+            "recordAudioAndroid": true,
+            "enableBackgroundPlayback": false,
+            "enableBackgroundRecording": false
+          }
+        ],
+        [
+          "expo-speech-recognition",
+          {
+            "microphonePermission": "Sluice hears you while you dictate a message or talk to Sluice.",
+            "speechRecognitionPermission": "Sluice turns what you say to Sluice into words, on this iPhone when it can."
+          }
+        ],
+        [
+          "expo-splash-screen",
+          {
+            "image": "./assets/splash-icon.png",
+            "imageWidth": 100,
+            "backgroundColor": "#FBFBFC",
+            "dark": {
+              "image": "./assets/splash-icon-dark.png",
+              "backgroundColor": "#18181A"
+            }
+          }
+        ]
+      ],
+      "scheme": ["sluice", "dev.sluice.app"],
     "experiments": {
       "typedRoutes": true
     }

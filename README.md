@@ -1,41 +1,36 @@
 <p align="center">
-  <a href="https://nexus.inc">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/logo-dark.svg">
-      <img src="docs/assets/readme/logo-light.svg" width="280" alt="Nexus">
-    </picture>
-  </a>
+  <img src="apps/desktop/assets/brand/app-icon.svg" width="96" alt="Sluice">
 </p>
+
+<h1 align="center">Sluice ADE</h1>
 
 <p align="center"><strong>The open-source AI IDE for ambitious teams.</strong></p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.png">
-    <img src="docs/assets/readme/hero-light.png" width="830" alt="The Nexus desktop app: the sidebar with sessions grouped by project, a Claude Code session that fixed a flaky checkout test, and the workbench showing the uncommitted changes.">
+    <img src="docs/assets/readme/hero-light.png" width="830" alt="The Sluice ADE desktop app: the sidebar with sessions grouped by project, a coding agent session, and the workbench showing uncommitted changes.">
   </picture>
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-111113?style=flat-square" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/macOS%20%7C%20Linux%20%7C%20Windows-111113?style=flat-square" alt="Runs on macOS, Linux and Windows">
-  <a href="https://github.com/nexus-xyz/nexus/stargazers"><img src="https://img.shields.io/github/stars/nexus-xyz/nexus?style=flat-square&color=111113" alt="GitHub stars"></a>
+  <a href="https://github.com/raydocs/sluice-ade"><img src="https://img.shields.io/badge/project-Sluice%20ADE-111113?style=flat-square" alt="Sluice ADE"></a>
 </p>
 
 <h3 align="center">
-  <a href="https://nexus.inc/download">Download</a> &nbsp;·&nbsp;
-  <a href="https://nexus.inc">Website</a> &nbsp;·&nbsp;
-  <a href="https://nexus.inc/docs">Docs</a> &nbsp;·&nbsp;
-  <a href="CONTRIBUTING.md">Contribute</a> &nbsp;·&nbsp;
-  <a href="https://github.com/nexus-xyz/nexus/discussions">Discussions</a> &nbsp;·&nbsp;
-  <a href="https://x.com/nexusinc">X</a>
+  <a href="https://github.com/raydocs/sluice-ade">Repository</a> &nbsp;·&nbsp;
+  <a href="docs/SLUICE_ADE_ARCHITECTURE.md">Architecture</a> &nbsp;·&nbsp;
+  <a href="TRADEMARKS.md">Trademarks</a> &nbsp;·&nbsp;
+  <a href="CONTRIBUTING.md">Contribute</a>
 </h3>
 
-Nexus is one place for all your coding agents. Run Claude Code, Codex, Cursor, OpenCode and Antigravity side by side,
-each one unmodified, on your own computer or on a cloud machine. Every session gets a workbench with a browser, a
-terminal, files and changes, and you can follow and answer your agents from your phone.
+Sluice (Sluice ADE) is a native Agentic Development Environment for running coding agents (Claude Code, Codex, Cursor, OpenCode, and Antigravity) side by side on your local machine or connected Sluice nodes, backed by the Sluice gateway bridge (`sluice-bridge`) and `~/.sluice` local state.
 
-This repository holds the native desktop app for macOS, Linux and Windows, the `nexus` command line, and the phone app.
+> **Upstream attribution**: Sluice ADE is an independent, unofficial fork of [nexus-xyz/nexus](https://github.com/nexus-xyz/nexus) rebranded in accordance with [TRADEMARKS.md](TRADEMARKS.md) while preserving the MIT `LICENSE` and `NOTICE`. It is not affiliated with or endorsed by Nexus.
+
+This repository holds the native desktop app (`sluice-desktop` / `Sluice.app`), the `sluice` command line, the `sluice-bridge` gateway adapter, and the mobile companion app.
 The desktop app draws its interface on the GPU with [GPUI](https://www.gpui.rs), the UI framework behind the Zed editor.
 
 <!--

@@ -333,7 +333,7 @@ impl TeamsPage {
                     .child(h_flex().flex_wrap().gap(px(6.)).children(parents)),
             )
             .child(ui::note(
-                "Levels are your own labels; Nexus gives them no meaning. Add leads and members from the team's page.",
+                "Levels are your own labels; Sluice gives them no meaning. Add leads and members from the team's page.",
                 palette,
             ))
             .children(

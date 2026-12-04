@@ -139,7 +139,7 @@ impl Workspace {
         if state.facts_open.contains("Session") {
             let via = match summary.via {
                 nexus_workbench::event::Via::Subscription => crate::pages::subscriptions::plan_payer(summary.agent),
-                _ => "Nexus Gateway · API".to_string(),
+                _ => "Sluice Gateway · API".to_string(),
             };
             body = body
                 .child(format!(

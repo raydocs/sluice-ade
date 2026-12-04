@@ -351,7 +351,7 @@ impl VoicePane {
             cx.notify();
             return;
         }
-        let field = cx.new(|cx| InputState::new(window, cx).placeholder("Type to Nexus"));
+        let field = cx.new(|cx| InputState::new(window, cx).placeholder("Type to Sluice"));
         field.update(cx, |state, cx| state.focus(window, cx));
         self._subscriptions = vec![
             cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| {
@@ -470,7 +470,7 @@ impl Render for VoicePane {
                             .debug_selector(|| "voice-open-privacy".into())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if !crate::microphones::open_privacy_settings() {
-                                    this.call.problem = Some("Nexus couldn't open the system settings.".into());
+                                    this.call.problem = Some("Sluice couldn't open the system settings.".into());
                                 }
                                 cx.notify();
                             })),
@@ -578,7 +578,7 @@ impl Render for VoicePane {
                             v_flex()
                                 .id("voice-caption-nexus")
                                 .debug_selector(|| "voice-caption-nexus".into())
-                                .child(label("Nexus"))
+                                .child(label("Sluice"))
                                 .child(
                                     div()
                                         .text_size(px(16.))

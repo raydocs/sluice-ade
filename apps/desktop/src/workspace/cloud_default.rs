@@ -80,7 +80,7 @@ pub(super) fn run_default(project: &InProject, mode: &ProjectsMode, groups: &Gro
 pub(super) fn why_line(why: Why) -> &'static str {
     match why {
         Why::NotReady => "Its setup isn't checked yet, so new sessions run here",
-        Why::Offline => "Nexus can't be reached, so new sessions run here",
+        Why::Offline => "Sluice can't be reached, so new sessions run here",
         Why::Kept => "You set new sessions here to run on this computer",
     }
 }

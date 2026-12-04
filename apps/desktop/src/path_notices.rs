@@ -188,7 +188,7 @@ mod tests {
         assert_eq!(
             key_of(false, "https://gw.example", Some("tok-1")),
             None,
-            "the Nexus app owns the store: it collects"
+            "the Sluice app owns the store: it collects"
         );
     }
 

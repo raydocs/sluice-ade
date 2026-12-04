@@ -622,7 +622,7 @@ impl Workspace {
                         (!forced.is_empty())
                             .then(|| managed(format!("Set by your organization: {}.", forced.join(", ")).into())),
                     )
-                    .child(note(format!("Nexus {}", crate::channel::VERSION).into())),
+                    .child(note(format!("Sluice {}", crate::channel::VERSION).into())),
             )
             .child(h_flex().gap(px(16.)).text_size(px(13.)).when(signed_in, |links| {
                 links
@@ -632,7 +632,7 @@ impl Workspace {
                             .cursor_pointer()
                             .hover(|style| style.underline())
                             .on_click(cx.listener(|this, _, _, cx| this.open_in_browser("", cx)))
-                            .child("Open in Nexus UI"),
+                            .child("Open in Sluice UI"),
                     )
                     .child(
                         div()
@@ -731,7 +731,7 @@ impl Workspace {
                     .text_size(px(24.))
                     .line_height(px(30.))
                     .text_color(palette.strong)
-                    .child("Sign in to ask Nexus"),
+                    .child("Sign in to ask Sluice"),
             )
             .child(
                 div()

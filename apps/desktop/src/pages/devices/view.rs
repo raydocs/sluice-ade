@@ -151,7 +151,7 @@ impl DevicesPage {
                                 if self.remote_computers().is_some() {
                                     "On a phone, scan this code. On another computer, paste the connection link in Settings → Devices."
                                 } else {
-                                    "Scan this code in Nexus on your phone."
+                                    "Scan this code in Sluice on your phone."
                                 },
                                 p,
                             )
@@ -398,7 +398,7 @@ impl DevicesPage {
                                     // trusted phone that scans it approves this computer too.
                                     .child(div().text_size(px(13.)).text_color(p.muted).child(
                                         "On a trusted phone, press Show connection code under Link another device, \
-                                         then scan it in Nexus on the phone.",
+                                         then scan it in Sluice on the phone.",
                                     ))
                                     .child(ui::setting_detail(
                                         "On a trusted computer, enter the code under Settings → Devices → Add a device.",
@@ -520,7 +520,7 @@ impl DevicesPage {
                     .child(ui::footnote(
                         if mine == Some(Trust::Root) && roots == 1 {
                             "This is your first trusted device. You add every other device from here. If you lose \
-                             every trusted device, no one can read the sessions synced so far, Nexus included."
+                             every trusted device, no one can read the sessions synced so far, Sluice included."
                         } else {
                             "When you approve a new device from here, it shows this fingerprint. Compare all 16 \
                              characters."
@@ -631,7 +631,7 @@ impl DevicesPage {
                             .child(
                                 ui::two_lines(
                                     "Gateway offers to trust your devices",
-                                    "Nexus Gateway now trusts every device you sign in on, with no approval. This                                      computer keeps asking for approvals until you choose otherwise here.",
+                                    "Sluice Gateway now trusts every device you sign in on, with no approval. This                                      computer keeps asking for approvals until you choose otherwise here.",
                                     p,
                                 )
                                 .flex_1(),
@@ -900,7 +900,7 @@ impl DevicesPage {
                     ui::setting_lines(
                         "No other device can control this computer yet",
                         if self.trust == DeviceTrust::Gateway {
-                            "Sign in to Nexus on your phone with this account."
+                            "Sign in to Sluice on your phone with this account."
                         } else {
                             "Link a phone above. Once you approve it, it can start and continue sessions here."
                         },
@@ -1233,7 +1233,7 @@ impl Render for DevicesPage {
         let parts = self.parts();
         let column = v_flex().child(ui::lead(
             if parts.pairing {
-                "The devices that can read your synced sessions. Each holds its own key. Nexus holds none that opens \
+                "The devices that can read your synced sessions. Each holds its own key. Sluice holds none that opens \
                  them."
             } else {
                 "The devices that can read your synced sessions. Devices signed in to your account connect \

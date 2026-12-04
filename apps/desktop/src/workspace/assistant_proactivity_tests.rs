@@ -197,7 +197,7 @@ fn the_dial_says_nexus(cx: &mut TestAppContext) {
     cx.update(|window, cx| window.draw(cx).clear(cx));
     assert_eq!(
         panel.read_with(cx, |panel, _| panel.lede()),
-        "How often Nexus writes first. It writes first only with a reason it can show."
+        "How often Sluice writes first. It writes first only with a reason it can show."
     );
     assert_eq!(
         crate::pages::assistant_views::proactivity_lede(&crate::pages::assistant_views::Moves::default().name()),

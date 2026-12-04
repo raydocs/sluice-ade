@@ -351,7 +351,7 @@ fn the_model_menu_says_so_when_the_policy_allows_no_model(cx: &mut TestAppContex
     assert_eq!(page.read_with(cx, |page, _| page.chip_label()).as_deref(), Some("Auto"));
     assert_eq!(
         page.read_with(cx, |page, _| page.model_note()).as_deref(),
-        Some("No model Nexus may use in Acme")
+        Some("No model Sluice may use in Acme")
     );
 
     // Nothing can be picked: no save is sent, and the chip keeps its word.

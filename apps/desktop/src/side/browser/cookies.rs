@@ -414,7 +414,7 @@ mod tests {
             source_notice(&found),
             Some("No Chrome, Chromium, Brave, Edge or Firefox profile was found.")
         );
-        found.warnings.push("Nexus cannot access Chrome profiles.".into());
+        found.warnings.push("Sluice cannot access Chrome profiles.".into());
         assert_eq!(source_notice(&found), None);
         found.supported = false;
         assert_eq!(

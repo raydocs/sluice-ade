@@ -336,7 +336,7 @@ impl Browser {
         let site = tab
             .and_then(|tab| url::Url::parse(&tab.url).ok())
             .and_then(|url| url.host_str().map(str::to_string))
-            .unwrap_or_else(|| "Nexus browser".into());
+            .unwrap_or_else(|| "Sluice browser".into());
         Some(crate::activity::Status {
             agent: self.agent_name.clone(),
             title: self.title.clone(),

@@ -134,7 +134,7 @@ pub fn card(reason: Refusal) -> Option<(&'static str, &'static str)> {
             "Guest chat is resting for today",
             "Sign in to keep going. It is free to create an account.",
         )),
-        Refusal::Off => Some(("Sign in to chat with Nexus", "It is free to create an account.")),
+        Refusal::Off => Some(("Sign in to chat with Sluice", "It is free to create an account.")),
         Refusal::Turnstile | Refusal::Invalid | Refusal::Failed => None,
     }
 }

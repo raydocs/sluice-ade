@@ -534,7 +534,7 @@ impl CloudPage {
                 ))
             })
             .child(ui::note(
-                "Kept in this computer's keychain and on your cloud machines only. Nexus never sees it.",
+                "Kept in this computer's keychain and on your cloud machines only. Sluice never sees it.",
                 palette,
             ));
         if !claude.connected {

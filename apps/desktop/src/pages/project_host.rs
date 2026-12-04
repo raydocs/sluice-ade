@@ -21,7 +21,7 @@ pub type Reply<T> = BoxFuture<'static, Result<T, String>>;
 const STOPPED: &str = "The Code sessions stopped before they answered.";
 const LOST: &str = "The server's answer was lost.";
 /// What an older host's refusal of a call it does not know reads as.
-pub const OLDER_HOST: &str = "This server's Nexus host can't change this. Update it in Settings › Servers.";
+pub const OLDER_HOST: &str = "This server's Sluice host can't change this. Update it in Settings › Servers.";
 
 /// The project's home: this computer's store, or server `machine`.
 #[derive(Clone)]

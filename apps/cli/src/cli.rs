@@ -165,7 +165,9 @@ pub fn run_cli(argv: &[String], ctx: &Context) -> i32 {
             } else {
                 ctx.io.err(&error_text(&style, &failure));
             }
-            if ctx.var("NEXUS_DEBUG").as_deref() == Some("1") && !matches!(error, Error::Cli(_)) {
+            if ctx.var("SLUICE_DEBUG").or_else(|| ctx.var("NEXUS_DEBUG")).as_deref() == Some("1")
+                && !matches!(error, Error::Cli(_))
+            {
                 ctx.io.err(&format!("{error:?}"));
             }
             failure.exit_code
@@ -244,7 +246,7 @@ fn dispatch(args: &Args, json: bool, style: &Style, ctx: &Context, saved: &Confi
         if json {
             return Ok(print(&json!({ "version": VERSION })));
         }
-        out(format!("nexus {VERSION}"));
+        out(format!("sluice {VERSION}"));
         return Ok(0);
     }
 
@@ -1165,7 +1167,7 @@ fn login(args: &Args, config: &Config, ctx: &Context, style: &Style, json: bool)
         if read.is_empty() {
             return usage(
                 "No API key on stdin.",
-                Some("Pipe one in: `echo \"$NEXUS_API_KEY\" | nexus auth login --with-token`."),
+                Some("Pipe one in: `echo \"$SLUICE_API_KEY\" | sluice auth login --with-token`."),
             );
         }
         api_key = Some(read);
@@ -1503,9 +1505,9 @@ fn auth_help(style: &Style) -> Vec<String> {
             .map(|(name, text)| format!("  {}{text}", style.cyan(&pad_end(&format!("tokens {name}"), 31)))),
     );
     lines.push(String::new());
-    lines.push(style.dim("Your token is saved in ~/.nexus/factory/config.json (NEXUS_CONFIG), readable by you only."));
+    lines.push(style.dim("Your token is saved in ~/.sluice/config.json (SLUICE_CONFIG), readable by you only."));
     lines.push(style.dim(
-        "Another Gateway: sign in once with NEXUS_GATEWAY=<url> nexus auth login, then set NEXUS_GATEWAY=<url> on any command.",
+        "Another Gateway: sign in once with SLUICE_GATEWAY=<url> sluice auth login, then set SLUICE_GATEWAY=<url> on any command.",
     ));
     lines
 }
@@ -1868,7 +1870,7 @@ pub fn main_help(style: &Style, config: &Config, modules: Option<&[Value]>) -> V
     let mut lines = vec![
         format!(
             "{} {} {} {}",
-            style.bold("Nexus"),
+            style.bold("Sluice"),
             style.dim(&format!("CLI {VERSION}")),
             style.bullet,
             if config.api_key.is_some() {
@@ -1878,7 +1880,7 @@ pub fn main_help(style: &Style, config: &Config, modules: Option<&[Value]>) -> V
             }
         ),
         String::new(),
-        format!("{}  nexus <command> [options]", style.bold("Usage")),
+        format!("{}  sluice <command> [options]", style.bold("Usage")),
     ];
     let groups = help_groups();
     if let Some(first) = groups.first() {

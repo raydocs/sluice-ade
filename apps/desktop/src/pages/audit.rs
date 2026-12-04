@@ -182,10 +182,10 @@ fn surface_text(surface: &str) -> &str {
         "api" => "API",
         "cli" => "CLI",
         "mcp" => "MCP",
-        "ui" => "Nexus UI",
+        "ui" => "Sluice UI",
         "chat" => "Chat",
         "webhook" => "Webhook",
-        "system" => "Nexus Gateway",
+        "system" => "Sluice Gateway",
         other => other,
     }
 }
@@ -195,13 +195,13 @@ fn kind_text(kind: &str) -> &str {
         "person" => "signed in",
         "api_key" => "API key",
         "cli" => "CLI sign-in",
-        "ui" => "Nexus UI session",
+        "ui" => "Sluice UI session",
         "module" => "module key",
         "service" => "service account",
         "sandbox" => "sandbox session",
-        "operator" => "Nexus operator",
+        "operator" => "Sluice operator",
         "agent" => "agent link",
-        "platform" => "Nexus service",
+        "platform" => "Sluice service",
         "system" => "system",
         other => other,
     }
@@ -219,7 +219,7 @@ fn actor_name(event: &Event) -> String {
         // The sign-in provider's webhook made the change; Gateway names its key after the provider.
         "Sign-in provider".into()
     } else {
-        "Nexus Gateway".into()
+        "Sluice Gateway".into()
     }
 }
 

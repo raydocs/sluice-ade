@@ -61,7 +61,7 @@ fn content(snapshot: &Snapshot, download: Option<String>, problem: Option<&str>)
     let installing = snapshot.phase == Phase::Installing;
     if let Some(url) = download {
         return Some(Content {
-            title: format!("Nexus {version} is available"),
+            title: format!("Sluice {version} is available"),
             note: "Download it, then replace this app with it.".into(),
             problem: false,
             action: Action::Download(url),
@@ -74,7 +74,7 @@ fn content(snapshot: &Snapshot, download: Option<String>, problem: Option<&str>)
         None => "Restart to update".into(),
     };
     Some(Content {
-        title: format!("Nexus {version} is ready"),
+        title: format!("Sluice {version} is ready"),
         note,
         problem: problem.is_some(),
         // A background check runs: the restart waits until it is back to "ready", a second or two.
@@ -262,7 +262,7 @@ mod tests {
     #[test]
     fn a_ready_update_offers_restart_as_the_nexus_app_words_it() {
         let toast = content(&ready(), None, None).unwrap();
-        assert_eq!(toast.title, "Nexus 0.1.3 is ready");
+        assert_eq!(toast.title, "Sluice 0.1.3 is ready");
         assert_eq!(toast.note, "Restart to update");
         assert_eq!(toast.action, Action::Restart { waiting: false });
         assert!(!toast.installing);
@@ -319,7 +319,7 @@ mod tests {
     fn macos_offers_the_download_in_place_of_restart() {
         let url = "https://downloads.nexus.inc/desktop/stable/Nexus.dmg".to_string();
         let toast = content(&ready(), Some(url.clone()), None).unwrap();
-        assert_eq!(toast.title, "Nexus 0.1.3 is available");
+        assert_eq!(toast.title, "Sluice 0.1.3 is available");
         assert_eq!(toast.action, Action::Download(url));
     }
 

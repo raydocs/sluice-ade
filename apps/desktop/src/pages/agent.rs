@@ -2187,7 +2187,7 @@ fn voice_button(in_call: bool, palette: Palette, cx: &mut Context<AgentPage>) ->
                 .hover(|style| style.bg(palette.hover))
                 .on_click(cx.listener(|this, _, window, cx| this.start_voice(window, cx)))
         })
-        .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Talk to Nexus").build(window, cx))
+        .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new("Talk to Sluice").build(window, cx))
         .child(Icon::new(Lucide::AudioLines).size(px(15.)).text_color(palette.muted))
 }
 

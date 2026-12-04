@@ -171,7 +171,11 @@ fn ask(prompt: &str, cmd: &Cmd, last_session: Option<&str>) -> Result<i32> {
             m.to_string()
         }
     });
-    let team = cmd.flag("team").map(String::from).or_else(|| cmd.ctx.var("NEXUS_TEAM"));
+    let team = cmd
+        .flag("team")
+        .map(String::from)
+        .or_else(|| cmd.ctx.var("SLUICE_TEAM").filter(|t| !t.is_empty()))
+        .or_else(|| cmd.ctx.var("NEXUS_TEAM"));
     // `flag`, not `flag_set`: an empty `--image=` (an unset `"$IMG"`) is refused as in chat.ts, never dropped.
     let images = read_images(cmd.args.flag("image"), &cmd.ctx.cwd)?;
     let options = |content: Option<&str>| {

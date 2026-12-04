@@ -61,9 +61,9 @@ const UI_COMMANDS: [(Action, &str, &str); 14] = [
     (Action::Browser, "browser", "Open this session’s browser"),
     (Action::Terminal, "terminal", "Open a terminal in this session’s folder"),
     (Action::Status, "status", "Show this session’s connection details"),
-    (Action::Model, "model", "Open the Nexus model picker"),
+    (Action::Model, "model", "Open the Sluice model picker"),
     (Action::Effort, "effort", "Open reasoning effort and permissions"),
-    (Action::Permissions, "permissions", "Open the Nexus permission mode"),
+    (Action::Permissions, "permissions", "Open the Sluice permission mode"),
     (Action::Compact, "compact", "Compact this conversation"),
     (Action::Restart, "restart", "End the agent; the next message resumes it"),
     (
@@ -77,7 +77,7 @@ const UI_COMMANDS: [(Action, &str, &str); 14] = [
         "Same as /name: name this session so other sessions and the CLI can reach it",
     ),
     (Action::Mcp, "mcp", "Open this computer's MCP settings"),
-    (Action::Help, "help", "Show Nexus keyboard shortcuts"),
+    (Action::Help, "help", "Show Sluice keyboard shortcuts"),
     (Action::SideChat, "btw", "Ask about this session in a side chat"),
     (Action::SideChat, "side", "Open a side chat"),
 ];
@@ -344,7 +344,7 @@ pub(super) fn submission(text: &str, commands: &[SlashCommand]) -> Submission {
         Some(Action::Name) if args.trim() == "--clear" => Submission::Name(String::new()),
         Some(Action::Name) if !args.trim().is_empty() => Submission::Name(args.trim().into()),
         Some(_) if !args.trim().is_empty() => Submission::Refused(format!(
-            "/{} opens a Nexus control and accepts no arguments.",
+            "/{} opens a Sluice control and accepts no arguments.",
             command.name
         )),
         Some(action) => Submission::Action(action),

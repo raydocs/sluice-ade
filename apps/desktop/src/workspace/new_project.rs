@@ -34,7 +34,7 @@ pub(super) enum Load<T> {
 /// Why a list did not read.
 pub(super) fn failed<T>(error: nexus_client::Error, what: &str) -> Load<T> {
     Load::Failed(if crate::models::project_store::offline(&error) {
-        "Nexus couldn't reach the Gateway.".into()
+        "Sluice couldn't reach the Gateway.".into()
     } else {
         what.to_string().into()
     })
@@ -472,7 +472,7 @@ impl NewProjectDialog {
         }
         let mode = self.mode.read(cx);
         if mode.offline() {
-            return Some("You're offline. Create waits until Nexus reconnects.");
+            return Some("You're offline. Create waits until Sluice reconnects.");
         }
         if self.name.read(cx).value().trim().is_empty() {
             return Some("");

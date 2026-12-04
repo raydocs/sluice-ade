@@ -20,7 +20,7 @@ use crate::models::projects_mode::ProjectsMode;
 use crate::palette::Palette;
 
 /// Why a Gateway write is off while offline.
-pub(super) const OFFLINE_REASON: &str = "You're offline. Changes are off until Nexus reconnects.";
+pub(super) const OFFLINE_REASON: &str = "You're offline. Changes are off until Sluice reconnects.";
 
 /// The Gateway project whose name is edited in its row.
 pub(super) struct ProjectRenaming {

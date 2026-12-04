@@ -16,7 +16,7 @@ use crate::library::{Kind, Open, Row};
 pub const MAX: usize = 8;
 
 /// The block's first line. [`split`] looks for it, so it never changes.
-const HEADER: &str = "Referenced Nexus artifacts:";
+const HEADER: &str = "Referenced Sluice artifacts:";
 const SEPARATOR: &str = " · ";
 
 /// Who reads the block, which sets its second line: how that agent gets each source.
@@ -34,12 +34,12 @@ impl Reader<'_> {
     fn hint(self) -> String {
         match self {
             Reader::Chat => {
-                "(Nexus attached each source it could read as a file. One it could not read has its link only.)".into()
+                "(Sluice attached each source it could read as a file. One it could not read has its link only.)".into()
             }
             Reader::Terminal { gateway } => format!(
-                "(Nexus attached each source it could read as a file: see Attached files. For one it could not attach, \
+                "(Sluice attached each source it could read as a file: see Attached files. For one it could not attach, \
                  run `NEXUS_GATEWAY={gateway} nexus pages get <page> <version> --source`, or \
-                 `NEXUS_GATEWAY={gateway} nexus artifacts show <id>` for a share or a chat: Nexus for desktop reads \
+                 `NEXUS_GATEWAY={gateway} nexus artifacts show <id>` for a share or a chat: Sluice for desktop reads \
                  that Gateway.)"
             ),
         }
@@ -316,7 +316,7 @@ mod tests {
             },
         ];
         let text = with_block("Check the plan", &refs, Reader::Chat);
-        assert!(text.starts_with("Check the plan\n\nReferenced Nexus artifacts:\n("));
+        assert!(text.starts_with("Check the plan\n\nReferenced Sluice artifacts:\n("));
         assert!(text.contains("- Q4 rollout plan · Doc · page pag_1 · v4 · https://nexus.example/p/pag_1"));
         assert_eq!(split(&text), ("Check the plan".to_string(), refs));
     }
@@ -341,8 +341,8 @@ mod tests {
     fn text_that_only_looks_like_a_block_stays_text() {
         for text in [
             "Hello",
-            "Hi\n\nReferenced Nexus artifacts:\n(hint)\n- not a reference",
-            "Hi\n\nReferenced Nexus artifacts:\n",
+            "Hi\n\nReferenced Sluice artifacts:\n(hint)\n- not a reference",
+            "Hi\n\nReferenced Sluice artifacts:\n",
         ] {
             assert_eq!(split(text), (text.to_string(), Vec::new()));
         }

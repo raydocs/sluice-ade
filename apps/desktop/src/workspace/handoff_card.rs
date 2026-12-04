@@ -23,7 +23,7 @@ impl Workspace {
         // Who pays, from the new session's own row when the app has it.
         let payer = self.session_by_id(&handed.session_id).map(|session| match session.via {
             nexus_workbench::event::Via::Subscription => format!("{agent} on your plan"),
-            nexus_workbench::event::Via::Nexus => format!("{agent} through Nexus"),
+            nexus_workbench::event::Via::Nexus => format!("{agent} through Sluice"),
         });
         let open = handed.session_id.clone();
         v_flex()

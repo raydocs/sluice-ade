@@ -435,7 +435,7 @@ impl PageCommentsRail {
                 match answer.map(|asked| asked_chat(&asked)) {
                     Ok(Some((session, instruction))) => cx.emit(RailEvent::Asked { session, instruction }),
                     Ok(None) => this.error = Some("Gateway sent no chat for it.".into()),
-                    Err(error) => this.error = Some(failure(&error, "Nexus was not asked.")),
+                    Err(error) => this.error = Some(failure(&error, "Sluice was not asked.")),
                 }
                 // Gateway posted a reply in each thread asked.
                 this.reload(cx);
@@ -598,9 +598,9 @@ impl PageCommentsRail {
                     .gap(px(10.))
                     .when(rules::can_ask_all(threads, owner), |list| {
                         let label = if self.asking == Some(Asking::AllOpen) {
-                            "Asking Nexus…".to_string()
+                            "Asking Sluice…".to_string()
                         } else {
-                            format!("Ask Nexus on {} open threads", rules::open_count(threads))
+                            format!("Ask Sluice on {} open threads", rules::open_count(threads))
                         };
                         list.child(
                             ui::button("page-comments-ask-all", label, palette)
@@ -641,7 +641,7 @@ impl PageCommentsRail {
             actions = actions.child(
                 action(
                     ("page-comment-ask", &id),
-                    if asking { "Asking Nexus…" } else { "Ask Nexus" },
+                    if asking { "Asking Sluice…" } else { "Ask Sluice" },
                     palette,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.ask(Asking::Thread(ask_id.clone()), cx))),

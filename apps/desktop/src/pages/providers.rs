@@ -19,7 +19,7 @@ const PROVIDERS_PERMISSION: &str = "provider_keys.manage";
 /// The On switch writes the organization's policy, which needs this one.
 const POLICY_PERMISSION: &str = "policy.manage";
 
-const HELP: &str = "Nexus uses your own key first. Without one, it uses the cheapest provider that serves the model.";
+const HELP: &str = "Sluice uses your own key first. Without one, it uses the cheapest provider that serves the model.";
 
 /// The row of provider `id` (`"anthropic"`), as a `SettingsFields` anchor: a setup line opens the page on it with
 /// `Fix::open_at(PageId::Providers, anchor(id))`. Interned, so each provider leaks one short string once.
@@ -549,12 +549,12 @@ impl ProvidersPage {
         let (what, message) = if needs == POLICY_PERMISSION {
             (
                 "Owners and admins turn providers on or off.",
-                format!("Could you turn a provider on or off for {org} in Nexus?"),
+                format!("Could you turn a provider on or off for {org} in Sluice?"),
             )
         } else {
             (
                 "Owners and admins change providers.",
-                format!("Could you change {org}'s providers or keys in Nexus?"),
+                format!("Could you change {org}'s providers or keys in Sluice?"),
             )
         };
         let access = self.ctx.fixer.access(cx);
@@ -581,7 +581,7 @@ impl ProvidersPage {
         };
         let cell = h_flex().gap(px(8.)).min_w(px(0.)).text_size(px(13.));
         match &row.key {
-            KeyCell::Nexus => cell.child(ui::note("Nexus pays", palette)).into_any_element(),
+            KeyCell::Nexus => cell.child(ui::note("Sluice pays", palette)).into_any_element(),
             KeyCell::Add => cell.child(action(ADD_KEY, cx)).into_any_element(),
             KeyCell::Own(last4) => cell
                 .child(div().text_color(palette.foreground).child("Your key"))
@@ -673,7 +673,7 @@ impl ProvidersPage {
                             .pt(px(4.))
                             .child(ui::note(
                                 if confirming {
-                                    "Remove it? Nexus pays for this provider's calls after."
+                                    "Remove it? Sluice pays for this provider's calls after."
                                 } else {
                                     "Or remove the stored key."
                                 },
@@ -733,7 +733,7 @@ impl Render for ProvidersPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = palette(cx);
         let column = v_flex().w_full().child(ui::lead(
-            "The providers Nexus calls for your models, and whose key pays for each.",
+            "The providers Sluice calls for your models, and whose key pays for each.",
             palette,
         ));
         match &self.permissions {
@@ -790,7 +790,7 @@ impl Render for ProvidersPage {
         if rows.is_empty() {
             return column.child(ui::empty(
                 "No providers yet",
-                "Nexus Gateway lists no providers.",
+                "Sluice Gateway lists no providers.",
                 palette,
             ));
         }

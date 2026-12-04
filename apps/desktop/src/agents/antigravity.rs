@@ -65,7 +65,7 @@ impl AgentUi for Antigravity {
     }
 
     fn choose_account(&self, _settings: &mut Settings, _account: Option<String>) -> Result<(), String> {
-        Err("Antigravity has no plan accounts in Nexus.".into())
+        Err("Antigravity has no plan accounts in Sluice.".into())
     }
 
     /// It has no extra accounts; the setting it reads is the shared one.
@@ -87,7 +87,7 @@ impl AgentUi for Antigravity {
     }
 
     fn login_args(&self, _email: Option<&str>, _mode: Mode) -> Result<Vec<String>, String> {
-        Err("Nexus cannot sign in antigravity.".into())
+        Err("Sluice cannot sign in antigravity.".into())
     }
 
     fn device_code(&self) -> bool {
@@ -109,7 +109,7 @@ impl AgentUi for Antigravity {
     /// Its check opens a browser when signed out, and Nexus can stop that on Windows only with launchers on `PATH`
     /// (`local_agents::no_browser_dir`), so the check never runs there.
     fn windows_plan_note(&self) -> Option<&'static str> {
-        Some("Nexus for desktop shows Google AI usage on macOS and Linux. On Windows, check it in agy with /usage.")
+        Some("Sluice for desktop shows Google AI usage on macOS and Linux. On Windows, check it in agy with /usage.")
     }
 
     /// agy signs in on its first interactive start. Its settings file selects API-key mode with `modelProvider`.

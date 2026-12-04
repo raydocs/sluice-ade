@@ -36,7 +36,7 @@ impl Step {
     /// The checklist's line for a skipped step.
     pub fn task(self) -> &'static str {
         match self {
-            Step::Look => "Choose how Nexus looks",
+            Step::Look => "Choose how Sluice looks",
             Step::Plan => "Link your Claude or ChatGPT plan",
             Step::Project => "Open a project",
         }

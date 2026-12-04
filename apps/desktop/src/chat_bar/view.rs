@@ -49,7 +49,7 @@ impl ChatBar {
         pane.surface = Some(super::SURFACE);
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("Ask Nexus")
+                .placeholder("Ask Sluice")
                 .submit_on_enter(true)
                 .auto_grow(1, 4)
         });
@@ -215,7 +215,7 @@ impl ChatBar {
                     .gap(px(6.))
                     .cursor_pointer()
                     .text_color(palette.foreground)
-                    .child("Open in Nexus")
+                    .child("Open in Sluice")
                     .child(
                         div()
                             .font_family("Geist Mono")
@@ -264,7 +264,7 @@ impl ChatBar {
                         div()
                             .text_size(px(13.))
                             .text_color(palette.strong)
-                            .child("Needs you — open in Nexus"),
+                            .child("Needs you — open in Sluice"),
                     )
                 } else {
                     column

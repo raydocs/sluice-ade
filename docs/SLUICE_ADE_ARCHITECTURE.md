@@ -19,9 +19,9 @@
                                     | MCP / App Socket / HTTPS
                                     v
 +-------------------------------------------------------------------------+
-| Layer 2: Thin Rebase-Safe Client Fork (nexus-xyz/nexus upstream)        |
-|   - nexus-desktop-gpui (GPUI + CEF + PTY + diff comments + side chat)   |
-|   - nexus-cli (`nexus`, `nexus __agent`)                                |
+| Layer 2: Sluice ADE Client (forked from nexus-xyz/nexus; see TRADEMARKS.md) |
+|   - `sluice-desktop` / `sluice-desktop-helper` (package `nexus-desktop-gpui`)  |
+|   - `sluice` CLI (`sluice`, `sluice __agent`; package `nexus-cli`)             |
 |   - Minimal upstream delta:                                             |
 |     1. Local/BYO mode unlocked by default (`LocalProvidersOptIn`)       |
 |     2. Optional custom `base_url` on `ApiKeySetting` / `VendorKey`      |
@@ -35,7 +35,9 @@
 | Layer 1: Sluice-Backed Nexus Gateway (`crates/sluice-bridge` -> Go)     |
 |   - Local/Self-Hosted `axum` adapter speaking Nexus OpenAPI `/v1/*`     |
 |   - Reversible Privacy Masking Shield on outbound model payloads & SSE  |
-|   - State persisted under `~/.sluice-ade` (dirs 0700 / files 0600)      |
+|   - State persisted under `~/.sluice` (dirs 0700 / files 0600)          |
+|   - `SLUICE_*` env vars preferred (with `NEXUS_*` fallbacks)            |
+|   - Node gateway usage limits (`/v1/allowance`, `/v1/quota/reconcile`)   |
 |   - Proxies inference strictly to `raydocs/sluice` (`/v1/messages`,     |
 |     `/v1/responses`, `/v1/chat/completions`, `/v1/models`)              |
 |   - Future graduation path: mirror routes into `sluice/plugins/nexus-*` |
@@ -73,6 +75,7 @@
 
 1. **Rebase Hygiene**: Never add raw `"/v1/` literals or `std::env::var("NEXUS_...")` calls inside `apps/desktop/src/`; keep `python3 apps/desktop/scripts/architecture_check.py` passing at zero regressions.
 2. **Sluice Core Boundary**: `raydocs/sluice` financial double-entry ledgers (`credit_ledger` / `allow_micro`), P2C scheduler, and Rendezvous hash affinity remain untouched.
-3. **File Permissions**: `~/.sluice-ade` (or `SLUICE_STATE_DIR`) directories are enforced `0700`; persisted JSON state files are `0600`.
+3. **File Permissions**: `~/.sluice` (or `SLUICE_STATE_DIR`) directories are enforced `0700`; persisted JSON state files are `0600`.
+4. **Product Identity & Upstream**: Rebranded to Sluice (`Sluice.app`, `dev.sluice.desktop`, `sluice://`) per `TRADEMARKS.md`, preserving `LICENSE`, `NOTICE`, and internal `crates/nexus-*` package names for rebase hygiene.
 4. **Error Transparency**: Upstream `401`/`403`/`429`/`529` responses on `/v1/anthropic/*`, `/v1/openai/*`, and `/v1/chat/completions` are forwarded faithfully without masking upstream status codes.
 5. **Clean-Room Licensing**: MIT/Apache-2.0 compatible code only; no GPL-3.0 code or proprietary binaries.

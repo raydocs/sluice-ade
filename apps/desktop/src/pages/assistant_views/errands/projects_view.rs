@@ -80,7 +80,7 @@ impl ErrandsPage {
                 page.noting = Some(field(
                     window,
                     cx,
-                    "Add what Nexus should know here".into(),
+                    "Add what Sluice should know here".into(),
                     "",
                     |page, window, cx| page.add_project_note(window, cx),
                     |_, _, cx| cx.notify(),
@@ -139,7 +139,7 @@ impl ErrandsPage {
             if let Some(noting) = &page.noting {
                 noting.state.update(cx, |state, cx| state.set_value("", window, cx));
             }
-            page.status = Some("Nexus knows it here now.".into());
+            page.status = Some("Sluice knows it here now.".into());
             page.load_project(window, cx);
         }));
         cx.notify();

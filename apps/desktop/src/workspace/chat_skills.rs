@@ -291,7 +291,7 @@ impl Workspace {
                         })),
                 );
         } else if none && !loading {
-            menu = menu.child("No skills yet. Add skills in Nexus UI.");
+            menu = menu.child("No skills yet. Add skills in Sluice UI.");
         }
         for (ix, (name, scope, description)) in rows.into_iter().enumerate() {
             let at = token.clone();

@@ -60,7 +60,7 @@ pub(super) fn composer_plan_source(
 /// Says Nexus cannot read the agent's plan usage, and where to check it.
 pub(super) fn unreported_plan_note(agent: SessionAgent) -> String {
     let ui = crate::agents::ui(agent);
-    let mut text = format!("Nexus can't read {}'s plan usage.", ui.short_name());
+    let mut text = format!("Sluice can't read {}'s plan usage.", ui.short_name());
     if let Some(help) = ui.plan_usage_help() {
         text.push(' ');
         text.push_str(help);
@@ -284,7 +284,7 @@ impl Workspace {
             return body.into_any_element();
         }
 
-        let head = header("Nexus Gateway", None, None, palette);
+        let head = header("Sluice Gateway", None, None, palette);
         let Some(card) = budget_card else {
             return v_flex()
                 .gap(px(8.))

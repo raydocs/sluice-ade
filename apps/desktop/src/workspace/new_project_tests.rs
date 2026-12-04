@@ -492,7 +492,7 @@ fn offline_create_is_off_with_the_reason_and_nothing_is_queued(cx: &mut TestAppC
     assert!(!writes(&backend, PROBE_PATH), "nothing is sent offline");
     assert_eq!(
         blocked(&workspace, cx),
-        Some("You're offline. Create waits until Nexus reconnects.")
+        Some("You're offline. Create waits until Sluice reconnects.")
     );
     assert!(drawn(cx, "new-project"));
 }

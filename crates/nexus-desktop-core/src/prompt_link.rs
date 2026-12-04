@@ -143,15 +143,15 @@ fn short(text: &str) -> String {
     }
 }
 
-/// Reads a `nexus://new?…` link. Anything else is refused with a sentence for the person.
+/// Reads a `sluice://new?…` link. Anything else is refused with a sentence for the person.
 pub fn read(text: &str) -> Result<PromptLink, String> {
     let url = url::Url::parse(text.trim()).map_err(|_| "This link could not be read.".to_string())?;
     if url.scheme() != SCHEME {
-        return Err("This isn't a Nexus link.".into());
+        return Err("This isn't a Sluice link.".into());
     }
     let place = format!("{}{}", url.host_str().unwrap_or(""), url.path());
     if !place.trim_matches('/').eq_ignore_ascii_case("new") {
-        return Err("Nexus for desktop opens new-session links only: nexus://new?prompt=…".into());
+        return Err("Sluice opens new-session links only: sluice://new?prompt=…".into());
     }
     let get = |name: &str| {
         url.query_pairs()
@@ -241,7 +241,7 @@ pub fn write<'a>(
         query.append_pair("model", model);
     }
     Written {
-        link: format!("nexus://new?{}", query.finish().replace('+', "%20")),
+        link: format!("{SCHEME}://new?{}", query.finish().replace('+', "%20")),
         cut,
     }
 }
@@ -261,7 +261,7 @@ mod tests {
         assert!(!written.cut);
         assert_eq!(
             written.link,
-            "nexus://new?prompt=Fix%20a%2Bb%20%26%20the%0Abuild&repo=acme%2Fapp&agent=codex&model=gpt-5.5"
+            "sluice://new?prompt=Fix%20a%2Bb%20%26%20the%0Abuild&repo=acme%2Fapp&agent=codex&model=gpt-5.5"
         );
         let read = read(&written.link).expect("valid prompt-link fixture");
         assert_eq!(read.prompt, "Fix a+b & the\nbuild");
@@ -274,11 +274,11 @@ mod tests {
     fn writer_cleans_and_caps_unicode_prompts_and_omits_absent_fields() {
         assert_eq!(
             write("Hi", [], SessionAgent::Claude, None).link,
-            "nexus://new?prompt=Hi&agent=claude"
+            "sluice://new?prompt=Hi&agent=claude"
         );
         assert_eq!(
             write(" \u{200b}Hi\r\nthere ", [], SessionAgent::Claude, None).link,
-            "nexus://new?prompt=Hi%0Athere&agent=claude"
+            "sluice://new?prompt=Hi%0Athere&agent=claude"
         );
         let written = write(&"😀".repeat(MAX_PROMPT + 1), [], SessionAgent::Claude, None);
         assert!(written.cut);
@@ -294,7 +294,7 @@ mod tests {
 
     #[test]
     fn reads_a_new_link() {
-        let link = read("nexus://new?prompt=Fix%20the%20build&repo=Acme/nexus&agent=codex&model=gpt-5.5")
+        let link = read("sluice://new?prompt=Fix%20the%20build&repo=Acme/nexus&agent=codex&model=gpt-5.5")
             .expect("valid prompt-link fixture");
         assert_eq!(link.prompt, "Fix the build");
         assert_eq!(
@@ -307,8 +307,8 @@ mod tests {
         assert_eq!(link.agent, Some(SessionAgent::Codex));
         assert_eq!(link.model.as_deref(), Some("gpt-5.5"));
         assert!(link.notes.is_empty());
-        assert!(read("nexus:///new?prompt=a").is_ok());
-        assert!(read("nexus://a/key").is_err());
+        assert!(read("sluice:///new?prompt=a").is_ok());
+        assert!(read("sluice://a/key").is_err());
         assert!(read("https://new").is_err());
     }
 

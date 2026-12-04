@@ -174,7 +174,7 @@ mod tests {
             [
                 "Claude",
                 "Codex",
-                "Nexus",
+                "Sluice",
                 "Antigravity",
                 "Cursor",
                 "OpenCode",

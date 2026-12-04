@@ -1813,7 +1813,7 @@ impl Gateway {
             {
                 self.send(Event::DeviceSignInFailed {
                     cancelled,
-                    error: "Finish signing in from the other Nexus window first.".into(),
+                    error: "Finish signing in from the other Sluice window first.".into(),
                 });
             }
             return;
@@ -1821,7 +1821,7 @@ impl Gateway {
         let gateway = self.clone();
         let client = self.client().with_api_key(None);
         self.inner.runtime.spawn(async move {
-            let label = format!("Nexus for desktop on {}", crate::computer_name::name_or_os());
+            let label = format!("Sluice for desktop on {}", crate::computer_name::name_or_os());
             let client_id = Some(device::DESKTOP_CLIENT_ID);
             let failed = |error| {
                 gateway.send(Event::DeviceSignInFailed {
@@ -2890,7 +2890,7 @@ mod tests {
         assert_eq!(body["error"], "agents_api_unreachable");
         assert_eq!(
             nexus_desktop_core::agent::problem_of(502, Some(&body)).title,
-            "Nexus is off"
+            "Sluice is off"
         );
 
         let requests = server.join().unwrap();
@@ -3423,11 +3423,11 @@ mod tests {
 
     #[test]
     fn reads_the_account() {
-        let me = json!({ "tenant": { "id": "t1", "name": "Nexus", "slug": "nexus-xyz" }, "user": { "email": "ana@example.com" } });
+        let me = json!({ "tenant": { "id": "t1", "name": "Sluice", "slug": "nexus-xyz" }, "user": { "email": "ana@example.com" } });
         let account = Account::from_json(&me).expect("an account");
         assert_eq!(account.name, "ana");
         assert_eq!(account.org, "nexus-xyz");
-        assert_eq!(account.org_name, "Nexus");
+        assert_eq!(account.org_name, "Sluice");
         assert_eq!(account.user_id, None);
         assert_eq!(account.organization_kind, None);
         let mut identified = me;
@@ -3649,7 +3649,7 @@ mod tests {
     #[test]
     fn reads_the_teams_with_the_account() {
         let me = json!({
-            "tenant": { "id": "t1", "name": "Nexus", "slug": "nexus-xyz" },
+            "tenant": { "id": "t1", "name": "Sluice", "slug": "nexus-xyz" },
             "teams": [{ "id": "1", "slug": "growth", "name": "Growth", "role": "member" }],
             "team": { "id": "1", "slug": "growth", "name": "Growth" },
         });

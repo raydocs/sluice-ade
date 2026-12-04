@@ -70,7 +70,7 @@ fn a_plain_project_row_is_a_code_projects_with_a_menu_in_place_of_remove(cx: &mu
     let _agents = crate::code_run::fixture_agents(Vec::new());
     let (workspace, cx) = fixture(cx);
     let id = workspace.update_in(cx, |workspace, _, cx| {
-        let id = workspace.groups.groups.add("Nexus", 1).expect("a plain project");
+        let id = workspace.groups.groups.add("Sluice", 1).expect("a plain project");
         cx.notify();
         id
     });

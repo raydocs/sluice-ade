@@ -239,7 +239,7 @@ fn invite_outcome(value: &Value) -> (String, bool) {
                 "already_invited" => format!("{email} already has an invitation."),
                 "already_member" => format!("{email} is already in the organization."),
                 "not_signed_in" => {
-                    format!("{email} is already in the organization: ask them to sign in to Nexus once.")
+                    format!("{email} is already in the organization: ask them to sign in to Sluice once.")
                 }
                 "removed" => format!("{email} was removed; recover them with nexus members recover."),
                 "failed" => {
@@ -853,7 +853,7 @@ impl MembersPage {
                             Verb::Delete,
                             nexus_client::account::member(&id),
                             None,
-                            format!("{name} was removed, and their Nexus tokens revoked."),
+                            format!("{name} was removed, and their Sluice tokens revoked."),
                             format!("{name} wasn't removed"),
                             cx,
                         );

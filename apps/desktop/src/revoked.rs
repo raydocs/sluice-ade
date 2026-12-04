@@ -63,7 +63,7 @@ pub fn recognize(status: u16, headers: &[(String, String)], body: Option<&[u8]>)
     }
     let version = field("version").unwrap_or_else(|| crate::channel::VERSION.to_string());
     let message = field("message").unwrap_or_else(|| {
-        format!("This version of the Nexus app ({version}) was withdrawn. Update Nexus to continue.")
+        format!("This version of the Sluice app ({version}) was withdrawn. Update Sluice to continue.")
     });
     Some(Revoked { version, message })
 }

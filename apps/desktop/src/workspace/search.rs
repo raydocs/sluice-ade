@@ -714,7 +714,7 @@ impl Workspace {
             return Vec::new();
         }
         let sub = if self.projects_offline(cx) {
-            "You're offline. New projects wait until Nexus reconnects.".to_string()
+            "You're offline. New projects wait until Sluice reconnects.".to_string()
         } else {
             format!("Repos and people, in {}", self.org_shown())
         };
@@ -748,7 +748,7 @@ impl Workspace {
             rows.push(row(
                 Lucide::Link2,
                 "Copy prompt link".into(),
-                Some("Opens this draft in Nexus for desktop".into()),
+                Some("Opens this draft in Sluice for desktop".into()),
                 Target::CopyPromptLink,
             ));
         }
@@ -1080,7 +1080,7 @@ pub(super) fn shortcut_rows() -> Vec<Row> {
         "NewChat" => Some("New session"),
         "ToggleSidebar" => Some("Toggle sidebar"),
         "OpenAssistant" => Some("Open the Assistant"),
-        "AskAboutNexus" => Some("Ask about Nexus"),
+        "AskAboutNexus" => Some("Ask about Sluice"),
         "NewErrand" => Some("New errand"),
         "FindChat" => Some("Search"),
         "FindInChat" => Some("Find in the session"),

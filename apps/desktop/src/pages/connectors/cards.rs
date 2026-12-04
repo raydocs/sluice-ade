@@ -118,7 +118,7 @@ pub(super) fn level_consequence(availability: &Availability, org: &str) -> Strin
         _ => "Nobody can use it. Accounts stay connected, and no call uses them.".to_string(),
     };
     if availability.default {
-        format!("Nobody chose yet, so this is Nexus's default. {what}")
+        format!("Nobody chose yet, so this is Sluice's default. {what}")
     } else {
         what
     }
@@ -318,7 +318,7 @@ pub(super) fn card(
         }
         if statuses.is_empty() {
             statuses.push(match connector.usable {
-                Access::Usable => status("Available through Nexus", Tone::On),
+                Access::Usable => status("Available through Sluice", Tone::On),
                 Access::Unavailable => status("Not available to you", Tone::Off),
                 Access::Unknown => status("Couldn't check your access", Tone::Off),
             });
@@ -412,7 +412,7 @@ pub(super) fn row_status(card: &Card, rights: Rights) -> Option<Status> {
     match connector.usable {
         Access::Unavailable => None,
         Access::Unknown => Some(status("Couldn't check access", Tone::Off)),
-        Access::Usable if connector.connects.is_empty() => Some(status("Through Nexus", Tone::On)),
+        Access::Usable if connector.connects.is_empty() => Some(status("Through Sluice", Tone::On)),
         Access::Usable if quick_connect(card, rights) => None,
         Access::Usable if rights.own && connector.connects.iter().any(|item| item == "user") => {
             Some(status("Not connected", Tone::Off))

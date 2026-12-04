@@ -1132,7 +1132,7 @@ impl Workspace {
             } else if self.current.is_some() {
                 tr("Reply")
             } else if self.panel {
-                tr("Ask Nexus")
+                tr("Ask Sluice")
             } else {
                 PLACEHOLDER.into()
             }

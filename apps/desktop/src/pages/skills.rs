@@ -175,7 +175,7 @@ impl SkillsPage {
             match result.map_err(model::problem).and_then(model::parse::<Detail>) {
                 Ok(detail) if detail.skill.id != id => {
                     if let Some(selection) = &mut this.selection {
-                        selection.detail = Load::Failed("Nexus returned a different skill. Try again.".into());
+                        selection.detail = Load::Failed("Sluice returned a different skill. Try again.".into());
                     }
                 }
                 Ok(detail) => {
@@ -225,7 +225,7 @@ impl SkillsPage {
                 .and_then(model::parse::<File>)
                 .and_then(|file| {
                     if file.skill_id != id || file.version != version {
-                        Err("Nexus returned a different skill version. Retry this version.".into())
+                        Err("Sluice returned a different skill version. Retry this version.".into())
                     } else {
                         Ok(file)
                     }
@@ -356,7 +356,7 @@ impl SkillsPage {
                 value
                     .get("skill")
                     .cloned()
-                    .ok_or_else(|| "Nexus returned no saved skill.".into())
+                    .ok_or_else(|| "Sluice returned no saved skill.".into())
                     .and_then(model::parse::<Skill>)
             }) {
                 Ok(skill) => {
@@ -395,7 +395,7 @@ impl SkillsPage {
                 if value.get("deleted") == Some(&Value::Bool(true)) {
                     Ok(())
                 } else {
-                    Err("Nexus did not confirm deletion. Refresh before trying again.".into())
+                    Err("Sluice did not confirm deletion. Refresh before trying again.".into())
                 }
             }) {
                 Ok(()) => {

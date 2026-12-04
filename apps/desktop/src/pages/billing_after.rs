@@ -144,19 +144,19 @@ pub(super) fn notice(after: &After, min_final_charge: &str) -> Option<Notice> {
             if last {
                 format!("{NOTHING_RUNS}. An owner fixes the card so the charge goes through")
             } else {
-                format!("Nexus-run AI the card pays is paused until a charge goes through. {KEEPS}")
+                format!("Sluice-run AI the card pays is paused until a charge goes through. {KEEPS}")
             },
             Action::FixPayment,
         ),
         Phase::Retrying => made(
             format!(
-                "{} didn't go through. Nexus is trying it again now",
+                "{} didn't go through. Sluice is trying it again now",
                 last_charge(amount, last)
             ),
             if last {
                 NOTHING_RUNS.to_string()
             } else {
-                format!("Nexus-run AI the card pays stays paused until it's paid. {KEEPS}")
+                format!("Sluice-run AI the card pays stays paused until it's paid. {KEEPS}")
             },
             Action::FixPayment,
         ),
@@ -169,7 +169,7 @@ pub(super) fn notice(after: &After, min_final_charge: &str) -> Option<Notice> {
             if last {
                 format!("{NOTHING_RUNS}. An owner confirms the charge on the bank's page")
             } else {
-                format!("Until then, Nexus-run AI the card pays is paused. {KEEPS}")
+                format!("Until then, Sluice-run AI the card pays is paused. {KEEPS}")
             },
             Action::ConfirmPayment,
         ),
@@ -178,7 +178,7 @@ pub(super) fn notice(after: &After, min_final_charge: &str) -> Option<Notice> {
             if last {
                 format!("{NOTHING_RUNS}. An owner adds another card so the charge goes through")
             } else {
-                format!("Nexus-run AI the card pays is paused until an owner adds another card. {KEEPS}")
+                format!("Sluice-run AI the card pays is paused until an owner adds another card. {KEEPS}")
             },
             Action::AddAnotherCard,
         ),
@@ -251,7 +251,7 @@ pub(super) fn receipts_empty_text(after: Option<&After>) -> String {
         return NO_RECEIPTS.into();
     }
     format!(
-        "No payments yet. {} of usage is unpaid. Nexus charges the card when unpaid usage reaches {}.",
+        "No payments yet. {} of usage is unpaid. Sluice charges the card when unpaid usage reaches {}.",
         cents(amount),
         money(&after.threshold)
     )

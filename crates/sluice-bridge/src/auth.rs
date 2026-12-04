@@ -64,7 +64,7 @@ pub async fn start_device_login(
         DeviceFlowEntry {
             device_code: device_code.clone(),
             user_code: user_code.clone(),
-            client_label: body.client.unwrap_or_else(|| "Sluice ADE".to_string()),
+            client_label: body.client.unwrap_or_else(|| "Sluice".to_string()),
             expires_at_unix: now_unix_secs() + expires_in,
             approved: state.config.auto_approve,
             denied: false,
@@ -92,14 +92,14 @@ pub async fn device_page(State(state): State<BridgeState>, Query(query): Query<D
         .values()
         .find(|f| f.user_code.eq_ignore_ascii_case(&code))
         .map(|f| html_escape(&f.client_label))
-        .unwrap_or_else(|| "Sluice ADE Client".to_string());
+        .unwrap_or_else(|| "Sluice Client".to_string());
 
     Html(format!(
         r#"<!doctype html>
 <html>
-<head><meta charset="utf-8"><title>Sluice ADE Sign-In</title></head>
+<head><meta charset="utf-8"><title>Sluice — Device Sign-In</title></head>
 <body style="font-family: -apple-system, sans-serif; max-width: 460px; margin: 64px auto; padding: 24px;">
-  <h2>Approve Sluice ADE Device</h2>
+  <h2>Approve Sluice Device</h2>
   <p>Client: <strong>{client_name}</strong></p>
   <form method="post" action="/device/approve">
     <label>Device code:<br>
@@ -143,7 +143,7 @@ pub async fn approve_device_form(State(state): State<BridgeState>, body_bytes: b
         return Html("<h3>Sign-in denied. You may close this window.</h3>").into_response();
     }
     entry.approved = true;
-    Html("<h3>Sign-in approved for Sluice ADE. You may return to the app.</h3>").into_response()
+    Html("<h3>Sign-in approved for Sluice. You may return to the app.</h3>").into_response()
 }
 
 pub async fn approve_device_json(State(state): State<BridgeState>, Json(body): Json<DeviceActionBody>) -> Response {
@@ -240,7 +240,7 @@ pub async fn whoami(State(state): State<BridgeState>, headers: HeaderMap) -> Res
     Json(json!({
         "kind": "person",
         "userId": "usr_sluice_local",
-        "email": "local@sluice.ade",
+        "email": "local@sluice.local",
         "name": "Sluice User",
         "tenantId": "ten_sluice_local",
         "role": "owner",

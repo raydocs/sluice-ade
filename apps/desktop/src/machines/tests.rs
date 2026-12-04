@@ -478,7 +478,7 @@ async fn a_host_of_another_protocol_needs_an_update_and_refuses_calls() {
     assert_eq!(
         refused.ok(),
         Some(Err(
-            "This machine runs an older Nexus host: update it first.".to_string()
+            "This machine runs an older Sluice host: update it first.".to_string()
         ))
     );
     machines.shutdown();

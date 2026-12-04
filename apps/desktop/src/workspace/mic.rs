@@ -397,7 +397,7 @@ impl Workspace {
         self.close_side_mic_menu(cx);
         if !crate::microphones::open_sound_settings() {
             self.composer.edit(cx, |composer, _| {
-                composer.note = Some("Nexus couldn't open the sound settings.".into())
+                composer.note = Some("Sluice couldn't open the sound settings.".into())
             });
         }
         cx.notify();
@@ -413,7 +413,7 @@ impl Workspace {
             NoteLink::Privacy => {
                 if !crate::microphones::open_privacy_settings() {
                     self.composer.edit(cx, |composer, _| {
-                        composer.note = Some("Nexus couldn't open the system settings.".into())
+                        composer.note = Some("Sluice couldn't open the system settings.".into())
                     });
                 }
                 cx.notify();

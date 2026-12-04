@@ -69,10 +69,10 @@ impl Render for UsagePrompt {
                     .text_size(px(16.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(palette.strong)
-                    .child(tr("Help improve Nexus by sending usage data?")),
+                    .child(tr("Help improve Sluice by sending usage data?")),
             )
             .child(div().text_size(px(13.)).text_color(palette.muted).child(tr(
-                "Nexus would send how often it is used, its version, and errors by name. Never your prompts, code, \
+                "Sluice would send how often it is used, its version, and errors by name. Never your prompts, code, \
                  files or keys. PRIVACY.md lists every field. Change your answer any time in Settings, Privacy.",
             )))
             .child(

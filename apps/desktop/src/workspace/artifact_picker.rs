@@ -390,7 +390,7 @@ impl Workspace {
                 );
                 let unread = (!unread.is_empty()).then(|| {
                     format!(
-                        "Nexus could not attach the source of {}, so the agent gets its reference only.",
+                        "Sluice could not attach the source of {}, so the agent gets its reference only.",
                         unread.join(", ")
                     )
                 });

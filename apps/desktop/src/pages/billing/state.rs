@@ -117,7 +117,7 @@ impl BillingPage {
             this.billing = match answer {
                 Ok(answer) => parse_billing(&answer)
                     .map(|billing| Load::Ready(Some(billing)))
-                    .unwrap_or_else(|| Load::Failed("Nexus sent billing this app cannot read.".into())),
+                    .unwrap_or_else(|| Load::Failed("Sluice sent billing this app cannot read.".into())),
                 Err(error) if billing_off(&error) => Load::Ready(None),
                 // A failed read after a good one keeps what shows, under the stale note.
                 Err(error) if first => Load::Failed(error.into()),
@@ -140,7 +140,7 @@ impl BillingPage {
             this.receipts = match answer {
                 Ok(answer) => parse_receipts(&answer)
                     .map(Load::Ready)
-                    .unwrap_or_else(|| Load::Failed("Nexus sent receipts this app cannot read.".into())),
+                    .unwrap_or_else(|| Load::Failed("Sluice sent receipts this app cannot read.".into())),
                 Err(error) => Load::Failed(error.into()),
             };
         });
@@ -197,7 +197,7 @@ impl BillingPage {
                         crate::external_link::open(&url, cx);
                         this.watch(WaitKind::Card, before, deferred, cx);
                     }
-                    Ok(_) => this.top_note = failed("Stripe's page didn't open: Nexus sent no link."),
+                    Ok(_) => this.top_note = failed("Stripe's page didn't open: Sluice sent no link."),
                     Err(error) => {
                         this.top_note = failed(&format!(
                             "Stripe's page didn't open. Nothing changed. {}",
@@ -272,7 +272,7 @@ impl BillingPage {
                         crate::external_link::open(&url, cx);
                         this.top_note = done("Stripe's page is open in your browser. Come back here when you're done.");
                     }
-                    Ok(_) => this.top_note = failed("Stripe's page didn't open: Nexus sent no link."),
+                    Ok(_) => this.top_note = failed("Stripe's page didn't open: Sluice sent no link."),
                     Err(error) => {
                         this.top_note = failed(&format!(
                             "Stripe's page didn't open. Nothing changed. {}",
@@ -330,7 +330,7 @@ impl BillingPage {
             if now != before {
                 self.top_note = done(match kind {
                     WaitKind::Card => "The card is saved.",
-                    WaitKind::Credits => "Your Nexus credits are added.",
+                    WaitKind::Credits => "Your Sluice credits are added.",
                 });
                 let steps = deferred.steps(after_on);
                 if steps.is_empty() {
@@ -384,7 +384,7 @@ impl BillingPage {
                 this.busy = None;
                 match answer.map(|answer| wire::read::<wire::Link>(&answer).url.unwrap_or_default()) {
                     Ok(url) if !url.is_empty() => crate::external_link::open(&url, cx),
-                    Ok(_) => this.receipts_note = failed("Stripe's receipt didn't open: Nexus sent no link."),
+                    Ok(_) => this.receipts_note = failed("Stripe's receipt didn't open: Sluice sent no link."),
                     Err(error) => {
                         this.receipts_note = failed(&format!("Stripe's receipt didn't open. {}", plain(&error)))
                     }

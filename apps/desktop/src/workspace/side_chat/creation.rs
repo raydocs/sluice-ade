@@ -119,7 +119,7 @@ impl Workspace {
                     let side: ThreadSummary = serde_json::from_value(value).map_err(|error| error.to_string())?;
                     if !side.side_chat || side.source_thread_id.as_deref() != Some(parent.as_str()) || side.id == parent
                     {
-                        return Err("Nexus returned a side chat for a different session.".into());
+                        return Err("Sluice returned a side chat for a different session.".into());
                     }
                     // The originally authorized /side question sends once, even while the UI is parked.
                     let send_error = if let Some(prompt) = &prompt {

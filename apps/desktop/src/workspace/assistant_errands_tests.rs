@@ -273,7 +273,7 @@ fn an_errand_is_a_thread_with_a_reply_and_its_card(cx: &mut TestAppContext) {
         cx,
     );
     page.read_with(cx, |page, _| {
-        assert_eq!(page.status(), Some("Nexus answered."));
+        assert_eq!(page.status(), Some("Sluice answered."));
         assert_eq!(page.errand().map(|view| view.thread.len()), Some(4));
     });
     assert_eq!(calls(&backend).last(), Some(&Call::Errands), "the list moves with it");

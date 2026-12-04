@@ -19,8 +19,8 @@ use crate::error::Result;
 
 pub const CLI_VERSION_HEADER: &str = nexus_client::CLI_VERSION_HEADER;
 
-/// The CLI's user agent: `nexus-cli/<version>`.
-pub const USER_AGENT: &str = concat!("nexus-cli/", env!("NEXUS_CLI_VERSION"));
+/// The CLI's user agent: `sluice-cli/<version>`.
+pub const USER_AGENT: &str = concat!("sluice-cli/", env!("NEXUS_CLI_VERSION"));
 
 /// A blocking HTTP client with the CLI's user agent (`nexus update`'s downloads).
 pub fn http_client() -> reqwest::blocking::Client {

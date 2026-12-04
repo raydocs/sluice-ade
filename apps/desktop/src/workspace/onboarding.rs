@@ -370,7 +370,7 @@ impl Workspace {
             Step::Project => self.render_onboarding_project(&rise, palette, cx),
         };
         let top_right = if revisit {
-            ghost("onboarding-close", "Back to Nexus", palette)
+            ghost("onboarding-close", "Back to Sluice", palette)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.onboarding.flow = None;
                     cx.notify();
@@ -517,7 +517,7 @@ impl Workspace {
         let transparency_note = if crate::frost::available() {
             "Let your desktop show through"
         } else {
-            "This desktop keeps Nexus opaque; your choice is kept"
+            "This desktop keeps Sluice opaque; your choice is kept"
         };
         let reduce = crate::paths::reduce_motion();
         let system = crate::zoom::system_reduces_motion();
@@ -588,7 +588,7 @@ impl Workspace {
                 palette,
             ))
             .child(row_top(
-                "Open Nexus at login",
+                "Open Sluice at login",
                 "Agents keep running when the window closes",
                 login_switch.into_any_element(),
                 palette,
@@ -686,7 +686,7 @@ impl Workspace {
                     .gap(px(8.))
                     .child(heading("Use the plan you already pay for", palette))
                     .child(lede(
-                        "Link Claude, ChatGPT or Google AI. Auto uses your plan first, at no extra cost. Nexus never \
+                        "Link Claude, ChatGPT or Google AI. Auto uses your plan first, at no extra cost. Sluice never \
                          sees your password.",
                         palette,
                     ))
@@ -699,7 +699,7 @@ impl Workspace {
                 div()
                     .text_size(px(12.5))
                     .text_color(palette.faint)
-                    .child("No plan? Nexus credits pay per call. You can link one later from the composer.")
+                    .child("No plan? Sluice credits pay per call. You can link one later from the composer.")
                     .into_any_element(),
                 "foot",
                 2,

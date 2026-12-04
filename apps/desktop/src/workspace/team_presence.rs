@@ -209,7 +209,7 @@ fn team_note(team: &TeamPresence) -> Option<&'static str> {
 
 fn read_note(disabled: bool, read_failed: bool, loaded: bool, empty: bool) -> Option<&'static str> {
     if disabled {
-        Some("Team presence needs a newer Nexus Gateway.")
+        Some("Team presence needs a newer Sluice Gateway.")
     } else if read_failed {
         Some(if loaded {
             "Team presence could not be refreshed. Retrying."
@@ -831,7 +831,7 @@ impl Workspace {
             return Some(
                 super::settings_view::setting_row(
                     "Show when I'm online",
-                    "Let teammates see when you have Nexus open, and what you are doing.",
+                    "Let teammates see when you have Sluice open, and what you are doing.",
                     palette,
                 )
                 .child(ui::requires_sign_in(palette))
@@ -1066,7 +1066,7 @@ mod tests {
         );
         assert_eq!(
             read_note(true, false, false, true),
-            Some("Team presence needs a newer Nexus Gateway.")
+            Some("Team presence needs a newer Sluice Gateway.")
         );
         assert_eq!(read_note(false, false, true, false), None);
     }

@@ -3051,7 +3051,7 @@ impl Workspace {
         std::process::Command::new(exe)
             .env("NEXUS_RESTARTED", "1")
             .spawn()
-            .map_err(|error| format!("Couldn't start Nexus again: {error}."))?;
+            .map_err(|error| format!("Couldn't start Sluice again: {error}."))?;
         cx.quit();
         Ok(())
     }

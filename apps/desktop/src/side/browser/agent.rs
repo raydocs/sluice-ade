@@ -272,7 +272,7 @@ impl Browser {
     ) -> Task<Result<Value, String>> {
         if self.retired {
             return Task::ready(Err(
-                "This session browser is parked. Reopen the primary Nexus window.".into()
+                "This session browser is parked. Reopen the primary Sluice window.".into()
             ));
         }
         let credential = valid.clone();
@@ -287,7 +287,7 @@ impl Browser {
                 return Err(INVALID.into());
             }
             if read(&this, cx, |browser| browser.retired).unwrap_or(true) {
-                return Err("This session browser is parked. Reopen the primary Nexus window.".into());
+                return Err("This session browser is parked. Reopen the primary Sluice window.".into());
             }
             result
         })

@@ -399,7 +399,7 @@ impl Dest {
 
     pub fn description(self, visibility: &Visibility) -> &'static str {
         match self {
-            Dest::Preferences => "How Nexus looks, alerts you and answers your keys on this device.",
+            Dest::Preferences => "How Sluice looks, alerts you and answers your keys on this device.",
             Dest::Computer => {
                 "Gateways, worktrees, subsessions, servers, the app and its history, on this computer only."
             }
@@ -409,7 +409,7 @@ impl Dest {
                 "Choose how each coding agent pays, and manage the Claude and ChatGPT accounts on this computer."
             }
             Dest::ApiKeys => "API keys that authenticate your tools and scripts against Gateway.",
-            Dest::Developer => "Register a fork of a Nexus app and get its client ID.",
+            Dest::Developer => "Register a fork of a Sluice app and get its client ID.",
             Dest::Devices => "The devices that can read your synced sessions, and pairing a new one.",
             Dest::Referrals => "Earn credit for your Personal account and track referral rewards.",
             Dest::Members => "People and their roles.",
@@ -427,16 +427,16 @@ impl Dest {
                 "Who in your organization can use each connector, its shared account, and what agents may change."
             }
             Dest::Skills => "Your skills, and the ones your organization shares.",
-            Dest::Repositories => "Repositories connected through the Nexus GitHub App.",
+            Dest::Repositories => "Repositories connected through the Sluice GitHub App.",
             Dest::Usage => "Activity and model costs. Spending limits are set in Budgets.",
             Dest::Audit => "Review changes to settings and access.",
             Dest::General if visibility.personal => "Your account's name, logo and address.",
             Dest::General => "Your organization's name, logo and address.",
-            Dest::Design => "The tokens and notes Nexus Design makes and checks designs with.",
+            Dest::Design => "The tokens and notes Sluice Design makes and checks designs with.",
             Dest::Billing => "Buy credits, check credit balances, and manage payments and receipts.",
             Dest::Data => "How long chats are kept, and who can open what you share.",
             Dest::Account => "Who you are signed in as, and signing out.",
-            Dest::Assistant => "Your Nexus: what it knows and what it does without asking.",
+            Dest::Assistant => "Your Sluice: what it knows and what it does without asking.",
         }
     }
 
@@ -724,7 +724,7 @@ impl Dest {
                     ),
                     field(
                         "Keyboard shortcuts",
-                        "Find keyboard commands for moving around Nexus.",
+                        "Find keyboard commands for moving around Sluice.",
                         "shortcuts",
                         &["hotkeys", "keybindings", "keys"],
                         S::Shortcuts,
@@ -733,7 +733,7 @@ impl Dest {
                 if !visibility.personal {
                     fields.push(account_field(
                         "Show when I'm online",
-                        "Let teammates see when you have Nexus open, and what you are doing.",
+                        "Let teammates see when you have Sluice open, and what you are doing.",
                         super::team_presence::SHOW_ONLINE,
                         &[
                             "presence",
@@ -756,7 +756,7 @@ impl Dest {
                         if visibility.managed_gateway {
                             "The gateway address set by your organization."
                         } else {
-                            "Add or switch the gateway Nexus connects to."
+                            "Add or switch the gateway Sluice connects to."
                         },
                         "gateways",
                         &["connection", "endpoint", "environment", "server url"],
@@ -845,7 +845,7 @@ impl Dest {
                     )),
                     field(
                         "Global shortcut",
-                        "Open Nexus from any app.",
+                        "Open Sluice from any app.",
                         "global-shortcut",
                         &["hotkey", "option space", "keyboard"],
                         app,
@@ -859,14 +859,14 @@ impl Dest {
                     ),
                     field(
                         "Open at login",
-                        "Start Nexus when you sign in to this computer.",
+                        "Start Sluice when you sign in to this computer.",
                         "open-at-login",
                         &["startup", "launch", "boot", "automatic"],
                         app,
                     ),
                     field(
                         "Menu bar only",
-                        "Keep Nexus in the menu bar without a Dock icon.",
+                        "Keep Sluice in the menu bar without a Dock icon.",
                         "menu-bar-only",
                         &["tray", "dock", "icon"],
                         app,
@@ -927,7 +927,7 @@ impl Dest {
             Dest::Privacy => vec![
                 field(
                     "Show conversations from other apps",
-                    "Choose whether Nexus reads local agent conversation titles and folders. Off by default.",
+                    "Choose whether Sluice reads local agent conversation titles and folders. Off by default.",
                     "local-session-history",
                     &[
                         "history",
@@ -959,14 +959,14 @@ impl Dest {
                 ),
                 account_field(
                     "Codex routing",
-                    "Choose whether Nexus or your ChatGPT plan pays for Codex.",
+                    "Choose whether Sluice or your ChatGPT plan pays for Codex.",
                     crate::pages::CODEX_ROUTING,
                     &["openai", "route", "gateway"],
                     S::Page(PageId::Agents),
                 ),
                 account_field(
                     "Claude Code routing",
-                    "Choose whether Nexus or your Claude plan pays for Claude Code.",
+                    "Choose whether Sluice or your Claude plan pays for Claude Code.",
                     crate::pages::CLAUDE_ROUTING,
                     &["anthropic", "route", "gateway"],
                     S::Page(PageId::Agents),
@@ -1022,7 +1022,7 @@ impl Dest {
             Dest::Integrations => vec![
                 field(
                     "Connectors",
-                    "Tools available through Nexus, their accounts, and who can use them.",
+                    "Tools available through Sluice, their accounts, and who can use them.",
                     "connectors",
                     &[
                         "integrations",
@@ -1040,7 +1040,7 @@ impl Dest {
                 ),
                 field(
                     "MCP servers",
-                    "The built-in Nexus server and additional servers for your coding agents.",
+                    "The built-in Sluice server and additional servers for your coding agents.",
                     "mcp-servers",
                     &["model context protocol", "tools"],
                     S::Page(PageId::Mcp),

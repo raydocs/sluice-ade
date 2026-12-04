@@ -645,7 +645,7 @@ impl Pane {
         self.sent = Some(Sent::Delivered);
         self.offline = false;
         self.draft = Some(Draft::default());
-        self.status = "Nexus is answering.";
+        self.status = "Sluice is answering.";
         self.ask = Some((Reading::default(), now));
         let body = composer::ask_body_on(
             &message,
@@ -788,7 +788,7 @@ impl Pane {
             // As the Nexus app's `finished`: a reply, an error event or a failure's answer all count.
             let finished = reading.finished || reading.events.is_none();
             self.draft = None;
-            self.status = if finished { "Nexus answered." } else { "" };
+            self.status = if finished { "Sluice answered." } else { "" };
         }
         effects
     }
@@ -1010,7 +1010,7 @@ mod tests {
         let effects = answered(&mut pane, ANSWER, started, Duration::from_secs(1));
         assert!(effects.is_empty(), "a short answer is not announced: {effects:?}");
         assert!(!pane.busy());
-        assert_eq!(pane.status, "Nexus answered.");
+        assert_eq!(pane.status, "Sluice answered.");
         assert_eq!(pane.conversation.as_deref(), Some("c1"));
         assert!(matches!(&pane.entries[..], [Entry::User(text), Entry::Agent(messages)]
             if text == "hi" && matches!(&messages[0], Message::Answer { text, .. } if text == "Done.")));
@@ -1347,7 +1347,7 @@ mod tests {
         let cards = nexus_desktop_core::agent_cards::answer_connects(&messages[0]);
         assert_eq!(cards.len(), 1);
         assert_eq!(
-            nexus_desktop_core::agent_cards::connect_line(&cards[0], "Nexus"),
+            nexus_desktop_core::agent_cards::connect_line(&cards[0], "Sluice"),
             "List your issues."
         );
 

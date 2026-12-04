@@ -140,13 +140,13 @@ fn repo_name(value: &str) -> bool {
 }
 
 /// Where a session card's Open goes (the kit's `sessionUrl`): an http(s) page, or for a desktop session the desktop's
-/// `nexus://new?…` draft link and no other `nexus:` link.
+/// `sluice://new?…` (or legacy `nexus://new?…`) draft link and no other custom link.
 pub fn session_url(url: Option<&Value>, place: SessionWhere) -> Option<String> {
     let url = url?.as_str()?;
     match place {
-        SessionWhere::Desktop => {
-            (url.starts_with("nexus://new?") && js_len(url) <= DESKTOP_LINK_CHARS).then(|| url.to_string())
-        }
+        SessionWhere::Desktop => ((url.starts_with("sluice://new?") || url.starts_with("nexus://new?"))
+            && js_len(url) <= DESKTOP_LINK_CHARS)
+            .then(|| url.to_string()),
         SessionWhere::Synced | SessionWhere::Cloud => safe_url(url),
     }
 }

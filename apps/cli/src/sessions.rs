@@ -98,11 +98,14 @@ const TITLE_LIMIT: u64 = 200;
 /// How every session id starts, side chats' too (the workbench's `t_…` ids).
 const ID_PREFIX: &str = "t_";
 
-/// The app's socket: `NEXUS_DESKTOP_SOCKET`, else where Nexus for desktop listens (src-tauri/src/outside/socket.rs):
-/// `$XDG_RUNTIME_DIR/xyz.nexus.desktop/sessions.sock`, else the app's data folder's `run/sessions.sock`. None on
-/// Windows.
+/// The app's socket: `SLUICE_DESKTOP_SOCKET` / `NEXUS_DESKTOP_SOCKET`, else `$XDG_RUNTIME_DIR/dev.sluice.desktop/sessions.sock`
+/// or `<app data>/run/sessions.sock`. None on Windows.
 pub fn socket(ctx: &Context) -> Option<PathBuf> {
-    if let Some(path) = ctx.var("NEXUS_DESKTOP_SOCKET").filter(|path| !path.is_empty()) {
+    if let Some(path) = ctx
+        .var("SLUICE_DESKTOP_SOCKET")
+        .or_else(|| ctx.var("NEXUS_DESKTOP_SOCKET"))
+        .filter(|path| !path.is_empty())
+    {
         return Some(PathBuf::from(path));
     }
     if cfg!(windows) {
@@ -113,7 +116,7 @@ pub fn socket(ctx: &Context) -> Option<PathBuf> {
         .map(PathBuf::from)
         .filter(|dir| dir.is_absolute() && dir.is_dir());
     if let Some(dir) = runtime {
-        return Some(dir.join("xyz.nexus.desktop").join("sessions.sock"));
+        return Some(dir.join("dev.sluice.desktop").join("sessions.sock"));
     }
     let home = PathBuf::from(ctx.var("HOME")?);
     let data = if cfg!(target_os = "macos") {
@@ -124,7 +127,7 @@ pub fn socket(ctx: &Context) -> Option<PathBuf> {
             .filter(|dir| dir.is_absolute())
             .unwrap_or_else(|| home.join(".local/share"))
     };
-    Some(data.join("xyz.nexus.desktop").join("run").join("sessions.sock"))
+    Some(data.join("dev.sluice.desktop").join("run").join("sessions.sock"))
 }
 
 /// Where the tokens the app granted are kept: beside the CLI's config.

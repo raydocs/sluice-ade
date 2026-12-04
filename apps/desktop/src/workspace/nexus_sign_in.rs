@@ -19,12 +19,12 @@ pub(crate) const ASSISTANT_KEY: &str = "assistant:nexus-sign-in";
 const KEYS: [&str; 2] = [START_KEY, ASSISTANT_KEY];
 
 /// The line's first words, and its second sentence.
-pub(crate) const ENDED: &str = "Your Nexus sign-in ended.";
+pub(crate) const ENDED: &str = "Your Sluice sign-in ended.";
 pub(crate) const WAITS: &str = "Your message waits here.";
 
 /// A start refused because this app has no Nexus sign-in (`code_run.rs`, `nexus-remote`'s local host).
 pub(crate) fn start_needs_sign_in(error: &str) -> bool {
-    error.starts_with("Sign in to Nexus to start ") || error == "Sign in to Nexus to run Code sessions."
+    error.starts_with("Sign in to Sluice to start ") || error == "Sign in to Sluice to run Code sessions."
 }
 
 /// The setup line for a Nexus sign-in, with Sign in as the view's one white button.
@@ -103,12 +103,12 @@ mod tests {
 
     #[test]
     fn only_a_missing_nexus_sign_in_reads_as_one() {
-        assert!(start_needs_sign_in("Sign in to Nexus to start Claude Code."));
-        assert!(start_needs_sign_in("Sign in to Nexus to run Code sessions."));
+        assert!(start_needs_sign_in("Sign in to Sluice to start Claude Code."));
+        assert!(start_needs_sign_in("Sign in to Sluice to run Code sessions."));
         assert!(!start_needs_sign_in(
-            "Start this local session while signed out of Nexus."
+            "Start this local session while signed out of Sluice."
         ));
-        assert!(!start_needs_sign_in("Sign in to Nexus to use your cloud machine."));
+        assert!(!start_needs_sign_in("Sign in to Sluice to use your cloud machine."));
         assert!(!start_needs_sign_in("Claude Code is not installed."));
     }
 

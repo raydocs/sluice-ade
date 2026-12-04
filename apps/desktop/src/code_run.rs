@@ -432,7 +432,7 @@ fn outside_access(
 fn take_store(data: &Path) -> Result<Option<StoreOwner>, String> {
     match StoreOwner::take(data) {
         Ok(owner) => Ok(Some(owner)),
-        Err(error) if error.starts_with("Another Nexus app") => Ok(None),
+        Err(error) if error.starts_with("Another Sluice app") => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -2518,14 +2518,14 @@ impl Host for GpuiHost {
                 if request.provider.is_some() {
                     return Err(nexus_workbench::provider::saved_provider_refusal(false));
                 }
-                return Err(format!("Sign in to Nexus to start {agent}."));
+                return Err(format!("Sign in to Sluice to start {agent}."));
             };
             let gateway = client.options().base_url.clone();
             let token = client
                 .options()
                 .api_key
                 .clone()
-                .ok_or_else(|| format!("Sign in to Nexus to start {agent}."))?;
+                .ok_or_else(|| format!("Sign in to Sluice to start {agent}."))?;
             if request.scope.is_local() {
                 return Err("This session can only use a local subscription.".into());
             }

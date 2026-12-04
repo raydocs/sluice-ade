@@ -12,7 +12,7 @@ use super::{BIN, Relaunch};
 
 /// The app bundle's name in the update's disk image, newest first: `Nexus.app`, then the name of builds before the
 /// rename. The installed bundle keeps its own path, whatever it is called.
-const APPS: [&str; 2] = ["Nexus.app", "Nexus GPUI.app"];
+const APPS: [&str; 2] = ["Sluice.app", "Sluice GPUI.app"];
 
 /// The app bundle in a mounted update: the first of [`APPS`] that is a real folder, never a link.
 fn app_in(volume: &Path) -> Option<PathBuf> {
@@ -47,7 +47,7 @@ pub(super) fn install(exe: &Path, bytes: &[u8], version: &str) -> Result<Relaunc
     let mount = work.path().join("image");
     fs::create_dir(&mount).map_err(|error| error.to_string())?;
     let mounted = DiskImage::attach(&image, mount)?;
-    let source = app_in(&mounted.0).ok_or("The update has no Nexus app bundle.")?;
+    let source = app_in(&mounted.0).ok_or("The update has no Sluice app bundle.")?;
     let staged = work.path().join(APPS[0]);
     run(
         Command::new("/usr/bin/ditto").arg(&source).arg(&staged),
@@ -127,7 +127,7 @@ fn run(command: &mut Command, action: &str) -> Result<String, String> {
 /// version, executable and sealed resources. Ad hoc internal packages follow the earlier packages' signing policy.
 fn validate(app: &Path, version: &str) -> Result<(), String> {
     for (key, expected) in [
-        ("CFBundleIdentifier", "xyz.nexus.desktop-gpui"),
+        ("CFBundleIdentifier", "dev.sluice.desktop"),
         ("CFBundleExecutable", BIN),
         ("CFBundleShortVersionString", version),
     ] {

@@ -401,7 +401,7 @@ impl PageCommentCard {
                 row = row.child(
                     ui::ghost_button(
                         "page-comment-card-ask",
-                        if asking { "Asking Nexus…" } else { "Ask Nexus" },
+                        if asking { "Asking Sluice…" } else { "Ask Sluice" },
                         palette,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {

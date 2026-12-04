@@ -32,16 +32,16 @@ impl Away {
     pub(super) fn reason(self) -> &'static str {
         match self {
             Away::Local => {
-                "This window is in Local mode, so Memory, Approvals and the rest are not here. Sign in to your organization to use them in the app, or manage them in Nexus UI."
+                "This window is in Local mode, so Memory, Approvals and the rest are not here. Sign in to your organization to use them in the app, or manage them in Sluice UI."
             }
             Away::Panel => {
-                "This is the panel, so Memory, Approvals and the rest are not here. Open them in the main window, or manage them in Nexus UI."
+                "This is the panel, so Memory, Approvals and the rest are not here. Open them in the main window, or manage them in Sluice UI."
             }
             Away::SignedOut => {
                 "You are not signed in, so Memory, Approvals and the rest are not here. Sign in to your organization to use them in the app."
             }
             Away::NoAgent => {
-                "This app has no agent API set up, so Memory, Approvals and the rest are not here. Manage them in Nexus UI."
+                "This app has no agent API set up, so Memory, Approvals and the rest are not here. Manage them in Sluice UI."
             }
         }
     }

@@ -143,7 +143,7 @@ pub(crate) fn stop_of(refusal: &str) -> Option<Stop> {
         Stop::UsageLimit { used_up: false }
     } else if starts("Your free start doesn't cover this call") {
         Stop::FreeStart
-    } else if starts("Your Nexus credits don't cover this call") {
+    } else if starts("Your Sluice credits don't cover this call") {
         Stop::CreditsOut
     } else if starts("A payment didn't go through") || starts("A payment on the card was disputed") {
         Stop::PaymentFailed
@@ -191,7 +191,7 @@ pub(crate) fn words(stop: &Stop, org: &str) -> Words {
         icon: Lucide::CreditCard,
         fix: open_billing(label),
         billing: Some(block),
-        ask: format!("Could you check {org}'s billing in Nexus? Model calls Nexus pays are paused."),
+        ask: format!("Could you check {org}'s billing in Sluice? Model calls Sluice pays are paused."),
         doing: "fix it",
     };
     match stop {
@@ -208,15 +208,15 @@ pub(crate) fn words(stop: &Stop, org: &str) -> Words {
             let (what, ask) = match level {
                 Level::Organization => (
                     format!("{org}'s budget {state}."),
-                    format!("{org}'s Nexus budget is used up. Could you raise it?"),
+                    format!("{org}'s Sluice budget is used up. Could you raise it?"),
                 ),
                 Level::Team => (
                     format!("Your team's budget in {org} {state}."),
-                    format!("My team's Nexus budget in {org} is used up. Could you raise it?"),
+                    format!("My team's Sluice budget in {org} is used up. Could you raise it?"),
                 ),
                 Level::Person => (
                     format!("Your monthly limit in {org} {state}."),
-                    format!("My Nexus limit in {org} is used up. Could you raise it?"),
+                    format!("My Sluice limit in {org} is used up. Could you raise it?"),
                 ),
             };
             Words {
@@ -241,7 +241,7 @@ pub(crate) fn words(stop: &Stop, org: &str) -> Words {
             icon: Lucide::Gauge,
             fix: Some(("Raise limit", Fix::open_at(PageId::Usage, USAGE_ROW).needs(BILLING))),
             billing: Some(BillingBlock::UsageLimit),
-            ask: format!("{org}'s Nexus usage limit is used up. Could you raise it?"),
+            ask: format!("{org}'s Sluice usage limit is used up. Could you raise it?"),
             doing: "raise it",
         },
         Stop::FreeStart => billing(
@@ -251,7 +251,7 @@ pub(crate) fn words(stop: &Stop, org: &str) -> Words {
             BillingBlock::FreeStartUsed,
         ),
         Stop::CreditsOut => billing(
-            format!("{org}'s Nexus credits don't cover this call."),
+            format!("{org}'s Sluice credits don't cover this call."),
             Tone::Limit,
             "Buy credits",
             BillingBlock::CreditsOut,

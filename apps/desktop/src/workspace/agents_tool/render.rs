@@ -60,7 +60,7 @@ impl Workspace {
             body = body.child(div().text_color(p.destructive).child(error.clone()));
         }
         if self.runs(&state.id).is_none() {
-            body = body.child("Read-only while the Nexus app owns the store. Take over to control agents here.");
+            body = body.child("Read-only while the Sluice app owns the store. Take over to control agents here.");
         }
         if let Some(error) = &self.side.side_chat_error {
             body = body.child(div().text_color(p.destructive).child(error.clone()));

@@ -132,7 +132,7 @@ fn the_row_breathes_counts_unread_replies_and_says_needs_you(cx: &mut TestAppCon
         workspace.assistant.kept.as_ref().expect("kept").page.entity_id()
     });
     cx.run_until_parked();
-    assert!(row(&workspace, cx).thinking, "the mark breathes while Nexus answers");
+    assert!(row(&workspace, cx).thinking, "the mark breathes while Sluice answers");
 
     leave(&workspace, cx);
     answer(&backend, ANSWER, cx);
@@ -471,7 +471,7 @@ fn the_name_stays_nexus_and_the_card_shows_the_exact_text_in_parts(cx: &mut Test
         workspace.assistant.kept.as_ref().expect("kept").page.clone()
     });
     cx.run_until_parked();
-    assert_eq!(page.read_with(cx, |page, _| page.name().clone()), "Nexus");
+    assert_eq!(page.read_with(cx, |page, _| page.name().clone()), "Sluice");
     cx.update(|window, cx| window.draw(cx).clear(cx));
 
     workspace.update_in(cx, |workspace, window, cx| {
@@ -486,7 +486,7 @@ fn the_name_stays_nexus_and_the_card_shows_the_exact_text_in_parts(cx: &mut Test
                  "write": { "connector": "outlook", "operation": "send", "summary": "Email Dana K.", "effect": "reversible",
                             "arguments": { "to": "dana@acme.test", "subject": "SOW v3, two questions", "body": "…" } },
                  "asks": { "tier": "asks-first", "to": ["Dana K. · dana@acme.test"],
-                           "text": "Hi Dana, Maya asked me to follow up on the SOW.\n\nSent by Nexus, Maya's assistant",
+                           "text": "Hi Dana, Maya asked me to follow up on the SOW.\n\nSent by Sluice, Maya's assistant",
                            "why": { "said": "nudge dana about the SOW", "at": "2026-11-09T09:02:00Z" }, "always": true } })
         .to_string(),
         cx,
@@ -536,7 +536,7 @@ fn without_a_profile_the_assistant_is_nexus(cx: &mut TestAppContext) {
         workspace.assistant.kept.as_ref().expect("kept").page.clone()
     });
     cx.run_until_parked();
-    assert_eq!(page.read_with(cx, |page, _| page.name().clone()), "Nexus");
+    assert_eq!(page.read_with(cx, |page, _| page.name().clone()), "Sluice");
 }
 
 type EarsSender = futures::channel::mpsc::UnboundedSender<crate::voice::ears::Heard>;

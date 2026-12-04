@@ -64,24 +64,24 @@ fn words(owner: &Owner, runs: Runs) -> Words {
         Owner::Elsewhere { waited: false } => {
             let (what, why) = match runs {
                 Runs::Code => (
-                    "The Nexus app runs Code sessions on this computer.",
+                    "The Sluice app runs Code sessions on this computer.",
                     "This window can only read them.",
                 ),
                 Runs::Cloud => (
-                    "The Nexus app runs Cloud sessions while it is open.",
+                    "The Sluice app runs Cloud sessions while it is open.",
                     "This window can't start them.",
                 ),
             };
             line(what.into(), Some(why.into()), Tone::Fixable, true)
         }
         Owner::Elsewhere { waited: true } => line(
-            format!("The Nexus app still runs {name} sessions."),
+            format!("The Sluice app still runs {name} sessions."),
             Some("Quit it. If it keeps agents running in the background, turn that off in its settings first.".into()),
             Tone::Fixable,
             true,
         ),
         Owner::TakingOver { .. } => line(
-            "Waiting for the Nexus app to quit.".into(),
+            "Waiting for the Sluice app to quit.".into(),
             Some(format!("{name} sessions move here as soon as it closes.")),
             Tone::Fixable,
             false,
@@ -218,18 +218,18 @@ mod tests {
     #[test]
     fn the_nexus_app_running_the_sessions_offers_take_over() {
         let words = words(&Owner::Elsewhere { waited: false }, Runs::Code);
-        assert_eq!(words.what, "The Nexus app runs Code sessions on this computer.");
+        assert_eq!(words.what, "The Sluice app runs Code sessions on this computer.");
         assert_eq!(words.tone, Tone::Fixable);
         assert!(words.take_over);
         let cloud = super::words(&Owner::Elsewhere { waited: false }, Runs::Cloud);
-        assert!(cloud.what.starts_with("The Nexus app runs Cloud sessions"));
+        assert!(cloud.what.starts_with("The Sluice app runs Cloud sessions"));
         assert!(cloud.take_over);
     }
 
     #[test]
     fn a_take_over_that_ran_out_of_time_says_what_still_holds_them_and_offers_again() {
         let words = words(&Owner::Elsewhere { waited: true }, Runs::Code);
-        assert_eq!(words.what, "The Nexus app still runs Code sessions.");
+        assert_eq!(words.what, "The Sluice app still runs Code sessions.");
         assert!(words.why.is_some_and(|why| why.starts_with("Quit it.")));
         assert!(words.take_over);
     }
@@ -238,7 +238,7 @@ mod tests {
     fn while_taking_over_the_line_waits_with_no_button() {
         let until = Instant::now();
         let words = words(&Owner::TakingOver { until }, Runs::Cloud);
-        assert_eq!(words.what, "Waiting for the Nexus app to quit.");
+        assert_eq!(words.what, "Waiting for the Sluice app to quit.");
         assert!(!words.take_over);
     }
 

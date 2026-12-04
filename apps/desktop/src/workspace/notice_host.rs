@@ -600,7 +600,7 @@ mod tests {
             let palette = Palette::for_choice(crate::palette::ThemeChoice::Dark, WindowAppearance::Dark);
             assert!(notices.server_card(palette, cx).is_none(), "no notice is posted");
             let posted = Shown {
-                text: "This version of Nexus (0.11.3) must be updated to 0.11.4 or later.".into(),
+                text: "This version of Sluice (0.11.3) must be updated to 0.11.4 or later.".into(),
                 url: "https://nexus.inc/download".into(),
                 required: true,
             };
@@ -613,7 +613,7 @@ mod tests {
             notices.set_server(Some(posted.clone()), cx);
             assert_eq!(notices.server_on_screen(), None);
             let changed = Shown {
-                text: "Nexus 0.11.5 is out.".into(),
+                text: "Sluice 0.11.5 is out.".into(),
                 required: false,
                 ..posted
             };

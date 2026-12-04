@@ -31,7 +31,7 @@ const DAY_NAMES: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const AGENTS: [SessionAgent; 2] = [SessionAgent::Claude, SessionAgent::Codex];
 /// How often the list is read again, for the next runs and the last ones (the Nexus app's 30 seconds).
 const REFRESH: Duration = Duration::from_secs(30);
-const READ_ONLY: &str = "The Nexus app runs the schedules while it holds the Code sessions. They are read-only here.";
+const READ_ONLY: &str = "The Sluice app runs the schedules while it holds the Code sessions. They are read-only here.";
 
 /// `09:30` from minutes after midnight.
 pub(super) fn clock_label(minute: u16) -> String {
@@ -708,7 +708,7 @@ impl SchedulesSection {
                     ui::note(
                         match &view.webhook_url {
                             Some(url) => format!("POST {url}"),
-                            None if self.owned => "The webhook starts listening when Nexus is ready.".into(),
+                            None if self.owned => "The webhook starts listening when Sluice is ready.".into(),
                             None => "Its webhook is on.".into(),
                         },
                         palette,
@@ -719,7 +719,7 @@ impl SchedulesSection {
             })
             .when_some(secret, |row, secret| {
                 row.child(ui::note(
-                    "Copy the token now: Nexus does not show it again. The address answers on this computer only.",
+                    "Copy the token now: Sluice does not show it again. The address answers on this computer only.",
                     palette,
                 ))
                 .child(
@@ -851,7 +851,7 @@ impl SchedulesSection {
                 ))
             }),
         );
-        let vias = [(Via::Nexus, "Through Nexus"), (Via::Subscription, "My subscription")];
+        let vias = [(Via::Nexus, "Through Sluice"), (Via::Subscription, "My subscription")];
         let via = (self.account.is_none() || self.plans || draft.via == Via::Subscription).then(|| {
             row()
                 .child(ui::label("Billing", palette).w(px(64.)))
@@ -930,7 +930,7 @@ impl SchedulesSection {
             ))
             .child(Self::switch(
                 "catch-up",
-                "Run a missed run when Nexus opens",
+                "Run a missed run when Sluice opens",
                 draft.catch_up,
                 |draft, _| draft.catch_up = !draft.catch_up,
                 cx,
@@ -968,7 +968,7 @@ impl Render for SchedulesSection {
             .child(ui::section_head("Scheduled sessions", palette))
             .child(ui::note(
                 "A prompt that starts a new session on a project at an interval, at a time on chosen days, or when \
-                 its webhook is called. Schedules run while Nexus is open. A run Nexus missed runs once when it \
+                 its webhook is called. Schedules run while Sluice is open. A run Sluice missed runs once when it \
                  opens, unless the schedule skips missed runs. Each schedule runs at most its daily limit.",
                 palette,
             ))
@@ -987,7 +987,7 @@ impl Render for SchedulesSection {
                     section = section.child(ui::empty(
                         "No schedules yet",
                         if !self.owned {
-                            "Schedules added in the Nexus app show here."
+                            "Schedules added in the Sluice app show here."
                         } else if self.projects.is_empty() {
                             "Open a project in Code first."
                         } else {

@@ -119,9 +119,9 @@ pub(crate) fn signed_out_line(
 ) -> SetupLine {
     let here = signs_in_here(agent);
     let mut line = SetupLine::new(key, Lucide::KeyRound, what).why(if here {
-        "Sign-in opens your browser. Nexus never sees the password."
+        "Sign-in opens your browser. Sluice never sees the password."
     } else {
-        "Sign-in runs in the terminal. Nexus never sees the password."
+        "Sign-in runs in the terminal. Sluice never sees the password."
     });
     if let Some(fix) = sign_in.or_else(|| sign_in_fix(agent)) {
         line = line.fix("Sign in", fix);
@@ -174,7 +174,7 @@ mod tests {
         );
         // A server's Nexus sign-in is P4's, and anything else stays an error.
         assert_eq!(
-            gap("This machine is not signed in to Nexus, so Codex can't start here."),
+            gap("This machine is not signed in to Sluice, so Codex can't start here."),
             None
         );
         assert_eq!(gap("Codex could not start: the folder is gone."), None);

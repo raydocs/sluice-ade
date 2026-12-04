@@ -564,7 +564,7 @@ fn a_terminal_stops_nexuss_login_and_the_card_reads_the_login(cx: &mut TestAppCo
     press_sign_in(&plans, &own, cx);
     plans.update(cx, |plans, cx| plans.copy_sign_in_command(cx));
     cx.run_until_parked();
-    assert!(fake.asked(0).1, "Nexus's own login stops");
+    assert!(fake.asked(0).1, "Sluice's own login stops");
     plans.read_with(cx, |plans, _| {
         let sign_in = plans.sign_in.as_ref().unwrap();
         assert!(sign_in.terminal && plans.busy);

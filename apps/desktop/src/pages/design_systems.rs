@@ -424,7 +424,7 @@ impl Render for DesignSystemsPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = palette(cx);
         let mut body = v_flex().w_full().gap(px(8.)).child(ui::lead(
-            "The tokens and notes Nexus Design makes designs with, serves them with and checks them against.",
+            "The tokens and notes Sluice Design makes designs with, serves them with and checks them against.",
             palette,
         ));
         let systems = match &self.systems {
@@ -549,7 +549,7 @@ mod tests {
     fn design_system_selection_survives_refresh_and_falls_back_after_removal() {
         let systems: Systems = serde_json::from_value(serde_json::json!({
             "defaultId": "built-in", "designSystems": [
-                {"id":"built-in","name":"Nexus","builtIn":true,"isDefault":true,"source":"","variableCount":4,"componentCount":0},
+                {"id":"built-in","name":"Sluice","builtIn":true,"isDefault":true,"source":"","variableCount":4,"componentCount":0},
                 {"id":"custom","name":"Acme","builtIn":false,"isDefault":false,"source":"acme/ui","variableCount":3,"componentCount":2}
             ]
         })).unwrap();

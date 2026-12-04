@@ -179,7 +179,7 @@ async fn machine_of(machines: &Machines, cloud: &Cloud, session: &str) -> Result
         .into_iter()
         .find(|machine| machine.info.session_id.as_deref() == Some(session))
         .map(|machine| machine.id)
-        .ok_or_else(|| "Nexus started the session but named no machine for it.".to_string())
+        .ok_or_else(|| "Sluice started the session but named no machine for it.".to_string())
 }
 
 /// Waits until Gateway says the session runs on its machine: answers its id there. Fails when the session ended,
@@ -227,20 +227,20 @@ fn ended_line(error: Option<String>) -> String {
 pub fn refusal(error: &Error) -> String {
     let Error::Api { status, code, .. } = error else {
         return match error {
-            Error::NotFound => "This project is gone, or cloud sessions are off on this Nexus.".into(),
-            Error::Network(_) => "Nexus can't be reached, so the session can't start in the cloud.".into(),
+            Error::NotFound => "This project is gone, or cloud sessions are off on this Sluice.".into(),
+            Error::Network(_) => "Sluice can't be reached, so the session can't start in the cloud.".into(),
             other => other.to_string(),
         };
     };
     let line = match (status, code.as_str()) {
-        (409, "github_connection_required") => "Connect GitHub in Nexus first, so the cloud can clone the project.",
+        (409, "github_connection_required") => "Connect GitHub in Sluice first, so the cloud can clone the project.",
         (409, "project_archived") => "This project is archived, so it can't start cloud sessions.",
         (409, "project_has_no_repos") => "This project has no repositories yet. Add one on its page first.",
         (409, "repo_setup_unavailable") => "This project's setup can't run in the cloud yet.",
         (400, "payer_unsupported") => {
-            "This Nexus runs cloud sessions on Nexus credits only. Pick them in the model menu."
+            "This Sluice runs cloud sessions on Sluice credits only. Pick them in the model menu."
         }
-        (400, "project_id_unsupported") => "Projects are off on this Nexus, so the session can't start from one.",
+        (400, "project_id_unsupported") => "Projects are off on this Sluice, so the session can't start from one.",
         (400, "invalid_agent") | (400, "model_required") | (400, "invalid_model") => {
             "This agent or model can't run in the cloud. Pick another in the model menu."
         }

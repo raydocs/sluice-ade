@@ -32,9 +32,9 @@ impl Relaunch {
 
 /// The binary's name in every package.
 const BIN: &str = if cfg!(windows) {
-    "nexus-desktop-gpui.exe"
+    "sluice-desktop.exe"
 } else {
-    "nexus-desktop-gpui"
+    "sluice-desktop"
 };
 
 /// Whether this copy runs from a package this updater can replace: the unpacked Linux folder (CEF and `install.sh`
@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn a_tarball_replaces_the_folder_and_restarts_from_the_same_path() {
         let folder = Install::new("swap");
-        let dir = folder.package("Nexus", "old");
+        let dir = folder.package("Sluice", "old");
         let exe = dir.join(BIN);
         assert!(packaged(&exe));
         assert!(!packaged(Path::new("/tmp/target/debug/nexus-desktop-gpui")));
@@ -232,9 +232,9 @@ mod tests {
             }
         );
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "new");
-        let old = folder.root.join(".Nexus.old");
+        let old = folder.root.join(".Sluice.old");
         assert_eq!(std::fs::read_to_string(old.join(BIN)).unwrap(), "old");
-        assert!(!folder.root.join(".Nexus.update").exists());
+        assert!(!folder.root.join(".Sluice.update").exists());
         clean_up(&exe);
         assert!(!old.exists());
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "new");
@@ -243,12 +243,12 @@ mod tests {
     #[test]
     fn a_broken_tarball_leaves_the_running_folder_alone() {
         let folder = Install::new("broken");
-        let dir = folder.package("Nexus", "old");
+        let dir = folder.package("Sluice", "old");
         let exe = dir.join(BIN);
         let error = install(&exe, b"not a tarball", "9.9.9").expect_err("refused");
         assert_eq!(error, "The update could not be unpacked.");
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "old");
-        assert!(!folder.root.join(".Nexus.update").exists());
-        assert!(!folder.root.join(".Nexus.old").exists());
+        assert!(!folder.root.join(".Sluice.update").exists());
+        assert!(!folder.root.join(".Sluice.old").exists());
     }
 }

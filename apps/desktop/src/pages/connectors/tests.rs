@@ -154,7 +154,7 @@ fn gateway_managed_tools_are_visible_without_account_permissions() {
     assert_eq!(groups[0].0, Group::Yours);
     let card = &groups[0].1[0];
     assert_eq!(card.name, "GitHub");
-    assert_eq!(card.statuses, vec![status("Available through Nexus", Tone::On)]);
+    assert_eq!(card.statuses, vec![status("Available through Sluice", Tone::On)]);
     assert_eq!(card.connector.operations.len(), 2);
     assert_eq!(card.connector.operations[0].1, "List a repository's pull requests.");
     assert!(!card.connector.keyed && !card.connector.oauth);

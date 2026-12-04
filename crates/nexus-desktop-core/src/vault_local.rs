@@ -29,8 +29,8 @@ use zeroize::Zeroize;
 use crate::agent_vault::{self as words, Flag, Grant, ManagerKind, holds_secret};
 use crate::own_keychain::Store;
 
-/// The keychain service Nexus GPUI keeps the vault under, apart from the sign-in's.
-pub const SERVICE: &str = "xyz.nexus.desktop-gpui.vault";
+/// The keychain service Sluice GPUI keeps the vault under, apart from the sign-in's.
+pub const SERVICE: &str = "dev.sluice.desktop-gpui.vault";
 /// The vault's one keychain item.
 pub const ACCOUNT: &str = "logins-v1";
 /// The most logins one index holds (the kit's `VAULT_INDEX_MAX_LOGINS`).

@@ -40,7 +40,7 @@ pub fn card(ix: usize, summary: &VoiceSummary, palette: Palette, window: &mut Wi
                     .flex_none()
                     .text_size(px(12.))
                     .text_color(palette.faint)
-                    .child(if turn.who == Who::You { "You" } else { "Nexus" }),
+                    .child(if turn.who == Who::You { "You" } else { "Sluice" }),
             )
             .child(div().flex_1().min_w(px(0.)).child(turn.text.clone()))
     });

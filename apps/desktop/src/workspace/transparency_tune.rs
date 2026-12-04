@@ -45,7 +45,7 @@ impl Workspace {
     fn save_frost(&mut self, frost: Frost, cx: &mut Context<Self>) {
         let status = match crate::frost::choose(frost) {
             Ok(()) => RowStatus::Saved(std::time::Instant::now()),
-            Err(error) => RowStatus::Failed(format!("Applied until Nexus quits, but not kept. {error}").into()),
+            Err(error) => RowStatus::Failed(format!("Applied until Sluice quits, but not kept. {error}").into()),
         };
         crate::frost::apply(cx);
         self.set_row_status("transparency", status, cx);

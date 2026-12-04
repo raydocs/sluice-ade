@@ -125,12 +125,18 @@ impl Config {
     }
 }
 
-/// `NEXUS_CONFIG`, else `~/.nexus/factory/config.json`.
+fn env_first(env: &dyn Fn(&str) -> Option<String>, primary: &str, legacy: &str) -> Option<String> {
+    env(primary)
+        .filter(|v| !v.is_empty())
+        .or_else(|| env(legacy).filter(|v| !v.is_empty()))
+}
+
+/// `SLUICE_CONFIG` / `NEXUS_CONFIG`, else `~/.sluice/config.json`.
 pub fn default_config_path(env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
-    if let Some(path) = env("NEXUS_CONFIG") {
+    if let Some(path) = env_first(env, "SLUICE_CONFIG", "NEXUS_CONFIG") {
         return PathBuf::from(path);
     }
-    home_dir(env).join(".nexus").join("factory").join("config.json")
+    home_dir(env).join(".sluice").join("config.json")
 }
 
 pub fn home_dir(env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
@@ -149,7 +155,7 @@ pub fn load_config(path: &Path, env: &dyn Fn(&str) -> Option<String>) -> Config 
     let chosen = chosen_gateway(env);
     let Some(saved) = read_saved(path) else {
         let fallback = chosen
-            .or_else(|| env("NEXUS_URL").filter(|url| !url.is_empty()))
+            .or_else(|| env_first(env, "SLUICE_URL", "NEXUS_URL"))
             .unwrap_or_else(|| DEFAULT_URL.to_string());
         return Config::with_url(&fallback);
     };
@@ -179,11 +185,9 @@ pub fn load_config(path: &Path, env: &dyn Fn(&str) -> Option<String>) -> Config 
     }
 }
 
-/// `NEXUS_GATEWAY`, without a trailing slash; `None` when unset or empty.
+/// `SLUICE_GATEWAY` / `NEXUS_GATEWAY`, without a trailing slash; `None` when unset or empty.
 fn chosen_gateway(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
-    env("NEXUS_GATEWAY")
-        .map(|url| trim_url(url.trim()).to_string())
-        .filter(|url| !url.is_empty())
+    env_first(env, "SLUICE_GATEWAY", "NEXUS_GATEWAY").map(|url| trim_url(url.trim()).to_string())
 }
 
 fn trim_url(url: &str) -> &str {
@@ -325,10 +329,8 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// sets `NEXUS_UI_URL` with `NEXUS_URL`, so `NEXUS_UI_URL` counts only when `NEXUS_URL` is unset or is this Gateway:
 /// signed in to another Gateway, the links open that Gateway's UI.
 pub fn ui_url(core_url: &str, env: &dyn Fn(&str) -> Option<String>) -> String {
-    let paired = env("NEXUS_URL")
-        .filter(|url| !url.is_empty())
-        .is_none_or(|url| same_gateway(url.trim(), core_url));
-    if let Some(configured) = env("NEXUS_UI_URL").filter(|url| paired && !url.is_empty()) {
+    let paired = env_first(env, "SLUICE_URL", "NEXUS_URL").is_none_or(|url| same_gateway(url.trim(), core_url));
+    if let Some(configured) = env_first(env, "SLUICE_UI_URL", "NEXUS_UI_URL").filter(|_| paired) {
         return configured.strip_suffix('/').unwrap_or(&configured).to_string();
     }
     if let Some(ui) = environment_at(core_url).and_then(|env| env.ui_url) {
@@ -368,23 +370,23 @@ pub struct ManagedConfig {
     pub lock_url: bool,
 }
 
-/// Where the managed config lives: `NEXUS_MANAGED_CONFIG` when set, else, per OS,
-/// macOS `/Library/Application Support/Nexus/managed.json`, Windows `%ProgramData%\Nexus\managed.json`
-/// (`C:\ProgramData` when unset), Linux and the rest `/etc/nexus/managed.json`. Machine-wide and writable by
+/// Where the managed config lives: `SLUICE_MANAGED_CONFIG` / `NEXUS_MANAGED_CONFIG` when set, else, per OS,
+/// macOS `/Library/Application Support/Sluice/managed.json`, Windows `%ProgramData%\Sluice\managed.json`
+/// (`C:\ProgramData` when unset), Linux and the rest `/etc/sluice/managed.json`. Machine-wide and writable by
 /// administrators only, so a person cannot change what their organization preset.
 pub fn managed_config_path(env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
-    if let Some(path) = env("NEXUS_MANAGED_CONFIG").filter(|path| !path.is_empty()) {
+    if let Some(path) = env_first(env, "SLUICE_MANAGED_CONFIG", "NEXUS_MANAGED_CONFIG") {
         return PathBuf::from(path);
     }
     if cfg!(target_os = "macos") {
-        PathBuf::from("/Library/Application Support/Nexus/managed.json")
+        PathBuf::from("/Library/Application Support/Sluice/managed.json")
     } else if cfg!(windows) {
         let data = env("ProgramData")
             .filter(|dir| !dir.is_empty())
             .unwrap_or_else(|| "C:\\ProgramData".into());
-        PathBuf::from(data).join("Nexus").join("managed.json")
+        PathBuf::from(data).join("Sluice").join("managed.json")
     } else {
-        PathBuf::from("/etc/nexus/managed.json")
+        PathBuf::from("/etc/sluice/managed.json")
     }
 }
 
@@ -444,7 +446,14 @@ mod tests {
 
     #[test]
     fn keeps_its_own_file_apart_from_the_prover_cli() {
-        assert!(default_config_path(&env(&[("HOME", "/h")])).ends_with(".nexus/factory/config.json"));
+        assert!(default_config_path(&env(&[("HOME", "/h")])).ends_with(".sluice/config.json"));
+        assert_eq!(
+            default_config_path(&env(&[
+                ("SLUICE_CONFIG", "/tmp/sluice.json"),
+                ("NEXUS_CONFIG", "/tmp/nexus.json")
+            ])),
+            PathBuf::from("/tmp/sluice.json")
+        );
         let dir = std::env::temp_dir().join(format!("nexus-cfg-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("dir");
         let foreign = dir.join("config.json");

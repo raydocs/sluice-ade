@@ -861,7 +861,7 @@ fn unsupported(remote: bool, previews: bool) -> String {
         if previews {
             ""
         } else {
-            " Update Nexus on this machine for image and PDF previews."
+            " Update Sluice on this machine for image and PDF previews."
         }
     )
 }
@@ -1557,7 +1557,7 @@ mod tests {
         );
         assert_eq!(
             unsupported(true, false),
-            "A preview is unavailable for this format. Open it on its machine. Update Nexus on this machine for image and PDF previews."
+            "A preview is unavailable for this format. Open it on its machine. Update Sluice on this machine for image and PDF previews."
         );
         let preview = Preview {
             path: "/p/a.md".into(),

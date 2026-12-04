@@ -112,7 +112,7 @@ impl Workspace {
             base.picked = None;
         }
         let Some(runs) = self.runs(&project) else {
-            self.code_form.base.bases = Some(Err("The Nexus app runs the sessions: pick a branch from there.".into()));
+            self.code_form.base.bases = Some(Err("The Sluice app runs the sessions: pick a branch from there.".into()));
             return;
         };
         let base = &mut self.code_form.base;

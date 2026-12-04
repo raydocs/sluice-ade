@@ -526,16 +526,16 @@ pub fn status(snapshot: &Snapshot, announced: bool) -> String {
             .unwrap_or_else(|| "Updates are unavailable in this build.".into()),
         Phase::Checking => "Checking for updates…".into(),
         Phase::Downloading => format!(
-            "Downloading Nexus {}…",
+            "Downloading Sluice {}…",
             snapshot.available_version.as_deref().unwrap_or_default()
         ),
         Phase::Verifying => "Verifying the update signature…".into(),
         Phase::Ready if announced => format!(
-            "Nexus {} is available. Download it, then replace this app with it.",
+            "Sluice {} is available. Download it, then replace this app with it.",
             snapshot.ready_version.as_deref().unwrap_or_default()
         ),
         Phase::Ready => format!(
-            "Nexus {} is ready. Restart when your work is finished.",
+            "Sluice {} is ready. Restart when your work is finished.",
             snapshot.ready_version.as_deref().unwrap_or_default()
         ),
         Phase::Installing => "Installing the update and restarting…".into(),

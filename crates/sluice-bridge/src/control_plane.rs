@@ -116,7 +116,7 @@ pub async fn list_members(State(state): State<BridgeState>, headers: HeaderMap) 
     Json(json!({
         "members": [{
             "userId": "usr_sluice_local",
-            "email": "local@sluice.ade",
+            "email": "local@sluice.local",
             "name": "Sluice User",
             "role": "owner",
         }]
@@ -824,7 +824,7 @@ pub async fn get_budgets(State(state): State<BridgeState>, headers: HeaderMap) -
         },
         "people": [{
             "userId": "usr_sluice_local",
-            "email": "local@sluice.ade",
+            "email": "local@sluice.local",
             "name": "Sluice User",
             "role": "owner",
             "limitUsdDecimal": format_opt_usd(limit),

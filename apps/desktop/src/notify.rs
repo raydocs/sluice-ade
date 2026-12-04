@@ -154,8 +154,8 @@ pub fn test() {
     {
         let _ = state.out.unbounded_send(Shown {
             tag,
-            title: "Nexus".into(),
-            body: "Notifications from Nexus reach this computer.".into(),
+            title: "Sluice".into(),
+            body: "Notifications from Sluice reach this computer.".into(),
             actions: Vec::new(),
         });
     }
@@ -516,10 +516,10 @@ mod tests {
 
         // The Assistant's: only while no window has the focus, with no words of the reply, and a click opens its pane.
         state.viewing(1, true, None);
-        state.agent("answer", Some("c1".into()), "Nexus");
+        state.agent("answer", Some("c1".into()), "Sluice");
         assert!(shown.try_recv().is_err(), "a focused window shows the answer itself");
         state.viewing(1, false, None);
-        state.agent("the answer text", None, "Nexus");
+        state.agent("the answer text", None, "Sluice");
         assert!(shown.try_recv().is_err(), "only an answer or an approval");
         state.agent("approval", Some("c1".into()), "Ada");
         let approval = shown.try_recv().expect("shown");

@@ -71,7 +71,7 @@ fn every_refusal_says_why_in_words() {
         (api(409, "project_archived"), "archived"),
         (api(409, "project_has_no_repos"), "no repositories"),
         (api(409, "repo_setup_unavailable"), "setup"),
-        (api(400, "payer_unsupported"), "Nexus credits"),
+        (api(400, "payer_unsupported"), "Sluice credits"),
         (api(400, "project_id_unsupported"), "Projects are off"),
         (api(429, "cloud_daily_starts"), "today"),
         (api(429, "cloud_machine_limit"), "End one first"),

@@ -213,7 +213,7 @@ pub fn refusal(code: Option<&str>) -> Option<&'static str> {
         "page_comment_forbidden" => Some("Only its author or the page's owner can change that."),
         "pages_off" => Some("Your organization turned pages off."),
         "page_not_found" => Some("This page is no longer shared with you."),
-        "page_owner_only" => Some("Only the page's owner can ask Nexus to change it."),
+        "page_owner_only" => Some("Only the page's owner can ask Sluice to change it."),
         _ => None,
     }
 }

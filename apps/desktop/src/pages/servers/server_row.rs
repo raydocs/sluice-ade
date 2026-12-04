@@ -405,7 +405,7 @@ impl ServersPage {
                 };
                 (
                     format!(
-                        "Remove {name} from this app? Its Nexus host{running} keep running there. You can add it back later."
+                        "Remove {name} from this app? Its Sluice host{running} keep running there. You can add it back later."
                     ),
                     "Remove".to_string(),
                     true,

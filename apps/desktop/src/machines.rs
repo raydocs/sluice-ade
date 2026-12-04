@@ -83,7 +83,7 @@ pub struct CloudView {
 
 /// What a cloud machine's call answers while this build does not run the cloud machines.
 pub const NOT_HERE: &str =
-    "Cloud sessions run in the Nexus app while it is open. Quit it, or take over from Code, to run them here.";
+    "Cloud sessions run in the Sluice app while it is open. Quit it, or take over from Code, to run them here.";
 
 /// How a server's connection is made: over SSH in the app, a stand-in in the tests.
 pub type Links = Arc<dyn Fn(&MachineSetting) -> Arc<dyn Link> + Send + Sync>;

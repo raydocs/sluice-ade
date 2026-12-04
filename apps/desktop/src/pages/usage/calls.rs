@@ -23,7 +23,7 @@ impl UsagePage {
             if !me.can("spend.read_all") {
                 return v_flex().child(ui::empty(
                     "Calls are listed for owners and admins",
-                    "Nexus Gateway shows the organization's calls to owners and admins. Your own spend, by day and by model, is on Overview.",
+                    "Sluice Gateway shows the organization's calls to owners and admins. Your own spend, by day and by model, is on Overview.",
                     palette,
                 ))
                 .child(
@@ -111,7 +111,7 @@ impl UsagePage {
             return body
                 .child(ui::empty(
                     "No calls match",
-                    "Nothing went through Nexus Gateway with these filters in these days.",
+                    "Nothing went through Sluice Gateway with these filters in these days.",
                     palette,
                 ))
                 .child(
@@ -439,7 +439,7 @@ impl UsagePage {
                 "Paid by",
                 match call.funded_by.as_deref() {
                     None => "The organization".into(),
-                    Some("nexus_subsidy") => "Nexus credit".into(),
+                    Some("nexus_subsidy") => "Sluice credit".into(),
                     Some(other) => other.to_string(),
                 },
             ));

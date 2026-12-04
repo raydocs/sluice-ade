@@ -31,8 +31,8 @@ use serde_json::{Map, Value, json};
 use crate::code_run::AgentAccess;
 use nexus_remote::engine::Engine;
 
-/// The Nexus app's identifier, which names the socket's folder.
-const APP_ID: &str = "xyz.nexus.desktop";
+/// Sluice's identifier, which names the socket's folder.
+const APP_ID: &str = "dev.sluice.desktop";
 
 /// Where the Nexus app's outside access listens, for its data folder `data`.
 pub fn socket_path(data: &std::path::Path) -> Option<PathBuf> {

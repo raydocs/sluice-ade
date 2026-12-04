@@ -126,7 +126,7 @@ impl Render for PolicyPage {
                 "policy:org",
                 "Owners and admins change model rules.",
                 "policy.manage",
-                format!("Could you change {org}'s model rules in Nexus?"),
+                format!("Could you change {org}'s model rules in Sluice?"),
                 &self.ctx.fixer.access(cx),
             )
             .render(&self.ctx.fixer, palette, cx)

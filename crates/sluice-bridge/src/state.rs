@@ -477,7 +477,7 @@ pub fn default_tenant_json() -> Value {
     json!({
         "id": "ten_sluice_local",
         "slug": "sluice",
-        "name": "Sluice ADE",
+        "name": "Sluice",
         "kind": "personal",
     })
 }
@@ -485,7 +485,7 @@ pub fn default_tenant_json() -> Value {
 pub fn default_user_json() -> Value {
     json!({
         "id": "usr_sluice_local",
-        "email": "local@sluice.ade",
+        "email": "local@sluice.local",
         "name": "Sluice User",
     })
 }

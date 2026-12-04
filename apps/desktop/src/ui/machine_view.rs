@@ -41,7 +41,7 @@ pub fn status_view(status: &Status) -> StatusView {
         Status::Connecting { .. } => view(
             "Connecting…",
             Tone::Busy,
-            Some("Setting up the Nexus host on it the first time takes a minute.".into()),
+            Some("Setting up the Sluice host on it the first time takes a minute.".into()),
             None,
         ),
         Status::Connected {
@@ -50,7 +50,7 @@ pub fn status_view(status: &Status) -> StatusView {
             "Connected",
             Tone::Ok,
             Some(format!(
-                "Nexus {version} is ready for it. Update when its sessions are done; running ones stop, as when you quit."
+                "Sluice {version} is ready for it. Update when its sessions are done; running ones stop, as when you quit."
             )),
             Some(Action::Update),
         ),
@@ -59,7 +59,7 @@ pub fn status_view(status: &Status) -> StatusView {
             "Needs update",
             Tone::Warn,
             Some(
-                "It runs an older Nexus host that this app can't talk to. Update it to use it; sessions running there \
+                "It runs an older Sluice host that this app can't talk to. Update it to use it; sessions running there \
                  stop, as when you quit."
                     .into(),
             ),
@@ -149,7 +149,7 @@ pub fn suggested_name(ssh: &str) -> String {
 /// Whether a session failed because its server's host is not signed in to Nexus (`nexus-host`'s `gateway.rs`): the
 /// chat then offers to sign that server in from here.
 pub fn needs_nexus_sign_in(error: &str) -> bool {
-    error.contains("This machine is not signed in to Nexus")
+    error.contains("This machine is not signed in to Sluice")
 }
 
 /// The commands a person runs on their server themselves: Nexus never sees these sign-ins.
@@ -198,7 +198,7 @@ mod tests {
         assert_eq!((busy.tone, busy.action), (Tone::Ok, Some(Action::Update)));
         assert!(
             busy.detail
-                .is_some_and(|detail| detail.starts_with("Nexus 0.11.0 is ready"))
+                .is_some_and(|detail| detail.starts_with("Sluice 0.11.0 is ready"))
         );
         let old = status_view(&Status::NeedsUpdate {
             host: host(),
@@ -231,15 +231,15 @@ mod tests {
     #[test]
     fn knows_a_host_that_is_not_signed_in() {
         assert!(needs_nexus_sign_in(
-            "This machine is not signed in to Nexus: run `nexus-host login` on it to start Claude Code."
+            "This machine is not signed in to Sluice: run `nexus-host login` on it to start Claude Code."
         ));
         assert!(needs_nexus_sign_in(
-            "This machine is not signed in to Nexus, so Codex can't start here. Sign it in from Remote servers in \
-             the Nexus app's settings, or run `~/.nexus/host/0.10.0/nexus-host login` on it."
+            "This machine is not signed in to Sluice, so Codex can't start here. Sign it in from Remote servers in \
+             the Sluice app's settings, or run `~/.nexus/host/0.10.0/nexus-host login` on it."
         ));
         assert!(!needs_nexus_sign_in("Claude Code is not installed on this machine."));
         // The CLI's own sign-in, which the person fixes with `nexus auth login`, not the server's.
-        assert!(!needs_nexus_sign_in("You are not signed in to Nexus."));
+        assert!(!needs_nexus_sign_in("You are not signed in to Sluice."));
     }
 
     #[test]

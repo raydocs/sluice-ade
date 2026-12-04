@@ -23,7 +23,7 @@ use crate::palette::Palette;
 pub(crate) const LABEL: &str = "Write it";
 pub(crate) const BUSY: &str = "Writing…";
 pub(crate) const TITLE: &str =
-    "Draft it from the changes with a model, through Nexus Gateway. You can edit it before sending.";
+    "Draft it from the changes with a model, through Sluice Gateway. You can edit it before sending.";
 
 /// The draft from a read `context`, with `post` making the Gateway call: its body, then its answer read back.
 pub(crate) async fn draft_from<F, P>(

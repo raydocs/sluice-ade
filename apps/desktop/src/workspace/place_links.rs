@@ -155,7 +155,7 @@ impl Workspace {
     /// Fork's subscriptions could not be read: the red ✕, and Try again reads them again.
     pub(super) fn render_fork_plans_failed(&self, palette: Palette, cx: &mut Context<Self>) -> AnyElement {
         let this = cx.entity().downgrade();
-        let line = SetupLine::new(FORK_PLANS, Lucide::X, "Nexus couldn't read your subscriptions.")
+        let line = SetupLine::new(FORK_PLANS, Lucide::X, "Sluice couldn't read your subscriptions.")
             .tone(Tone::Failed)
             .fix(
                 "Try again",

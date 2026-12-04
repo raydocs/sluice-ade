@@ -392,14 +392,14 @@ impl BillingPage {
                 column.child(row(
                     None,
                     words::PAY_AS_YOU_GO,
-                    "No monthly fee. Pay only for what Nexus runs, with credits, after the fact, or both.".into(),
+                    "No monthly fee. Pay only for what Sluice runs, with credits, after the fact, or both.".into(),
                     ui::primary_button("billing-setup", words::SET_UP_BILLING, palette)
                         .on_click(cx.listener(|this, _, window, cx| this.open_panel(Panel::Setup, window, cx))),
                 ))
             })
             .child(ui::note(
                 format!(
-                    "Linked subscriptions and your own keys are free and never draw on this balance. AI that Nexus runs costs the provider's price + {}%.",
+                    "Linked subscriptions and your own keys are free and never draw on this balance. AI that Sluice runs costs the provider's price + {}%.",
                     pricing.markup_bps as f64 / 100.
                 ),
                 palette,
@@ -482,7 +482,7 @@ impl Render for BillingPage {
             (Load::Ready(_), Load::Ready(None)) => {
                 return page.child(ui::empty(
                     "Billing isn't on yet",
-                    "Nexus doesn't take payments here yet, so nothing is charged.",
+                    "Sluice doesn't take payments here yet, so nothing is charged.",
                     palette,
                 ));
             }
@@ -512,7 +512,7 @@ impl Render for BillingPage {
             .child(ui::section_head("Billing details", palette))
             .child(ui::setting(
                 "Company, address and tax ID",
-                "Printed on every receipt. Stripe keeps them, with the billing email and a PO number, and Nexus never sees a card number.",
+                "Printed on every receipt. Stripe keeps them, with the billing email and a PO number, and Sluice never sees a card number.",
                 if self.busy == Some(Busy::Stripe) {
                     ui::disabled_button("billing-details", "Opening Stripe…", palette)
                 } else {

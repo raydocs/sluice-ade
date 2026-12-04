@@ -693,7 +693,7 @@ impl Workspace {
                 "Ctrl+P and Ctrl+Shift+F"
             };
             self.show_notice(
-                format!("This machine's Nexus host cannot open or search files yet. Update it to use {keys}."),
+                format!("This machine's Sluice host cannot open or search files yet. Update it to use {keys}."),
                 None,
                 Duration::from_secs(6),
                 cx,

@@ -220,7 +220,7 @@ pub(super) fn note(name: &str, ask: &Ask, held: &Held) -> String {
 /// Why a download did not happen, as the page says it (`exportFailure`).
 pub(super) fn failure(error: &str) -> String {
     match super::download::status_of(error) {
-        Some(501) | Some(404) => "This Nexus Gateway can't export these yet.".into(),
+        Some(501) | Some(404) => "This Sluice Gateway can't export these yet.".into(),
         Some(403) => "Only owners and admins download files.".into(),
         _ => error.to_string(),
     }
@@ -313,7 +313,7 @@ mod tests {
         );
         assert_eq!(
             failure("Gateway answered 501."),
-            "This Nexus Gateway can't export these yet."
+            "This Sluice Gateway can't export these yet."
         );
         assert_eq!(
             failure("Gateway answered 403."),

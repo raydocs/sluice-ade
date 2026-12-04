@@ -521,7 +521,7 @@ mod tests {
             )));
         }
         assert!(reader_refused("Account changed."));
-        assert!(!reader_refused("session sync: Nexus Gateway is unreachable"));
+        assert!(!reader_refused("session sync: Sluice Gateway is unreachable"));
         assert!(!reader_refused(
             "session sync: Gateway refused the call (503 unavailable)"
         ));

@@ -152,7 +152,7 @@ fn rows(state: &MenuState) -> Vec<Row> {
         .then(|| item("record", "Record for an Agent", state.record_shortcut.as_deref()));
     let mut rows = Vec::new();
     if state.signed_in {
-        rows.push(item("panel", "Ask Nexus", state.shortcut.as_deref()));
+        rows.push(item("panel", "Ask Sluice", state.shortcut.as_deref()));
         rows.push(item("new", "New Chat", Some("CmdOrCtrl+N")));
         rows.extend(record);
         if !state.recent.is_empty() {
@@ -172,7 +172,7 @@ fn rows(state: &MenuState) -> Vec<Row> {
         rows.extend(record);
     }
     rows.push(Row::Separator);
-    rows.push(item("open", "Open Nexus", None));
+    rows.push(item("open", "Open Sluice", None));
     rows.push(item("new-window", "New Window", None));
     rows.push(item("settings", "Settings…", None));
     rows.push(item("feedback", "Send Feedback…", None));
@@ -182,7 +182,7 @@ fn rows(state: &MenuState) -> Vec<Row> {
         item("updates", "Check for Updates…", None)
     });
     rows.push(Row::Separator);
-    rows.push(item("quit", "Quit Nexus", Some("CmdOrCtrl+Q")));
+    rows.push(item("quit", "Quit Sluice", Some("CmdOrCtrl+Q")));
     rows
 }
 
@@ -264,10 +264,10 @@ fn icon() -> Result<Icon, String> {
 /// Make the item with the menu for `state`.
 fn build(state: &MenuState) -> Result<TrayIcon, String> {
     TrayIconBuilder::new()
-        .with_id("nexus-desktop-gpui")
+        .with_id("sluice-desktop")
         .with_icon(icon()?)
         .with_icon_as_template(true)
-        .with_tooltip("Nexus")
+        .with_tooltip("Sluice")
         .with_menu(Box::new(menu(state)))
         // A left click opens the panel; the menu is on the right click. Linux trays report no clicks and show the menu
         // on any click.

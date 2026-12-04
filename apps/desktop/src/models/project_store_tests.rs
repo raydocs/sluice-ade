@@ -166,7 +166,7 @@ fn a_refused_rename_says_why() {
     assert!(super::offline(&offline));
     assert_eq!(
         rename_error(&offline, "Payments", "Acme"),
-        "Couldn't rename to Payments. Nexus couldn't reach the Gateway."
+        "Couldn't rename to Payments. Sluice couldn't reach the Gateway."
     );
     assert!(!super::offline(&core(500, "boom")));
 }

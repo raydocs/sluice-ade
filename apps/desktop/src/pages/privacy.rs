@@ -130,14 +130,14 @@ impl Render for PrivacyPage {
         let mut page = v_flex()
             .w_full()
             .child(ui::lead(
-                "Choose what Nexus reads on this computer and who sees your activity.",
+                "Choose what Sluice reads on this computer and who sees your activity.",
                 palette,
             ))
             .children(super::desktop_app::read_only_note(palette))
             .child(ui::group_head("Conversation history", palette).child(here()))
             .child(self.history.clone())
             .child(ui::footnote(
-                "Nexus reads titles and folders only. Nothing leaves this computer.",
+                "Sluice reads titles and folders only. Nothing leaves this computer.",
                 palette,
             ));
         page = match outside {

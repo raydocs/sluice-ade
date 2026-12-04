@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 /// What the terminal tool says for a server's session whose host opens no shells: an older host, or none connected.
 pub const NO_TERMINAL: &str =
-    "This server opens no terminal yet. Update its Nexus host in Settings › Servers, or wait for it to connect.";
+    "This server opens no terminal yet. Update its Sluice host in Settings › Servers, or wait for it to connect.";
 
 /// A server's session, or a project there (the new-session screen).
 #[derive(Clone)]

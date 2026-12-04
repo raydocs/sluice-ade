@@ -28,7 +28,7 @@ fn ask(reason: &str) -> Auth {
 
     // LAError codes that mean "this Mac cannot ask": passcode not set (-5), Touch ID not available (-6) or enrolled (-7).
     const UNAVAILABLE: [isize; 3] = [-5, -6, -7];
-    const NO_WAY: &str = "This Mac has no Touch ID or password set, so Nexus cannot ask.";
+    const NO_WAY: &str = "This Mac has no Touch ID or password set, so Sluice cannot ask.";
     let (send, receive) = mpsc::channel::<Auth>();
     let send = Mutex::new(send);
     // Kept alive until the answer: the context owns the sheet.

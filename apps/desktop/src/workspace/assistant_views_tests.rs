@@ -131,7 +131,7 @@ fn approvals_reads_the_tiers_and_resets_a_learned_rule(cx: &mut TestAppContext) 
             page.voices()
                 .each_ref()
                 .map(|voice| (voice.title, voice.sample.as_str())),
-            [("As your assistant", "Sent by Nexus, A's assistant"), ("As you", "A")]
+            [("As your assistant", "Sent by Sluice, A's assistant"), ("As you", "A")]
         );
     });
 
@@ -147,7 +147,7 @@ fn approvals_reads_the_tiers_and_resets_a_learned_rule(cx: &mut TestAppContext) 
     );
     page.read_with(cx, |page, _| {
         assert!(page.view().expect("kept").rules.is_empty());
-        assert_eq!(page.status(), Some("Nexus asks first again for that write."));
+        assert_eq!(page.status(), Some("Sluice asks first again for that write."));
     });
 }
 
@@ -160,7 +160,7 @@ fn what_nexus_knows_shows_files_edits_a_line_away_and_opens_its_errand(cx: &mut 
     let (workspace, cx) = fixture(cx, &backend);
     let page = open(&workspace, PageId::AgentMemory, cx)
         .downcast::<MemoryPage>()
-        .expect("What Nexus knows");
+        .expect("What Sluice knows");
     let body = json!({ "savedModel": "auto", "controls": true, "learning": { "paused": false }, "notes": [
         { "id": "n2", "text": "- Dana is slow\n- nudge after 3 days", "createdAt": "2026-11-04T09:00:00Z", "audience": "dm", "kind": "people",
           "source": { "kind": "told", "surface": "api", "errand": { "id": "i7", "goal": "Summit Labs SOW" } } },
@@ -185,7 +185,7 @@ fn what_nexus_knows_shows_files_edits_a_line_away_and_opens_its_errand(cx: &mut 
     answer(&backend, |call| *call == edited, 200, note, cx);
     page.read_with(cx, |page, _| {
         assert_eq!(page.files()[1].lines.len(), 1);
-        assert_eq!(page.status(), Some("Nexus uses the new note from its next message."));
+        assert_eq!(page.status(), Some("Sluice uses the new note from its next message."));
     });
 
     // Open the errand: Errands opens on it once its list is read.
@@ -261,7 +261,7 @@ fn errands_opens_one_and_confirms_its_draft(cx: &mut TestAppContext) {
         cx,
     );
     page.read_with(cx, |page, _| {
-        assert_eq!(page.status(), Some("Confirmed. Nexus works on it now."));
+        assert_eq!(page.status(), Some("Confirmed. Sluice works on it now."));
         assert_eq!(
             page.errand().map(|view| view.actions.clone()),
             Some(vec![Action::Done, Action::Cancel])
@@ -331,7 +331,7 @@ fn discover_draws_each_section_and_try_it_hands_the_line_off(cx: &mut TestAppCon
             Call::Ask { body } => Some(body),
             _ => None,
         })
-        .expect("Nexus is asked");
+        .expect("Sluice is asked");
     assert!(asked.contains(line), "{asked}");
 }
 
@@ -574,7 +574,7 @@ fn vault_revokes_freezes_approves_and_opens_its_log(cx: &mut TestAppContext) {
     page.read_with(cx, |page, _| {
         assert_eq!(
             page.status(),
-            Some("That request is no longer waiting. Ask Nexus again.")
+            Some("That request is no longer waiting. Ask Sluice again.")
         );
         assert!(page.view().is_some());
     });
@@ -583,8 +583,8 @@ fn vault_revokes_freezes_approves_and_opens_its_log(cx: &mut TestAppContext) {
     let activity = Call::Vault(Request::Activity);
     assert_eq!(calls(&backend).last(), Some(&activity));
     let entries = json!({ "entries": [
-        { "at": "2026-10-12T08:30:00Z", "what": "Paid $38.60 · Souvla", "with": "Nexus card ••4021", "approved": "In the app · Mac", "result": "Done", "outcome": "done" },
-        { "at": "2026-10-11T18:55:00Z", "what": "Tried to pay $94 · Amazon", "with": "Nexus card ••4021", "approved": null, "result": "Refused: Amazon is off", "outcome": "refused" }
+        { "at": "2026-10-12T08:30:00Z", "what": "Paid $38.60 · Souvla", "with": "Sluice card ••4021", "approved": "In the app · Mac", "result": "Done", "outcome": "done" },
+        { "at": "2026-10-11T18:55:00Z", "what": "Tried to pay $94 · Amazon", "with": "Sluice card ••4021", "approved": null, "result": "Refused: Amazon is off", "outcome": "refused" }
     ]});
     answer(&backend, |call| *call == activity, 200, entries, cx);
     page.read_with(cx, |page, _| {
@@ -947,7 +947,10 @@ fn a_declined_or_expired_ask_after_touch_id_leaves_the_device_with_no_grant(cx: 
         page.update_in(cx, |page, window, cx| page.decide("ask_1", true, window, cx));
         cx.run_until_parked();
         let approve = Call::Vault(Request::decide("ask_1", Some(For::Until)).expect("an approval"));
-        assert!(calls(&backend).contains(&approve), "Touch ID passed, so Nexus is asked");
+        assert!(
+            calls(&backend).contains(&approve),
+            "Touch ID passed, so Sluice is asked"
+        );
         let reply = match answer_body {
             Some(decided) => {
                 let mut view = body.clone();

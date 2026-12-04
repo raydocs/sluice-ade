@@ -75,7 +75,7 @@ impl ConnectorsPage {
                 let line = self.turned_off(
                     "connectors:unavailable".to_string(),
                     format!("{} hasn't turned these on for you", self.org_words()),
-                    "Could you turn on a connector for me in Nexus?".to_string(),
+                    "Could you turn on a connector for me in Sluice?".to_string(),
                 );
                 page = page.child(div().mt(px(8.)).child(line.render(&self.ctx.fixer, palette, cx)));
             }
@@ -116,7 +116,7 @@ impl ConnectorsPage {
                 self.turned_off(
                     format!("connector:{}", connector.name),
                     format!("{} hasn't turned this on for you", self.org_words()),
-                    format!("Could you turn on {} for me in Nexus?", card.name),
+                    format!("Could you turn on {} for me in Sluice?", card.name),
                 )
                 .render(&self.ctx.fixer, palette, cx),
             ),

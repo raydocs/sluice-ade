@@ -13,12 +13,13 @@
 
 use std::path::{Path, PathBuf};
 
-/// The host's folder: `NEXUS_HOST_DIR`, else `<home>/.nexus/host` (nexus-host's `Paths::from_env`).
+/// The host's folder: `SLUICE_HOST_DIR` / `NEXUS_HOST_DIR`, else `<home>/.sluice/host`.
 pub fn host_dir(home: &Path, env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
-    env("NEXUS_HOST_DIR")
+    env("SLUICE_HOST_DIR")
         .filter(|dir| !dir.is_empty())
+        .or_else(|| env("NEXUS_HOST_DIR").filter(|dir| !dir.is_empty()))
         .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".nexus").join("host"))
+        .unwrap_or_else(|| home.join(".sluice").join("host"))
 }
 
 /// The machine's own token in `dir`, when `dir` is a cloud machine's host folder signed in to `gateway`: `cloud.json`
@@ -112,10 +113,16 @@ mod tests {
     fn the_host_folder_is_nexus_host_dir_else_under_home() {
         let home = Path::new("/home/a");
         let unset = |_: &str| None;
-        assert_eq!(host_dir(home, &unset), PathBuf::from("/home/a/.nexus/host"));
+        assert_eq!(host_dir(home, &unset), PathBuf::from("/home/a/.sluice/host"));
         let empty = |_: &str| Some(String::new());
-        assert_eq!(host_dir(home, &empty), PathBuf::from("/home/a/.nexus/host"));
+        assert_eq!(host_dir(home, &empty), PathBuf::from("/home/a/.sluice/host"));
         let moved = |name: &str| (name == "NEXUS_HOST_DIR").then(|| "/srv/host".to_string());
         assert_eq!(host_dir(home, &moved), PathBuf::from("/srv/host"));
+        let preferred = |name: &str| match name {
+            "SLUICE_HOST_DIR" => Some("/srv/sluice-host".to_string()),
+            "NEXUS_HOST_DIR" => Some("/srv/host".to_string()),
+            _ => None,
+        };
+        assert_eq!(host_dir(home, &preferred), PathBuf::from("/srv/sluice-host"));
     }
 }

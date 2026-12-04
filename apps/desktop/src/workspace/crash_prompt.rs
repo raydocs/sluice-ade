@@ -20,7 +20,7 @@ use crate::gateway::Verb;
 
 /// How long the "report went" note stays.
 const SENT_NOTE_FOR: Duration = Duration::from_secs(6);
-const SENT_NOTE: &str = "Nexus quit unexpectedly last time. A crash report went to the Nexus team.";
+const SENT_NOTE: &str = "Sluice quit unexpectedly last time. A crash report went to the Sluice team.";
 const ENDPOINT: &str = nexus_client::diagnostics::FEEDBACK;
 
 /// A crash waiting for the person's answer.
@@ -286,7 +286,7 @@ impl Render for CrashPrompt {
                             .text_size(px(16.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(palette.strong)
-                            .child("Nexus quit unexpectedly"),
+                            .child("Sluice quit unexpectedly"),
                     )
                     .child(
                         div()
@@ -303,7 +303,7 @@ impl Render for CrashPrompt {
                     ),
             )
             .child(div().text_size(px(13.)).text_color(palette.muted).child(
-                "Send a crash report so the Nexus team can fix it. It says what failed and where in the Nexus code, \
+                "Send a crash report so the Sluice team can fix it. It says what failed and where in the Sluice code, \
                  never your chats, code or keys.",
             ))
             .child(
@@ -434,6 +434,6 @@ mod tests {
             failure("feedback is not configured on this Gateway (NEXUS_FEEDBACK_SLACK_WEBHOOK_URL)").as_ref(),
             "Crash reports go nowhere on this Gateway yet."
         );
-        assert!(failure("Nexus Gateway did not answer in time").contains("try again"));
+        assert!(failure("Sluice Gateway did not answer in time").contains("try again"));
     }
 }

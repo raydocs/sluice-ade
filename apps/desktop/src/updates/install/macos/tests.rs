@@ -15,7 +15,7 @@ fn app(root: &Path, name: &str, version: &str, marker: &str) -> PathBuf {
         format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>xyz.nexus.desktop-gpui</string>
+<key>CFBundleIdentifier</key><string>dev.sluice.desktop</string>
 <key>CFBundleExecutable</key><string>{BIN}</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>{version}</string>
@@ -53,7 +53,7 @@ fn marker(app: &Path) -> String {
 #[test]
 fn a_disk_image_replaces_a_renamed_bundle_and_relaunches_from_its_installed_path() {
     let root = tempfile::tempdir().unwrap();
-    let current = app(root.path(), "My Nexus GPUI.app", "0.1.2", "old");
+    let current = app(root.path(), "My Sluice GPUI.app", "0.1.2", "old");
     let source = root.path().join("source");
     let new = app(&source, APPS[0], "9.9.9", "new");
     let exe = current.join("Contents/MacOS").join(BIN);
@@ -85,16 +85,16 @@ fn a_disk_image_replaces_a_renamed_bundle_and_relaunches_from_its_installed_path
 fn an_update_names_its_bundle_nexus_and_older_images_name_it_nexus_gpui() {
     let root = tempfile::tempdir().unwrap();
     assert_eq!(app_in(root.path()), None);
-    let legacy = root.path().join("Nexus GPUI.app");
+    let legacy = root.path().join("Sluice GPUI.app");
     fs::create_dir(&legacy).unwrap();
     assert_eq!(app_in(root.path()), Some(legacy));
-    let current = root.path().join("Nexus.app");
+    let current = root.path().join("Sluice.app");
     fs::create_dir(&current).unwrap();
     assert_eq!(app_in(root.path()), Some(current.clone()));
     // A link is never the bundle, so an image cannot point the update elsewhere.
     fs::remove_dir(&current).unwrap();
     symlink("/Applications", &current).unwrap();
-    assert_eq!(app_in(root.path()), Some(root.path().join("Nexus GPUI.app")));
+    assert_eq!(app_in(root.path()), Some(root.path().join("Sluice GPUI.app")));
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn privileged_moves_quote_paths_and_restore_the_old_app_on_failure() {
         .prefix("nexus ' $() `test` ")
         .tempdir()
         .unwrap();
-    let current = app(root.path(), "Nexus ' \" GPUI.app", "0.1.2", "old");
+    let current = app(root.path(), "Sluice ' \" GPUI.app", "0.1.2", "old");
     let backup = root.path().join("backup.app");
     let staged = root.path().join("missing.app");
     let command = privileged(&staged, &current, &backup);
@@ -204,7 +204,7 @@ fn development_binaries_and_helper_bundles_cannot_be_update_targets() {
     assert!(bundle(Path::new("/tmp/target/release/nexus-desktop-gpui")).is_none());
     assert!(
         bundle(Path::new(
-            "/Applications/Nexus.app/Contents/Frameworks/helper.app/Contents/MacOS/helper"
+            "/Applications/Sluice.app/Contents/Frameworks/helper.app/Contents/MacOS/helper"
         ))
         .is_none()
     );

@@ -201,12 +201,12 @@ fn register(cx: &mut App, slot: Slot, accelerator: &str) -> Result<(), String> {
     };
     let hotkey: HotKey = accelerator
         .parse()
-        .map_err(|_| format!("{accelerator} is not a shortcut Nexus can use. Try other keys."))?;
+        .map_err(|_| format!("{accelerator} is not a shortcut Sluice can use. Try other keys."))?;
     if this.hotkey == Some(hotkey) {
         return Ok(());
     }
     if other.hotkey == Some(hotkey) {
-        return Err(format!("{accelerator} is already Nexus's other shortcut."));
+        return Err(format!("{accelerator} is already Sluice's other shortcut."));
     }
     let previous = this.hotkey.take();
     if let Some(previous) = previous {
@@ -274,7 +274,7 @@ pub fn launch_at_login(cx: &App) -> bool {
 /// Turn the login item on or off, then save the choice. Refused when the organization decides it.
 pub fn set_launch_at_login(cx: &mut App, on: bool) -> Result<(), String> {
     if crate::managed::policy().launch_at_login.is_some() {
-        return Err("Your organization decides whether Nexus opens at login.".into());
+        return Err("Your organization decides whether Sluice opens at login.".into());
     }
     if !crate::desktop_settings::writable() {
         return Err(crate::desktop_settings::READ_ONLY.into());
@@ -383,7 +383,7 @@ mod tests {
     #[test]
     fn the_login_item_starts_the_app_to_the_tray() {
         let launcher = launcher().expect("the login item");
-        assert_eq!(launcher.get_app_name(), "Nexus");
+        assert_eq!(launcher.get_app_name(), "Sluice");
         assert_eq!(launcher.get_args(), [AUTOSTART_ARG]);
     }
 
@@ -401,7 +401,7 @@ mod tests {
             home.display()
         );
         let launcher = launcher().expect("the login item");
-        let entry = home.join(".config/autostart/Nexus.desktop");
+        let entry = home.join(".config/autostart/Sluice.desktop");
         launcher.enable().expect("enabled");
         let written = std::fs::read_to_string(&entry).expect("the entry");
         assert!(written.contains(AUTOSTART_ARG), "{written}");

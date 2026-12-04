@@ -771,7 +771,7 @@ pub fn handoff_of(body: &Value) -> Option<Handoff> {
     })
 }
 
-/// The New session draft's link for a hand-off: `nexus://new?prompt=…&repo=owner/name`, as the session card's. It
+/// The New session draft's link for a hand-off: `sluice://new?prompt=…&repo=owner/name`, as the session card's. It
 /// fills a draft and never sends it.
 pub fn handoff_link(handoff: &Handoff) -> String {
     let mut query = url::form_urlencoded::Serializer::new(String::new());
@@ -779,7 +779,7 @@ pub fn handoff_link(handoff: &Handoff) -> String {
     if let Some(repo) = &handoff.repo {
         query.append_pair("repo", repo);
     }
-    format!("nexus://new?{}", query.finish().replace('+', "%20"))
+    format!("{}://new?{}", crate::links::SCHEME, query.finish().replace('+', "%20"))
 }
 
 /// What the view says once an edit is done.
@@ -1074,7 +1074,7 @@ mod tests {
         let link = handoff_link(&handoff);
         assert_eq!(
             link,
-            "nexus://new?prompt=Continue%20my%20errand.%0AGoal%3A%20fix%20a%2Bb&repo=acme%2Fcortex-sim"
+            "sluice://new?prompt=Continue%20my%20errand.%0AGoal%3A%20fix%20a%2Bb&repo=acme%2Fcortex-sim"
         );
         let read = crate::prompt_link::read(&link).expect("a draft link");
         assert_eq!(read.prompt, handoff.prompt);
@@ -1082,7 +1082,7 @@ mod tests {
         assert!(read.notes.is_empty());
         let loose = handoff_of(&json!({ "prompt": "Go", "repo": "a/b/c" })).expect("reads");
         assert_eq!(loose.repo, None);
-        assert_eq!(handoff_link(&loose), "nexus://new?prompt=Go");
+        assert_eq!(handoff_link(&loose), "sluice://new?prompt=Go");
         assert_eq!(handoff_of(&json!({ "prompt": " " })), None);
         assert_eq!(handoff_of(&json!({ "prompt": "x".repeat(HANDOFF_CHARS + 1) })), None);
         assert_eq!(handoff_of(&json!({ "repo": "a/b" })), None);

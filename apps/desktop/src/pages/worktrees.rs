@@ -941,7 +941,7 @@ impl WorktreesPage {
             Load::Ready(None) if servers.is_empty() => {
                 return section.child(ui::empty(
                     "No Code sessions on this computer yet",
-                    "Open a project in Code, here or in the Nexus app, and it shows up here.",
+                    "Open a project in Code, here or in the Sluice app, and it shows up here.",
                     palette,
                 ));
             }

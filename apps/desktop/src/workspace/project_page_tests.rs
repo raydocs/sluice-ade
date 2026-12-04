@@ -463,7 +463,7 @@ fn a_failed_secret_save_keeps_the_dialog_and_not_the_value(cx: &mut TestAppConte
         Some(Dialog::AddSecret { value, .. }) => value.read(cx).value().to_string(),
         _ => "closed".into(),
     });
-    assert_eq!(value, "", "Nexus didn't keep the value");
+    assert_eq!(value, "", "Sluice didn't keep the value");
     assert!(
         !waits(&backend, &secrets("web")),
         "nothing changed, so nothing is read again"

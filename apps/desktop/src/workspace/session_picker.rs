@@ -59,7 +59,7 @@ impl Workspace {
         vec![Catalog {
             agent: SessionAgent::Nexus,
             source: Source::Gateway,
-            name: "Nexus".into(),
+            name: "Sluice".into(),
             installed: true,
             default_name: "Auto".into(),
             models: self
@@ -103,7 +103,7 @@ impl Workspace {
                     .into_any_element(),
             ),
         };
-        let tip: SharedString = format!("{label} · the Nexus agent on Gateway").into();
+        let tip: SharedString = format!("{label} · the Sluice agent on Gateway").into();
         let chip = super::code_dock::chip_with_mark("chat-model-chip", mark, label, open, palette)
             .min_w_0()
             .flex_shrink(1.)
@@ -152,7 +152,7 @@ impl Workspace {
             if choice.is_some() {
                 maker_name(&maker)
             } else {
-                "Nexus picks per message".into()
+                "Sluice picks per message".into()
             },
         ));
         if let Some(price) = choice.and_then(|choice| choice.output_usd) {
@@ -165,7 +165,7 @@ impl Workspace {
         } else {
             facts = facts.child(fact("Pays", format!("{org}'s credits")));
         }
-        facts = facts.child(fact("Runs on", "Cloud · the Nexus agent".into()));
+        facts = facts.child(fact("Runs on", "Cloud · the Sluice agent".into()));
         if let Some(hint) = choice.and_then(|choice| choice.hint.clone()) {
             facts = facts.child(div().text_size(px(12.)).text_color(palette.faint).child(hint));
         }

@@ -38,7 +38,7 @@ impl ProjectPage {
         let Some(read) = page.setup.value.clone() else {
             if let Some(error) = page.setup.error.clone() {
                 let text = if page.setup.offline {
-                    "It loads when Nexus reconnects. Nothing is queued.".to_string()
+                    "It loads when Sluice reconnects. Nothing is queued.".to_string()
                 } else {
                     error
                 };
@@ -202,7 +202,7 @@ impl ProjectPage {
                     "project-setup-none",
                     "No setup yet",
                     format!(
-                        "Cloud sessions in {name} run each repo's own .agents/setup, if it has one. Write a setup to install what sessions need. Nexus checks it on a clean cloud machine before sessions use it."
+                        "Cloud sessions in {name} run each repo's own .agents/setup, if it has one. Write a setup to install what sessions need. Sluice checks it on a clean cloud machine before sessions use it."
                     ),
                     buttons,
                     palette,
@@ -369,7 +369,7 @@ impl ProjectPage {
         if offline {
             column = column.child(div().mb(px(12.)).child(note(
                 Lucide::WifiOff,
-                "You're offline. Changes come back when Nexus reconnects.",
+                "You're offline. Changes come back when Sluice reconnects.",
                 palette,
             )));
         }

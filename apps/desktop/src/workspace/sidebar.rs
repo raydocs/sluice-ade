@@ -651,7 +651,7 @@ impl Workspace {
             .account
             .as_ref()
             .map(|account| account.org_name.clone().into())
-            .unwrap_or_else(|| "Nexus".into());
+            .unwrap_or_else(|| "Sluice".into());
         let logo = self
             .org_scope
             .account
@@ -1868,7 +1868,7 @@ impl Workspace {
             )
             .child(div().h(px(6.)))
             .child(
-                menu_row("menu-onboarding", Lucide::Sparkles, tr("Set up Nexus"), palette).on_click(cx.listener(
+                menu_row("menu-onboarding", Lucide::Sparkles, tr("Set up Sluice"), palette).on_click(cx.listener(
                     |this, _, window, cx| {
                         this.overlay.close_person_menu();
                         this.restart_onboarding(window, cx);

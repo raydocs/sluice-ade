@@ -99,8 +99,8 @@ fn outline(palette: crate::palette::Palette) -> Div {
 /// which means nothing to the reader, so this says where the page is served from and offers `retry`.
 pub(super) fn failed(host: Option<&str>, palette: crate::palette::Palette, retry: impl IntoElement) -> Div {
     let from = match host {
-        Some(host) => format!("Nexus serves pages from {host}."),
-        None => "Nexus serves pages from their own host.".to_string(),
+        Some(host) => format!("Sluice serves pages from {host}."),
+        None => "Sluice serves pages from their own host.".to_string(),
     };
     v_flex()
         .size_full()

@@ -485,7 +485,9 @@ pub fn agent_browser(
             .iter()
             .any(|open| open.workspace.read(cx).has_parked_browser_origin(thread, origin)))
     {
-        return Err("This session browser is parked. Reopen the primary Nexus window to use its browser tools.".into());
+        return Err(
+            "This session browser is parked. Reopen the primary Sluice window to use its browser tools.".into(),
+        );
     }
     let holder = existing
         .or_else(|| {
@@ -535,7 +537,7 @@ fn unadmitted(origin: &crate::side::browser::agent::LocalOrigin, thread: &str, c
     front
         .or_else(|| shell.windows.first())
         .and_then(|open| open.workspace.read(cx).browser_refusal(origin, thread))
-        .unwrap_or("Open a Nexus window to use the browser.")
+        .unwrap_or("Open a Sluice window to use the browser.")
         .to_string()
 }
 
@@ -767,7 +769,7 @@ fn on_tray(command: Command, cx: &mut App) {
 
 /// The tray asks through the same confirmation as Settings and the update toast.
 pub fn restart_for_update(cx: &mut App) -> Result<(), String> {
-    let mut result = Err("Open a Nexus window before restarting for an update.".into());
+    let mut result = Err("Open a Sluice window before restarting for an update.".into());
     with_workspace(cx, |workspace, _, cx| result = workspace.restart_for_update(cx));
     result
 }

@@ -50,7 +50,7 @@ pub fn line(org: &str, use_credits: Option<Fix>, turn_on: Fix) -> SetupLine {
         line = line.fix("Use credits", fix);
     }
     line.fix("Turn on", turn_on).ask(
-        format!("Could you turn on Agents on personal plans for {org}? It is in Nexus, Settings › General."),
+        format!("Could you turn on Agents on personal plans for {org}? It is in Sluice, Settings › General."),
         "turn them on",
     )
 }

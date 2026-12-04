@@ -37,7 +37,7 @@ pub(super) fn connect_words(gap: Gap) -> (&'static str, &'static str, &'static s
     } else {
         (
             "Connect Linear to see your issues",
-            "Nexus reads the Linear issues assigned to you.",
+            "Sluice reads the Linear issues assigned to you.",
             "Connect Linear",
         )
     }
@@ -107,7 +107,7 @@ impl Workspace {
             Gap::NotConnected | Gap::Expired => {
                 SetupLine::new(KEY, Lucide::Link, format!("You can't connect Linear in {org} yet."))
                     .fix("Connect Linear", connect.needs(CONNECT_OWN))
-                    .ask("Could you connect Linear for me in Nexus?", "connect it")
+                    .ask("Could you connect Linear for me in Sluice?", "connect it")
                     .main()
             }
             Gap::Off => {
@@ -118,7 +118,7 @@ impl Workspace {
                 SetupLine::new(KEY, Lucide::Lock, format!("Linear isn't on for you in {org}."))
                     .fix("Turn on", rules.needs(MANAGE))
                     .ask(
-                        "Could you turn on the Linear connector for me in Nexus? It's in Settings › Integrations.",
+                        "Could you turn on the Linear connector for me in Sluice? It's in Settings › Integrations.",
                         "turn it on",
                     )
                     .main()
@@ -256,7 +256,7 @@ mod tests {
             connect_words(Gap::NotConnected),
             (
                 "Connect Linear to see your issues",
-                "Nexus reads the Linear issues assigned to you.",
+                "Sluice reads the Linear issues assigned to you.",
                 "Connect Linear"
             )
         );

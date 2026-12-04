@@ -1516,7 +1516,7 @@ impl Render for Changes {
                     div()
                         .text_size(px(12.))
                         .text_color(palette.faint)
-                        .child("The Nexus app runs this session: commit from there."),
+                        .child("The Sluice app runs this session: commit from there."),
                 )
             })
             .children(

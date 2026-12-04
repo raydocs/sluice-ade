@@ -274,7 +274,7 @@ impl SubsessionsPage {
                 this.overrides = Some(result.map_err(|error| {
                     if error.contains("Unknown command wb_session_start_overrides") {
                         this.service_restart_needed = true;
-                        "Restart the Nexus background service to count project choices.".into()
+                        "Restart the Sluice background service to count project choices.".into()
                     } else {
                         error
                     }
@@ -314,7 +314,7 @@ impl SubsessionsPage {
             })
         }));
         let detail = if self.service_restart_needed {
-            "Restart the Nexus background service to apply this choice."
+            "Restart the Sluice background service to apply this choice."
         } else {
             "A project can keep its own choice."
         };

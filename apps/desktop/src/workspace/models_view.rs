@@ -349,7 +349,7 @@ impl Workspace {
         let count = if providers {
             "Who serves each model, and how they charge.".to_string()
         } else if models.is_empty() {
-            "Every model on Nexus Gateway, its price and whether you can use it.".to_string()
+            "Every model on Sluice Gateway, its price and whether you can use it.".to_string()
         } else {
             format!(
                 "{} models, {available} available to you. Prices are dollars per million tokens.",

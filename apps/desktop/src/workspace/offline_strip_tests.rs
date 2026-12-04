@@ -12,7 +12,7 @@ fn default_sentences_follow_where_the_session_runs() {
     );
     assert_eq!(
         copy(None, &Where::Cloud),
-        "You're offline. Your cloud sessions keep running. Nexus reconnects when you're back."
+        "You're offline. Your cloud sessions keep running. Sluice reconnects when you're back."
     );
 }
 

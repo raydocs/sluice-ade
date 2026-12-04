@@ -1,6 +1,6 @@
 //! Linux matches a window to its launcher by this identity, including the launcher's icon.
 
-pub const DEFAULT: &str = "nexus-desktop-gpui";
+pub const DEFAULT: &str = "sluice-desktop";
 
 pub fn get() -> String {
     #[cfg(target_os = "linux")]

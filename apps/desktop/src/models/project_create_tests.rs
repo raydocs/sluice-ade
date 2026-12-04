@@ -148,7 +148,7 @@ fn each_refusal_reads_as_a_sentence_about_it() {
     );
     assert_eq!(
         create_error(&offline_error(), Owner::Company, "Acme"),
-        "Nexus couldn't reach the Gateway. Try again."
+        "Sluice couldn't reach the Gateway. Try again."
     );
     assert_eq!(
         create_error(&refused(400, "invalid"), Owner::Company, "Acme"),
@@ -169,7 +169,7 @@ fn each_refusal_reads_as_a_sentence_about_it() {
     );
     assert_eq!(
         step_error(&offline_error(), &lost, "Acme"),
-        "Nexus couldn't reach the Gateway."
+        "Sluice couldn't reach the Gateway."
     );
 }
 

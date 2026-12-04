@@ -176,7 +176,7 @@ impl Workspace {
         use nexus_remote::machine::Status;
 
         if self.gateway.marker().is_some() {
-            return Some(("Signing in to Nexus…", false));
+            return Some(("Signing in to Sluice…", false));
         }
         let Some(runner) = self.runner.as_ref() else {
             return Some(("Code is waiting for access to its local sessions store.", true));

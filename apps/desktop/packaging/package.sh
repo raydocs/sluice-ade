@@ -25,9 +25,9 @@ set -euo pipefail
 caller_pwd="$PWD"
 crate="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$crate"
-bin=nexus-desktop-gpui
-# The release sets NEXUS_DESKTOP_BUILD_VERSION (an internal build's `<version>-internal.<n>`); else Cargo.toml's.
-version="${NEXUS_DESKTOP_BUILD_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)}"
+bin=sluice-desktop
+# The release sets SLUICE_DESKTOP_BUILD_VERSION / NEXUS_DESKTOP_BUILD_VERSION; else Cargo.toml's.
+version="${SLUICE_DESKTOP_BUILD_VERSION:-${NEXUS_DESKTOP_BUILD_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)}}"
 
 # This crate is a member of the root workspace, so cargo writes to the root's target/.
 if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then
@@ -169,10 +169,11 @@ PLIST
       echo "  <key>LSUIElement</key><string>1</string>"
     else
       echo "  <key>CFBundleIconFile</key><string>icon.icns</string>"
+      echo "  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Sluice</string><key>CFBundleURLSchemes</key><array><string>sluice</string></array></dict></array>"
       # Dictation, and the screen recordings for agents (src/record.rs): the reasons macOS shows in its permission prompts.
-      echo "  <key>NSMicrophoneUsageDescription</key><string>Nexus uses the microphone for dictation and for voice mode in the Assistant, and records your voice with the screen when you record something for an agent (⌥⇧S). The recording stays on this Mac.</string>"
-      echo "  <key>NSSpeechRecognitionUsageDescription</key><string>Nexus transcribes what you say in a screen recording on this Mac, so an agent can read it. Your voice is not sent anywhere.</string>"
-      echo "  <key>NSAppleEventsUsageDescription</key><string>Nexus notes the address of the browser tab you record, so an agent knows which page it is.</string>"
+      echo "  <key>NSMicrophoneUsageDescription</key><string>Sluice uses the microphone for dictation and for voice mode in the Assistant, and records your voice with the screen when you record something for an agent (⌥⇧S). The recording stays on this Mac.</string>"
+      echo "  <key>NSSpeechRecognitionUsageDescription</key><string>Sluice transcribes what you say in a screen recording on this Mac, so an agent can read it. Your voice is not sent anywhere.</string>"
+      echo "  <key>NSAppleEventsUsageDescription</key><string>Sluice notes the address of the browser tab you record, so an agent knows which page it is.</string>"
     fi
     echo "</dict>"
     echo "</plist>"
@@ -183,8 +184,7 @@ package_macos() {
   local framework app contents helper suffix helper_name helper_app id name
   framework="$(find "$cef_root" -maxdepth 4 -type d -name 'Chromium Embedded Framework.framework' -print -quit)"
   [[ -n "$framework" ]] || { echo "no Chromium Embedded Framework.framework under $cef_root" >&2; exit 1; }
-  # The bundle's name is the product's; its id stays xyz.nexus.desktop-gpui, so installs keep their data and updates.
-  app="$out/Nexus.app"
+  app="$out/Sluice.app"
   contents="$app/Contents"
   mkdir -p "$contents/MacOS" "$contents/Frameworks" "$contents/Resources"
   cp "$built/$bin" "$contents/MacOS/"
@@ -196,14 +196,14 @@ package_macos() {
   find "$resources" -maxdepth 1 -name '*.lproj' ! -name en.lproj -exec rm -rf {} +
   cp "$(app_icon icon.icns app-icon.icns)" "$contents/Resources/icon.icns"
   copy_cef_notices "$(dirname "$framework")" "$contents/Resources" CHROMIUM-CREDITS.html
-  write_plist "$contents/Info.plist" "$bin" "xyz.nexus.desktop-gpui" "Nexus" 0
+  write_plist "$contents/Info.plist" "$bin" "dev.sluice.desktop" "Sluice" 0
   # Chromium starts its helpers from "<executable> Helper.app" and its variants, beside the framework. Each holds the
   # small helper binary (src/helper.rs), under the name Chromium expects. No " (Alerts)" helper: it only shows
   # Chromium's notifications, which the app turns off (src/web/handlers.rs), and macOS would list it in Notifications.
   for suffix in "" " (GPU)" " (Renderer)" " (Plugin)"; do
     helper_name="$bin Helper$suffix"
     helper_app="$contents/Frameworks/$helper_name.app"
-    id="xyz.nexus.desktop-gpui.helper$(echo "$suffix" | tr -d ' ()' | tr '[:upper:]' '[:lower:]' | sed 's/^./.&/')"
+    id="dev.sluice.desktop.helper$(echo "$suffix" | tr -d ' ()' | tr '[:upper:]' '[:lower:]' | sed 's/^./.&/')"
     mkdir -p "$helper_app/Contents/MacOS"
     cp "$built/$bin-helper" "$helper_app/Contents/MacOS/$helper_name"
     strip -x "$helper_app/Contents/MacOS/$helper_name"
@@ -232,7 +232,7 @@ package_macos() {
     rm "$out/app.zip"
   fi
   # A disk image with LZMA compression (ULMO), smaller than a zip, with the usual Applications link to drag onto.
-  name="nexus-desktop-$version-macos-arm64"
+  name="sluice-desktop-$version-macos-arm64"
   local dmg_root="$out/dmg" dmg="$out/$name.dmg"
   mkdir -p "$dmg_root"
   mv "$app" "$dmg_root/"
@@ -245,7 +245,7 @@ package_macos() {
   fi
   if notarizing; then
     notarize "$dmg" "$dmg"
-    gatekeeper "$dmg_root/Nexus.app" "$dmg"
+    gatekeeper "$dmg_root/Sluice.app" "$dmg"
   fi
   echo "$dmg"
 }

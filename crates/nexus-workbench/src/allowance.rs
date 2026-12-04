@@ -21,11 +21,11 @@ pub enum Source {
 }
 
 impl Source {
-    /// The name the composer shows: `Nexus`, `Claude`, `Codex`.
+    /// The name the composer shows: `Sluice`, `Claude`, `Codex`.
     pub fn name(self) -> &'static str {
         match self {
-            Source::Nexus => "Nexus",
-            Source::Plan(agent) => crate::harness::harness(agent).plan_payer().unwrap_or("Nexus"),
+            Source::Nexus => "Sluice",
+            Source::Plan(agent) => crate::harness::harness(agent).plan_payer().unwrap_or("Sluice"),
         }
     }
 }
@@ -523,7 +523,7 @@ mod tests {
         let account = plan(None);
         let tightest = limiting(Some(&account), 0);
         let claude = Source::Plan(SessionAgent::Claude);
-        assert_eq!(line(Source::Nexus, Reading::Checking), "Nexus · Budget and spend");
+        assert_eq!(line(Source::Nexus, Reading::Checking), "Sluice · Budget and spend");
         assert_eq!(
             line(claude, Reading::Read(tightest)),
             "Claude · 36% left · Weekly limit"
@@ -560,7 +560,7 @@ mod tests {
             });
             assert!(!consulted, "Nexus does not consult the provider account");
             assert_eq!(read, Reading::Read(None));
-            assert_eq!(line(source, read), "Nexus · Budget and spend");
+            assert_eq!(line(source, read), "Sluice · Budget and spend");
             let Reading::Read(allowance) = read else {
                 panic!("Nexus has no provider reading")
             };

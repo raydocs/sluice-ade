@@ -74,11 +74,11 @@ impl<T> Part<T> {
 
 fn read_error(error: &nexus_client::Error) -> String {
     if offline(error) {
-        "Nexus Gateway didn't answer.".into()
+        "Sluice Gateway didn't answer.".into()
     } else {
         match error {
             nexus_client::Error::Core(core) if core.status == 403 => "You can't see this part of the project.".into(),
-            _ => "Nexus Gateway couldn't send it. Try again.".into(),
+            _ => "Sluice Gateway couldn't send it. Try again.".into(),
         }
     }
 }

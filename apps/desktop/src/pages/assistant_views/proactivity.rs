@@ -238,7 +238,7 @@ fn link(id: impl Into<ElementId>, text: impl Into<SharedString>, palette: Palett
 }
 
 /// The panel alone while the agent API has proactivity off.
-const OFF_ALONE: &str = "Proactivity is off here, so Nexus does not write first.";
+const OFF_ALONE: &str = "Proactivity is off here, so Sluice does not write first.";
 
 /// The panel's lede, with the Assistant's name, as the web's (`agent-proactivity.tsx`).
 pub fn lede(name: &str) -> String {

@@ -654,7 +654,7 @@ mod tests {
             text: None,
             minutes_left: Some(30),
             review: Some("https://nexus.test/app/approvals/a1".into()),
-            detail: "Approve it in Nexus.".into(),
+            detail: "Approve it in Sluice.".into(),
             edit: Vec::new(),
             start: Vec::new(),
             edited: false,

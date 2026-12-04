@@ -125,7 +125,7 @@ fn its_own_failure_ends_the_start(cx: &mut TestAppContext) {
         workspace.on_code_events(
             vec![CodeEvent::StartFailed {
                 draft: draft.clone(),
-                error: "Sign in to Nexus to start Claude.".into(),
+                error: "Sign in to Sluice to start Claude.".into(),
             }],
             window,
             cx,
@@ -145,7 +145,7 @@ fn a_start_without_a_sign_in_waits_for_the_next_sign_in(cx: &mut TestAppContext)
         workspace.on_code_events(
             vec![CodeEvent::StartFailed {
                 draft: draft.clone(),
-                error: "Sign in to Nexus to start Claude Code.".into(),
+                error: "Sign in to Sluice to start Claude Code.".into(),
             }],
             window,
             cx,

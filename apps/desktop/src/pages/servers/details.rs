@@ -183,11 +183,11 @@ impl ServersPage {
         let connected = matches!(status, Status::Connected { .. });
         if let Some(sign_in) = self.sign_in.as_ref().filter(|sign_in| sign_in.machine == server.id) {
             let body = self.sign_in_body(server, sign_in, palette, cx);
-            return item(Tone::Busy, &server.id, "Nexus", body, None, palette);
+            return item(Tone::Busy, &server.id, "Sluice", body, None, palette);
         }
         let line = if signed_in {
             format!(
-                "Signed in{}. Sessions there go through Nexus and count toward your team's budget.",
+                "Signed in{}. Sessions there go through Sluice and count toward your team's budget.",
                 org.map(|org| format!(" to {org}")).unwrap_or_default()
             )
         } else if connected {
@@ -227,7 +227,7 @@ impl ServersPage {
                 body.child(ui::requires_sign_in(palette))
             });
         dimmed(
-            item(tone, &server.id, "Nexus", body, Some(button), palette),
+            item(tone, &server.id, "Sluice", body, Some(button), palette),
             stale && signed_in,
         )
     }
@@ -249,7 +249,7 @@ impl ServersPage {
             .child(sub(
                 format!(
                     "Approve this code in the browser window that opened. {} gets its own device, which you can revoke \
-                     in Nexus like any other.",
+                     in Sluice like any other.",
                     server.name
                 ),
                 palette,
@@ -386,7 +386,7 @@ fn agent_item(
     let body = v_flex()
         .child(sub(
             format!(
-                "{version}{status}. Through Nexus it needs no sign-in of its own; a session on your own plan does."
+                "{version}{status}. Through Sluice it needs no sign-in of its own; a session on your own plan does."
             ),
             palette,
         ))
@@ -521,7 +521,7 @@ pub(super) fn copy_button(key: &str, label: &'static str, copied: bool, palette:
 fn summary(status: &Status, last: Option<&(ServerCheck, Instant)>) -> String {
     let host = match status {
         Status::Connected { host, .. } | Status::NeedsUpdate { host, .. } => {
-            Some(format!("Nexus host {}", host.version))
+            Some(format!("Sluice host {}", host.version))
         }
         _ => None,
     };

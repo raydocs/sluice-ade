@@ -270,7 +270,7 @@ impl SkillsPage {
                     this.promotions.next = list.next_cursor.clone();
                     Load::Ready(list)
                 }
-                Ok(_) => Load::Failed("Nexus returned an invalid promotion list.".into()),
+                Ok(_) => Load::Failed("Sluice returned an invalid promotion list.".into()),
                 Err(error) => Load::Failed(error.into()),
             };
         });
@@ -303,7 +303,7 @@ impl SkillsPage {
             let denied = matches!(&result,Err(nexus_client::Error::Core(error)) if matches!(error.status,401|403));
             let detail = match result.map_err(problem).and_then(super::model::parse::<Detail>) {
                 Ok(detail) if detail.promotion.id == id && detail.promotion.valid() => Load::Ready(detail),
-                Ok(_) => Load::Failed("Nexus returned a different promotion. Reload the request.".into()),
+                Ok(_) => Load::Failed("Sluice returned a different promotion. Reload the request.".into()),
                 Err(error) => Load::Failed(error.into()),
             };
             if denied {
@@ -421,7 +421,7 @@ impl SkillsPage {
                 }
                 Ok(_) => {
                     this.problem =
-                        Some("Nexus returned a different promotion request. Reload requests before retrying.".into())
+                        Some("Sluice returned a different promotion request. Reload requests before retrying.".into())
                 }
                 Err(error) => this.problem = Some(error),
             }
@@ -518,7 +518,7 @@ impl SkillsPage {
                     this.promotion_list(None, cx);
                     this.open_promotion(id.clone(), cx);
                 }
-                Ok(_) => this.problem = Some("Nexus did not confirm the requested change. Reload the request.".into()),
+                Ok(_) => this.problem = Some("Sluice did not confirm the requested change. Reload the request.".into()),
                 Err(error) => this.problem = Some(error),
             }
             if conflict {

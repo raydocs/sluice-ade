@@ -1009,7 +1009,7 @@ impl Workspace {
                                 .text_size(px(13.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(palette.strong)
-                                .child("The Nexus app owns this computer's local settings"),
+                                .child("The Sluice app owns this computer's local settings"),
                         )
                         .child(ui::setting_detail(
                             format!("{note} This computer's settings show their saved values until it quits. Account settings stay available."),
@@ -1023,7 +1023,7 @@ impl Workspace {
     /// A section this build does not draw: its page opens in the browser, by name.
     fn render_web_section(&self, id: crate::pages::PageId, palette: Palette, cx: &mut Context<Self>) -> Div {
         let detail = if self.org_scope.account.is_some() {
-            "This build does not draw it yet. It opens in Nexus in your browser."
+            "This build does not draw it yet. It opens in Sluice in your browser."
         } else {
             "It shows here once your account has loaded. Until then, it opens in your browser."
         };

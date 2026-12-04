@@ -392,7 +392,7 @@ pub(super) fn section(
     }
     if use_plan && signed_in > 0 {
         notes.push(format!(
-            "{} pays with Nexus now. Click Use this plan to pay with your {} plan.",
+            "{} pays with Sluice now. Click Use this plan to pay with your {} plan.",
             entry.name,
             vendor(agent)
         ));
@@ -662,7 +662,7 @@ fn account_row(
             row.child(
                 ui::setting_detail(
                     format!(
-                        "Press Remove again to sign out {} on this computer. This also affects the agent outside Nexus.",
+                        "Press Remove again to sign out {} on this computer. This also affects the agent outside Sluice.",
                         plan.email
                             .clone()
                             .unwrap_or_else(|| format!("this {} account", vendor(agent)))

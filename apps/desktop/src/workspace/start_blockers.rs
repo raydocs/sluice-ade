@@ -216,7 +216,7 @@ impl Workspace {
             match kind {
                 // Nexus's own agent (no coding agent) installs from Gateway with one press.
                 Blocker::Install if agent.coding().is_none() && !remote => Item {
-                    title: found.and_then(|agent| agent.problem.as_ref()).map_or_else(|| format!("{name} isn't installed on {where_}."), |_| "The nexus CLI here can't run Nexus's agent.".into()),
+                    title: found.and_then(|agent| agent.problem.as_ref()).map_or_else(|| format!("{name} isn't installed on {where_}."), |_| "The nexus CLI here can't run Sluice's agent.".into()),
                     text: self.code_form.nexus_install_error.clone().or_else(|| found.and_then(|agent| agent.problem.clone()))
                         .unwrap_or_else(|| "Install puts the native nexus CLI in place from your Gateway.".into()),
                     command: None,
@@ -258,7 +258,7 @@ impl Workspace {
                 // not move to another account by itself.
                 Blocker::PlanLogin if lost.is_some() => Item {
                     title: format!("{} is signed out of {name}", lost.map_or("", String::as_str)),
-                    text: format!("Its saved sign-in no longer works: {name} refused it, or it signed out elsewhere. Nexus did not move to another account."),
+                    text: format!("Its saved sign-in no longer works: {name} refused it, or it signed out elsewhere. Sluice did not move to another account."),
                     command: None,
                     actions: vec![("Sign in again".into(), Fix::Connect(agent)), ("Check again".into(), Fix::Recheck), ("Use Team API".into(), Fix::Gateway)],
                     step: None,
@@ -320,7 +320,7 @@ impl Workspace {
                         "Another organization uses {email}. {organization} does not take it over: pick the account its sessions use."
                     ),
                     None => format!(
-                        "This computer has {} {plan} logins. Pick the one new sessions use. Nexus never switches it for you.",
+                        "This computer has {} {plan} logins. Pick the one new sessions use. Sluice never switches it for you.",
                         logins.len()
                     ),
                 };

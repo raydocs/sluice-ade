@@ -154,10 +154,10 @@ fn remove_server(settings: &mut Settings, id: &str) -> Result<(), String> {
 /// What a server's Sign-ins say about its host starting on boot.
 fn boot_note(name: &str, starts: bool) -> String {
     if starts {
-        format!("The Nexus host starts when {name} boots, and runs after you log out.")
+        format!("The Sluice host starts when {name} boots, and runs after you log out.")
     } else {
         format!(
-            "The Nexus host does not start when {name} boots: after a restart, sessions there wait until Nexus \
+            "The Sluice host does not start when {name} boots: after a restart, sessions there wait until Sluice \
              connects again. Turning it on leaves the host and its sessions running."
         )
     }
@@ -616,7 +616,7 @@ impl ServersPage {
         ui::empty_state(
             gpui_kit::assets::IconName::Server,
             "No servers yet",
-            "Add one by its SSH host. Nexus installs its host there and keeps it connected.",
+            "Add one by its SSH host. Sluice installs its host there and keeps it connected.",
             palette,
         )
         .pt(px(40.))
@@ -705,9 +705,9 @@ mod tests {
 
     #[test]
     fn says_whether_the_host_starts_on_boot() {
-        assert!(boot_note("vps", true).starts_with("The Nexus host starts when vps boots"));
+        assert!(boot_note("vps", true).starts_with("The Sluice host starts when vps boots"));
         let off = boot_note("vps", false);
-        assert!(off.starts_with("The Nexus host does not start when vps boots"));
+        assert!(off.starts_with("The Sluice host does not start when vps boots"));
         assert!(off.contains("leaves the host and its sessions running"));
     }
 
