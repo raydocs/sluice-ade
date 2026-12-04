@@ -76,6 +76,26 @@ impl SessionMasker {
         Self::new(salt, custom_terms, extra_secrets)
     }
 
+    pub fn add_extra_secrets(&mut self, secrets: &[String]) {
+        let mut seen: HashSet<String> = self.extra_secrets.iter().cloned().collect();
+        let mut changed = false;
+        for s in secrets {
+            let trimmed = s.trim();
+            if trimmed.len() >= 4
+                && trimmed.len() <= 512
+                && !trimmed.chars().any(|c| c.is_control() || c == '«' || c == '»')
+                && seen.insert(trimmed.to_string())
+            {
+                self.extra_secrets.push(trimmed.to_string());
+                changed = true;
+            }
+        }
+        if changed {
+            self.extra_secrets
+                .sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+        }
+    }
+
     pub fn salt_hex(&self) -> String {
         hex::encode(self.salt)
     }

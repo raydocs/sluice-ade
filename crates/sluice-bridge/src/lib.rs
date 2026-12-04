@@ -10,14 +10,24 @@ pub mod state;
 pub mod store;
 
 use axum::Router;
+use axum::extract::State;
 use axum::routing::{delete, get, post, put};
 use serde_json::json;
 
-pub use state::{BridgeConfig, BridgeState};
+pub use state::{AuthMode, BridgeConfig, BridgeState};
+
+async fn healthz(State(state): State<BridgeState>) -> axum::Json<serde_json::Value> {
+    let portal_configured = state.config.resolved_portal_url().is_some();
+    axum::Json(json!({
+        "ok": true,
+        "authMode": if portal_configured { "portal" } else { "local" },
+        "portalConfigured": portal_configured,
+    }))
+}
 
 pub fn router(state: BridgeState) -> Router {
     Router::new()
-        .route("/healthz", get(|| async { axum::Json(json!({ "ok": true })) }))
+        .route("/healthz", get(healthz))
         // Browser device approval UI
         .route("/device", get(auth::device_page))
         .route("/device/approve", post(auth::approve_device_form))

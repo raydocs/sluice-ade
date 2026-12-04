@@ -294,7 +294,7 @@ pub async fn fetch_sluice_quota(
     }
 
     let host = upstream_host(&state.config.sluice_url);
-    let upstream_key = state.upstream_api_key(presented_token);
+    let upstream_key = state.upstream_api_key(presented_token).await;
     let mut last_err: Option<String> = None;
 
     // 1. Primary: GET <SLUICE_URL>/api/oauth/usage

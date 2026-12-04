@@ -241,7 +241,7 @@ pub async fn send_message(
         Ok(tok) => tok,
         Err(resp) => return resp,
     };
-    let Some(upstream_key) = state.upstream_api_key(Some(&presented_token)) else {
+    let Some(upstream_key) = state.upstream_api_key(Some(&presented_token)).await else {
         return api_error(
             StatusCode::BAD_GATEWAY,
             "provider_key_required",

@@ -79,7 +79,7 @@ pub async fn anthropic_oauth_usage(State(state): State<BridgeState>, headers: He
         Ok(tok) => tok,
         Err(resp) => return resp,
     };
-    let upstream_key = state.upstream_api_key(Some(&token));
+    let upstream_key = state.upstream_api_key(Some(&token)).await;
     if let Some(key) = upstream_key {
         let url = format!("{}/api/oauth/usage", state.config.sluice_url);
         if let Ok(resp) = state
@@ -150,7 +150,7 @@ pub async fn openai_usage(State(state): State<BridgeState>, headers: HeaderMap) 
         Ok(tok) => tok,
         Err(resp) => return resp,
     };
-    let upstream_key = state.upstream_api_key(Some(&token));
+    let upstream_key = state.upstream_api_key(Some(&token)).await;
     if let Some(key) = upstream_key {
         let url = format!("{}/v1/usage", state.config.sluice_url);
         if let Ok(resp) = state
@@ -253,7 +253,7 @@ async fn forward_inference(
         )
             .into_response();
     }
-    let Some(upstream_key) = state.upstream_api_key(Some(&presented_token)) else {
+    let Some(upstream_key) = state.upstream_api_key(Some(&presented_token)).await else {
         return api_error(
             StatusCode::BAD_GATEWAY,
             "provider_key_required",

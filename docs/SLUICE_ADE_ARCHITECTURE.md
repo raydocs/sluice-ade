@@ -51,9 +51,9 @@
 
 | Endpoint | Method(s) | Purpose | Backing Source |
 |---|---|---|---|
-| `/v1/auth/device` | `POST` | RFC 8628 device code grant start | Local state + `/device` approval UI (or auto-approve) |
-| `/v1/auth/token` | `POST` | Device grant polling -> personal token (`nxp_sluice_*`) | Local state (`tokens.json`, `0600`) |
-| `/v1/auth/whoami` | `GET` | Token introspection (`kind: "person"`) | Local state |
+| `/v1/auth/device` | `POST` | RFC 8628 device code grant start | Upstream Sluice Portal `/portal/api/device/start` (when `SLUICE_PORTAL_URL` / `SLUICE_AUTH_MODE=portal`), else local `/device` UI |
+| `/v1/auth/token` | `POST` | Device grant polling -> personal token (`nxp_sluice_*`) | Upstream Sluice Portal `/portal/api/device/poll` -> per-user `raw` key + local `tokens.json` (`0600`) |
+| `/v1/auth/whoami` | `GET` | Token introspection (`kind: "person"`) | Portal user identity or local profile |
 | `/v1/auth/logout` | `POST` | Revoke active token | Local state |
 | `/v1/auth/tokens` | `GET`, `POST`, `DELETE /{id}` | List / create / revoke personal tokens | Local state |
 | `/v1/tenants/me` | `GET` | Signed-in person, role, org, teams | Local state (`Sluice` workspace profile) |

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -6,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::state::{
-    BridgeState, DeviceFlowEntry, StoredToken, api_error, default_tenant_json, default_user_json, extract_credential,
+    AuthIdentity, BridgeState, DeviceFlowEntry, StoredToken, api_error, api_error_with_interval, extract_credential,
     is_expired,
 };
 use crate::store::{now_rfc3339, now_unix_secs};
@@ -45,6 +47,134 @@ pub async fn start_device_login(
     headers: HeaderMap,
     Json(body): Json<StartDeviceRequest>,
 ) -> Response {
+    let client_label = sanitize_device_label(body.client.as_deref());
+
+    if let Some(portal_base) = state.config.resolved_portal_url() {
+        let start_url = format!("{portal_base}/portal/api/device/start");
+        let resp = match state
+            .http
+            .post(&start_url)
+            .json(&json!({ "device": client_label }))
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(_) => {
+                return api_error(
+                    StatusCode::BAD_GATEWAY,
+                    "bad_gateway",
+                    "Failed to reach Sluice Portal to start device login.",
+                );
+            }
+        };
+
+        let status = resp.status();
+        let retry_after = resp
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(5.0);
+
+        let payload = resp.json::<Value>().await.unwrap_or(Value::Null);
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            return api_error_with_interval(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                "Too many device sign-in requests; try again shortly.",
+                retry_after,
+            );
+        }
+        if !status.is_success() {
+            let upstream_msg = payload
+                .get("error")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Sluice Portal rejected the device login request.");
+            let out_status = if status == StatusCode::SERVICE_UNAVAILABLE {
+                StatusCode::SERVICE_UNAVAILABLE
+            } else {
+                StatusCode::BAD_GATEWAY
+            };
+            return api_error(out_status, "upstream_error", upstream_msg);
+        }
+
+        let Some(user_code) = payload
+            .get("user_code")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+        else {
+            return api_error(
+                StatusCode::BAD_GATEWAY,
+                "upstream_error",
+                "Sluice Portal returned an invalid device login payload (missing user_code).",
+            );
+        };
+        let Some(upstream_device_code) = payload
+            .get("device_code")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+        else {
+            return api_error(
+                StatusCode::BAD_GATEWAY,
+                "upstream_error",
+                "Sluice Portal returned an invalid device login payload (missing device_code).",
+            );
+        };
+
+        let interval = payload.get("interval").and_then(Value::as_i64).unwrap_or(5).max(1);
+        let expires_in = payload.get("expires_in").and_then(Value::as_i64).unwrap_or(600).max(30);
+        let encoded_user_code: String = url::form_urlencoded::byte_serialize(user_code.as_bytes()).collect();
+        let verification_uri = resolve_portal_url(
+            &portal_base,
+            payload.get("verify_url").and_then(Value::as_str),
+            "/portal/device",
+        );
+        let verification_uri_complete = resolve_portal_url(
+            &portal_base,
+            payload.get("verify_url_complete").and_then(Value::as_str),
+            &format!("/portal/device?code={encoded_user_code}"),
+        );
+
+        let local_device_code = format!("dev_{}", uuid::Uuid::new_v4().simple());
+        let mut inner = state.inner.lock().await;
+        inner.device_flows.insert(
+            local_device_code.clone(),
+            DeviceFlowEntry {
+                device_code: local_device_code.clone(),
+                user_code: user_code.clone(),
+                client_label,
+                expires_at_unix: now_unix_secs() + expires_in,
+                approved: false,
+                denied: false,
+                issued_token: None,
+                upstream_device_code: Some(upstream_device_code),
+                portal_base_url: Some(portal_base),
+                poll_interval_secs: interval,
+                issued_username: None,
+                issued_tenant_name: None,
+                issued_channel_id: None,
+            },
+        );
+
+        return Json(json!({
+            "device_code": local_device_code,
+            "user_code": user_code,
+            "verification_uri": verification_uri,
+            "verification_uri_complete": verification_uri_complete,
+            "expires_in": expires_in,
+            "interval": interval,
+        }))
+        .into_response();
+    }
+
     let device_code = format!("dev_{}", uuid::Uuid::new_v4().simple());
     let raw_hex = uuid::Uuid::new_v4().simple().to_string();
     let user_code = format!(
@@ -64,11 +194,17 @@ pub async fn start_device_login(
         DeviceFlowEntry {
             device_code: device_code.clone(),
             user_code: user_code.clone(),
-            client_label: body.client.unwrap_or_else(|| "Sluice".to_string()),
+            client_label,
             expires_at_unix: now_unix_secs() + expires_in,
             approved: state.config.auto_approve,
             denied: false,
             issued_token: None,
+            upstream_device_code: None,
+            portal_base_url: None,
+            poll_interval_secs: interval,
+            issued_username: None,
+            issued_tenant_name: None,
+            issued_channel_id: None,
         },
     );
 
@@ -172,61 +308,259 @@ pub async fn poll_device_token(State(state): State<BridgeState>, Json(body): Jso
         return api_error(StatusCode::BAD_REQUEST, "invalid_request", "Missing device_code.");
     };
 
-    let mut inner = state.inner.lock().await;
-    let Some(entry) = inner.device_flows.get_mut(device_code) else {
+    let upstream_poll_ctx: Option<(String, String, String, i64)> = {
+        let mut inner = state.inner.lock().await;
+        let Some(entry) = inner.device_flows.get_mut(device_code) else {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                "expired_token",
+                "Device code expired or unknown.",
+            );
+        };
+        if is_expired(entry.expires_at_unix) {
+            return api_error(StatusCode::BAD_REQUEST, "expired_token", "Device code expired.");
+        }
+        if entry.denied {
+            return api_error(StatusCode::BAD_REQUEST, "access_denied", "Access denied.");
+        }
+        if let Some(existing) = &entry.issued_token {
+            let identity = if entry.portal_base_url.is_some() {
+                AuthIdentity::from_portal(
+                    entry.issued_username.as_deref(),
+                    entry.issued_tenant_name.as_deref(),
+                    entry.issued_channel_id,
+                )
+            } else {
+                AuthIdentity::local_default()
+            };
+            return grant_response(existing, &identity);
+        }
+
+        if let (Some(portal_base), Some(up_code)) = (entry.portal_base_url.clone(), entry.upstream_device_code.clone())
+        {
+            Some((
+                portal_base,
+                up_code,
+                entry.client_label.clone(),
+                entry.poll_interval_secs,
+            ))
+        } else if !entry.approved {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                "authorization_pending",
+                "Authorization pending.",
+            );
+        } else {
+            let tok = format!("nxp_sluice_{}", uuid::Uuid::new_v4().simple());
+            let label = entry.client_label.clone();
+            entry.issued_token = Some(tok.clone());
+            inner.tokens.push(StoredToken {
+                id: format!("tok_{}", uuid::Uuid::new_v4().simple()),
+                token: tok.clone(),
+                label,
+                kind: "cli".to_string(),
+                created_at: now_rfc3339(),
+                revoked: false,
+                upstream_api_key: None,
+                username: None,
+                tenant_name: None,
+                channel_id: None,
+                auth_source: Some("local".to_string()),
+            });
+            let snapshot = inner.tokens.clone();
+            drop(inner);
+            state.persist_tokens(&snapshot).await;
+            return grant_response(&tok, &AuthIdentity::local_default());
+        }
+    };
+
+    let Some((portal_base, upstream_device_code, client_label, poll_interval_secs)) = upstream_poll_ctx else {
+        return api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            "Missing poll context.",
+        );
+    };
+
+    let poll_url = format!("{portal_base}/portal/api/device/poll");
+    let resp = match state
+        .http
+        .post(&poll_url)
+        .json(&json!({ "device_code": upstream_device_code }))
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+    {
+        Ok(r) => r,
+        Err(_) => {
+            return api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "upstream_unavailable",
+                "Sluice Portal is temporarily unreachable.",
+            );
+        }
+    };
+
+    let status = resp.status();
+    if status.is_server_error() {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "upstream_unavailable",
+            "Sluice Portal is temporarily unavailable.",
+        );
+    }
+    if status == StatusCode::NOT_FOUND {
+        let mut inner = state.inner.lock().await;
+        inner.device_flows.remove(device_code);
         return api_error(
             StatusCode::BAD_REQUEST,
             "expired_token",
             "Device code expired or unknown.",
         );
-    };
-    if is_expired(entry.expires_at_unix) {
-        return api_error(StatusCode::BAD_REQUEST, "expired_token", "Device code expired.");
     }
-    if entry.denied {
-        return api_error(StatusCode::BAD_REQUEST, "access_denied", "Access denied.");
-    }
-    if !entry.approved {
-        return api_error(
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        let retry_secs = resp
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or((poll_interval_secs.max(5)) as f64);
+        let mut inner = state.inner.lock().await;
+        if let Some(entry) = inner.device_flows.get_mut(device_code) {
+            entry.poll_interval_secs = (retry_secs.ceil() as i64).max(5);
+        }
+        return api_error_with_interval(
             StatusCode::BAD_REQUEST,
-            "authorization_pending",
-            "Authorization pending.",
+            "slow_down",
+            "Polling too fast; slowing down.",
+            retry_secs,
+        );
+    }
+    if !status.is_success() {
+        return api_error(
+            StatusCode::BAD_GATEWAY,
+            "upstream_error",
+            "Unexpected error polling Sluice Portal.",
         );
     }
 
-    let token = if let Some(existing) = &entry.issued_token {
-        existing.clone()
-    } else {
-        let tok = format!("nxp_sluice_{}", uuid::Uuid::new_v4().simple());
-        let label = entry.client_label.clone();
-        entry.issued_token = Some(tok.clone());
-        inner.tokens.push(StoredToken {
-            id: format!("tok_{}", uuid::Uuid::new_v4().simple()),
-            token: tok.clone(),
-            label,
-            kind: "cli".to_string(),
-            created_at: now_rfc3339(),
-            revoked: false,
-        });
-        let snapshot = inner.tokens.clone();
-        drop(inner);
-        state.persist_tokens(&snapshot).await;
-        return Json(json!({
-            "access_token": tok,
-            "token_type": "Bearer",
-            "tenant": default_tenant_json(),
-            "user": default_user_json(),
-            "role": "owner",
-            "expires_at": Value::Null,
-        }))
-        .into_response();
+    let payload = match resp.json::<Value>().await {
+        Ok(v) => v,
+        Err(_) => {
+            return api_error(
+                StatusCode::BAD_GATEWAY,
+                "upstream_error",
+                "Invalid JSON response from Sluice Portal.",
+            );
+        }
     };
 
+    let flow_status = payload.get("status").and_then(Value::as_str).unwrap_or("");
+    match flow_status {
+        "pending" => api_error(
+            StatusCode::BAD_REQUEST,
+            "authorization_pending",
+            "Authorization pending.",
+        ),
+        "slow_down" => api_error_with_interval(
+            StatusCode::BAD_REQUEST,
+            "slow_down",
+            "Polling too fast; slowing down.",
+            (poll_interval_secs.max(5)) as f64,
+        ),
+        "denied" => {
+            let mut inner = state.inner.lock().await;
+            if let Some(entry) = inner.device_flows.get_mut(device_code) {
+                entry.denied = true;
+            }
+            api_error(StatusCode::BAD_REQUEST, "access_denied", "Access denied.")
+        }
+        "approved" => {
+            let Some(raw_key) = payload
+                .get("raw")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+            else {
+                return api_error(
+                    StatusCode::BAD_GATEWAY,
+                    "upstream_error",
+                    "Sluice Portal approved the flow without issuing a credential.",
+                );
+            };
+            let username = payload
+                .get("username")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from);
+            let channel_id = payload.get("channel").and_then(|c| c.get("id")).and_then(Value::as_i64);
+            let tenant_name = payload
+                .get("channel")
+                .and_then(|c| c.get("name"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from);
+
+            let mut inner = state.inner.lock().await;
+            if let Some(entry) = inner.device_flows.get(device_code)
+                && let Some(existing) = &entry.issued_token
+            {
+                let identity = AuthIdentity::from_portal(
+                    entry.issued_username.as_deref(),
+                    entry.issued_tenant_name.as_deref(),
+                    entry.issued_channel_id,
+                );
+                return grant_response(existing, &identity);
+            }
+
+            let tok = format!("nxp_sluice_{}", uuid::Uuid::new_v4().simple());
+            inner.tokens.push(StoredToken {
+                id: format!("tok_{}", uuid::Uuid::new_v4().simple()),
+                token: tok.clone(),
+                label: client_label,
+                kind: "cli".to_string(),
+                created_at: now_rfc3339(),
+                revoked: false,
+                upstream_api_key: Some(raw_key),
+                username: username.clone(),
+                tenant_name: tenant_name.clone(),
+                channel_id,
+                auth_source: Some("portal".to_string()),
+            });
+            if let Some(entry) = inner.device_flows.get_mut(device_code) {
+                entry.approved = true;
+                entry.issued_token = Some(tok.clone());
+                entry.issued_username = username.clone();
+                entry.issued_tenant_name = tenant_name.clone();
+                entry.issued_channel_id = channel_id;
+            }
+            inner.quota_cache = None;
+            inner.models_cache = None;
+            let snapshot = inner.tokens.clone();
+            drop(inner);
+            state.persist_tokens(&snapshot).await;
+
+            let identity = AuthIdentity::from_portal(username.as_deref(), tenant_name.as_deref(), channel_id);
+            grant_response(&tok, &identity)
+        }
+        _ => api_error(
+            StatusCode::BAD_GATEWAY,
+            "upstream_error",
+            "Unknown status returned by Sluice Portal.",
+        ),
+    }
+}
+
+fn grant_response(access_token: &str, identity: &AuthIdentity) -> Response {
     Json(json!({
-        "access_token": token,
+        "access_token": access_token,
         "token_type": "Bearer",
-        "tenant": default_tenant_json(),
-        "user": default_user_json(),
+        "tenant": identity.tenant_json(),
+        "user": identity.user_json(),
         "role": "owner",
         "expires_at": Value::Null,
     }))
@@ -234,16 +568,19 @@ pub async fn poll_device_token(State(state): State<BridgeState>, Json(body): Jso
 }
 
 pub async fn whoami(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
+    let token = match state.authenticate(&headers).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let identity = state.identity_for_token(&token).await;
     Json(json!({
         "kind": "person",
-        "userId": "usr_sluice_local",
-        "email": "local@sluice.local",
-        "name": "Sluice User",
-        "tenantId": "ten_sluice_local",
+        "userId": identity.user_id,
+        "email": identity.email,
+        "name": identity.name,
+        "tenantId": identity.tenant_id,
         "role": "owner",
+        "authSource": identity.auth_source,
     }))
     .into_response()
 }
@@ -259,6 +596,8 @@ pub async fn logout(State(state): State<BridgeState>, headers: HeaderMap) -> Res
                 tok.revoked = true;
             }
         }
+        inner.quota_cache = None;
+        inner.models_cache = None;
         let snapshot = inner.tokens.clone();
         drop(inner);
         state.persist_tokens(&snapshot).await;
@@ -284,6 +623,7 @@ pub async fn list_tokens(State(state): State<BridgeState>, headers: HeaderMap) -
                 "prefix": prefix,
                 "createdAt": t.created_at,
                 "lastUsedAt": t.created_at,
+                "authSource": t.auth_source.as_deref().unwrap_or("local"),
             })
         })
         .collect();
@@ -295,9 +635,11 @@ pub async fn create_token(
     headers: HeaderMap,
     Json(body): Json<CreateTokenRequest>,
 ) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
+    let presented = match state.authenticate(&headers).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let inherited = state.stored_token_clone(&presented).await;
     let label = body
         .label
         .as_deref()
@@ -316,6 +658,13 @@ pub async fn create_token(
         kind: "api".to_string(),
         created_at: created_at.clone(),
         revoked: false,
+        upstream_api_key: inherited.as_ref().and_then(|t| t.upstream_api_key.clone()),
+        username: inherited.as_ref().and_then(|t| t.username.clone()),
+        tenant_name: inherited.as_ref().and_then(|t| t.tenant_name.clone()),
+        channel_id: inherited.as_ref().and_then(|t| t.channel_id),
+        auth_source: inherited
+            .and_then(|t| t.auth_source)
+            .or_else(|| Some("local".to_string())),
     });
     let snapshot = inner.tokens.clone();
     drop(inner);
@@ -359,4 +708,77 @@ fn html_escape(input: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+}
+
+pub(crate) fn sanitize_device_label(raw: Option<&str>) -> String {
+    let cleaned: String = raw
+        .unwrap_or("")
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let truncated: String = cleaned.chars().take(64).collect();
+    let trimmed = truncated.trim();
+    if trimmed.is_empty() {
+        "Sluice Desktop".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+pub(crate) fn resolve_portal_url(portal_base: &str, raw: Option<&str>, fallback_path: &str) -> String {
+    let base = portal_base.trim().trim_end_matches('/');
+    let Some(candidate) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return format!("{base}{fallback_path}");
+    };
+    if candidate.starts_with("http://") || candidate.starts_with("https://") {
+        candidate.to_string()
+    } else if candidate.starts_with('/') {
+        format!("{base}{candidate}")
+    } else {
+        format!("{base}/{candidate}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_portal_url_handles_relative_and_absolute_paths() {
+        assert_eq!(
+            resolve_portal_url(
+                "https://app.sluice.test/",
+                Some("/portal/device?code=AB-CD"),
+                "/portal/device"
+            ),
+            "https://app.sluice.test/portal/device?code=AB-CD"
+        );
+        assert_eq!(
+            resolve_portal_url(
+                "https://app.sluice.test/",
+                Some("https://portal.other.test/portal/device"),
+                "/portal/device"
+            ),
+            "https://portal.other.test/portal/device"
+        );
+        assert_eq!(
+            resolve_portal_url("https://app.sluice.test/", None, "/portal/device?code=XYZ"),
+            "https://app.sluice.test/portal/device?code=XYZ"
+        );
+    }
+
+    #[test]
+    fn sanitize_device_label_cleans_and_bounds_input() {
+        assert_eq!(sanitize_device_label(None), "Sluice Desktop");
+        assert_eq!(sanitize_device_label(Some("  \n\t ")), "Sluice Desktop");
+        assert_eq!(
+            sanitize_device_label(Some("  Sluice   CLI\non\tMac  ")),
+            "Sluice CLI on Mac"
+        );
+        let long = "a".repeat(80);
+        assert_eq!(sanitize_device_label(Some(&long)).chars().count(), 64);
+    }
 }

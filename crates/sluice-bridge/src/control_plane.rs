@@ -9,9 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::quota;
-use crate::state::{
-    AgentSessionRecord, BridgeState, CachedModels, api_error, default_tenant_json, default_user_json, etag_string,
-};
+use crate::state::{AgentSessionRecord, BridgeState, CachedModels, api_error, etag_string};
 use crate::store::now_rfc3339;
 
 const MODELS_CACHE_TTL: Duration = Duration::from_secs(30);
@@ -36,12 +34,14 @@ pub struct AgentCheckRequest {
 }
 
 pub async fn tenants_me(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
+    let token = match state.authenticate(&headers).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let identity = state.identity_for_token(&token).await;
     Json(json!({
-        "user": default_user_json(),
-        "tenant": default_tenant_json(),
+        "user": identity.user_json(),
+        "tenant": identity.tenant_json(),
         "role": "owner",
         "permissions": [
             "products.use",
@@ -61,14 +61,16 @@ pub async fn tenants_me(State(state): State<BridgeState>, headers: HeaderMap) ->
 }
 
 pub async fn list_orgs(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
+    let token = match state.authenticate(&headers).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let identity = state.identity_for_token(&token).await;
     Json(json!({
         "orgs": [{
-            "id": "ten_sluice_local",
-            "slug": "sluice",
-            "name": "Sluice ADE",
+            "id": identity.tenant_id,
+            "slug": identity.tenant_slug,
+            "name": identity.tenant_name,
             "kind": "personal",
             "current": true,
             "role": "owner",
@@ -82,9 +84,10 @@ pub async fn switch_org(State(state): State<BridgeState>, headers: HeaderMap) ->
         Ok(tok) => tok,
         Err(resp) => return resp,
     };
+    let identity = state.identity_for_token(&token).await;
     Json(json!({
         "token": token,
-        "tenant": default_tenant_json(),
+        "tenant": identity.tenant_json(),
         "role": "owner",
     }))
     .into_response()
@@ -110,14 +113,16 @@ pub async fn get_org_settings(State(state): State<BridgeState>, headers: HeaderM
 }
 
 pub async fn list_members(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
+    let token = match state.authenticate(&headers).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let identity = state.identity_for_token(&token).await;
     Json(json!({
         "members": [{
-            "userId": "usr_sluice_local",
-            "email": "local@sluice.local",
-            "name": "Sluice User",
+            "userId": identity.user_id,
+            "email": identity.email,
+            "name": identity.name,
             "role": "owner",
         }]
     }))
@@ -175,7 +180,7 @@ pub async fn fetch_catalog_models(state: &BridgeState, presented_token: Option<&
 
     let endpoint = format!("{}/v1/models", state.config.sluice_url);
     let mut req = state.http.get(&endpoint).timeout(Duration::from_secs(4));
-    if let Some(key) = state.upstream_api_key(presented_token) {
+    if let Some(key) = state.upstream_api_key(presented_token).await {
         req = req.bearer_auth(key);
     }
 
@@ -794,9 +799,11 @@ pub async fn get_analytics_usage(
 }
 
 pub async fn get_budgets(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
+    let token = match state.authenticate(&headers).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let identity = state.identity_for_token(&token).await;
     let inner = state.inner.lock().await;
     let spent = inner.spend.total_usd;
     let limits = inner.limits.clone();
@@ -823,9 +830,9 @@ pub async fn get_budgets(State(state): State<BridgeState>, headers: HeaderMap) -
             "monthlyUsdDecimal": format_opt_usd(limits.person_default_usd),
         },
         "people": [{
-            "userId": "usr_sluice_local",
-            "email": "local@sluice.local",
-            "name": "Sluice User",
+            "userId": identity.user_id,
+            "email": identity.email,
+            "name": identity.name,
             "role": "owner",
             "limitUsdDecimal": format_opt_usd(limit),
             "source": source,
@@ -912,10 +919,12 @@ pub async fn get_person_budget(
     headers: HeaderMap,
     Path(user_id): Path<String>,
 ) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
-    if user_id != "me" && user_id != "usr_sluice_local" {
+    let token = match state.authenticate(&headers).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let identity = state.identity_for_token(&token).await;
+    if user_id != "me" && user_id != "usr_sluice_local" && user_id != identity.user_id {
         return api_error(StatusCode::NOT_FOUND, "user_not_found", "Unknown member.");
     }
     let inner = state.inner.lock().await;
@@ -937,10 +946,12 @@ pub async fn put_person_budget(
     Path(user_id): Path<String>,
     Json(body): Json<Value>,
 ) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
-    if user_id != "me" && user_id != "usr_sluice_local" {
+    let token = match state.authenticate(&headers).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let identity = state.identity_for_token(&token).await;
+    if user_id != "me" && user_id != "usr_sluice_local" && user_id != identity.user_id {
         return api_error(StatusCode::NOT_FOUND, "user_not_found", "Unknown member.");
     }
     let next_limit = match parse_optional_usd(&body, "monthlyUsdDecimal", "monthlyUsd") {

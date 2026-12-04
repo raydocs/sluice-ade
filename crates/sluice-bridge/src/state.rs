@@ -15,9 +15,31 @@ use crate::store::{
     default_state_dir, ensure_dir_0700, load_json_or_default, now_rfc3339, now_unix_secs, save_json_0600,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AuthMode {
+    #[default]
+    Auto,
+    Portal,
+    Local,
+}
+
+impl AuthMode {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "portal" => Some(Self::Portal),
+            "local" => Some(Self::Local),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct BridgeConfig {
     pub sluice_url: String,
+    pub portal_url: Option<String>,
+    pub auth_mode: AuthMode,
     pub sluice_api_key: Option<String>,
     pub listen_addr: String,
     pub public_url: Option<String>,
@@ -31,6 +53,8 @@ impl Default for BridgeConfig {
     fn default() -> Self {
         Self {
             sluice_url: "http://127.0.0.1:8080".to_string(),
+            portal_url: None,
+            auth_mode: AuthMode::Auto,
             sluice_api_key: None,
             listen_addr: "127.0.0.1:3188".to_string(),
             public_url: None,
@@ -38,6 +62,29 @@ impl Default for BridgeConfig {
             privacy_mask: true,
             custom_mask_terms: Vec::new(),
             auto_approve: false,
+        }
+    }
+}
+
+impl BridgeConfig {
+    pub fn resolved_portal_url(&self) -> Option<String> {
+        let normalized_portal = self
+            .portal_url
+            .as_deref()
+            .map(|s| s.trim().trim_end_matches('/'))
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        match self.auth_mode {
+            AuthMode::Local => None,
+            AuthMode::Auto => normalized_portal,
+            AuthMode::Portal => normalized_portal.or_else(|| {
+                let fallback = self.sluice_url.trim().trim_end_matches('/');
+                if fallback.is_empty() {
+                    None
+                } else {
+                    Some(fallback.to_string())
+                }
+            }),
         }
     }
 }
@@ -50,6 +97,16 @@ pub struct StoredToken {
     pub kind: String,
     pub created_at: String,
     pub revoked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_api_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_source: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -61,6 +118,108 @@ pub struct DeviceFlowEntry {
     pub approved: bool,
     pub denied: bool,
     pub issued_token: Option<String>,
+    pub upstream_device_code: Option<String>,
+    pub portal_base_url: Option<String>,
+    pub poll_interval_secs: i64,
+    pub issued_username: Option<String>,
+    pub issued_tenant_name: Option<String>,
+    pub issued_channel_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthIdentity {
+    pub user_id: String,
+    pub name: String,
+    pub email: String,
+    pub tenant_id: String,
+    pub tenant_slug: String,
+    pub tenant_name: String,
+    pub auth_source: String,
+}
+
+impl AuthIdentity {
+    pub fn local_default() -> Self {
+        Self {
+            user_id: "usr_sluice_local".to_string(),
+            name: "Sluice User".to_string(),
+            email: "local@sluice.local".to_string(),
+            tenant_id: "ten_sluice_local".to_string(),
+            tenant_slug: "sluice".to_string(),
+            tenant_name: "Sluice".to_string(),
+            auth_source: "local".to_string(),
+        }
+    }
+
+    pub fn from_portal(username: Option<&str>, tenant_name: Option<&str>, channel_id: Option<i64>) -> Self {
+        let clean_user = username.map(str::trim).filter(|s| !s.is_empty());
+        let name = clean_user.unwrap_or("Sluice User").to_string();
+        let slug = sanitize_id_slug(clean_user.unwrap_or("portal"));
+        let user_id = format!("usr_sluice_{slug}");
+        let email = match clean_user {
+            Some(u) if u.contains('@') => u.to_string(),
+            Some(_) => format!("{slug}@sluice.local"),
+            None => "portal@sluice.local".to_string(),
+        };
+        let clean_tenant = tenant_name.map(str::trim).filter(|s| !s.is_empty());
+        let resolved_tenant_name = clean_tenant.unwrap_or("Sluice").to_string();
+        let tenant_id = match channel_id {
+            Some(id) if id > 0 => format!("ten_sluice_{id}"),
+            _ => "ten_sluice_portal".to_string(),
+        };
+        let tenant_slug = match clean_tenant {
+            Some(t) => sanitize_id_slug(t),
+            None => "sluice".to_string(),
+        };
+        Self {
+            user_id,
+            name,
+            email,
+            tenant_id,
+            tenant_slug,
+            tenant_name: resolved_tenant_name,
+            auth_source: "portal".to_string(),
+        }
+    }
+
+    pub fn user_json(&self) -> Value {
+        json!({
+            "id": self.user_id,
+            "email": self.email,
+            "name": self.name,
+        })
+    }
+
+    pub fn tenant_json(&self) -> Value {
+        json!({
+            "id": self.tenant_id,
+            "slug": self.tenant_slug,
+            "name": self.tenant_name,
+            "kind": "personal",
+        })
+    }
+}
+
+fn sanitize_id_slug(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(32));
+    let mut prev_underscore = false;
+    for ch in raw.chars() {
+        if out.len() >= 32 {
+            break;
+        }
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            prev_underscore = false;
+        } else if !prev_underscore && !out.is_empty() {
+            out.push('_');
+            prev_underscore = true;
+        }
+    }
+    let trimmed = out.trim_end_matches('_');
+    if trimmed.is_empty() {
+        "user".to_string()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -205,7 +364,12 @@ pub struct BridgeInner {
 
 impl BridgeState {
     pub fn new(mut config: BridgeConfig) -> std::io::Result<Self> {
-        config.sluice_url = config.sluice_url.trim_end_matches('/').to_string();
+        config.sluice_url = config.sluice_url.trim().trim_end_matches('/').to_string();
+        config.portal_url = config
+            .portal_url
+            .take()
+            .map(|u| u.trim().trim_end_matches('/').to_string())
+            .filter(|u| !u.is_empty());
         ensure_dir_0700(&config.state_dir)?;
 
         let tokens_file: PersistedTokensFile = load_json_or_default(&config.state_dir.join("tokens.json"));
@@ -291,7 +455,20 @@ impl BridgeState {
         ))
     }
 
-    pub fn upstream_api_key(&self, presented_token: Option<&str>) -> Option<String> {
+    pub async fn upstream_api_key(&self, presented_token: Option<&str>) -> Option<String> {
+        if let Some(tok) = presented_token {
+            let inner = self.inner.lock().await;
+            if let Some(key) = inner
+                .tokens
+                .iter()
+                .find(|t| !t.revoked && t.token == tok)
+                .and_then(|t| t.upstream_api_key.as_deref())
+                .map(str::trim)
+                .filter(|k| !k.is_empty())
+            {
+                return Some(key.to_string());
+            }
+        }
         if let Some(key) = &self.config.sluice_api_key
             && !key.is_empty()
         {
@@ -300,6 +477,25 @@ impl BridgeState {
         presented_token
             .filter(|t| !t.starts_with("nxp_sluice_"))
             .map(String::from)
+    }
+
+    pub async fn identity_for_token(&self, presented_token: &str) -> AuthIdentity {
+        let inner = self.inner.lock().await;
+        if let Some(tok) = inner.tokens.iter().find(|t| !t.revoked && t.token == presented_token)
+            && (tok.auth_source.as_deref() == Some("portal") || tok.username.is_some())
+        {
+            return AuthIdentity::from_portal(tok.username.as_deref(), tok.tenant_name.as_deref(), tok.channel_id);
+        }
+        AuthIdentity::local_default()
+    }
+
+    pub async fn stored_token_clone(&self, presented_token: &str) -> Option<StoredToken> {
+        let inner = self.inner.lock().await;
+        inner
+            .tokens
+            .iter()
+            .find(|t| !t.revoked && t.token == presented_token)
+            .cloned()
     }
 
     pub async fn persist_tokens(&self, tokens: &[StoredToken]) {
@@ -392,12 +588,21 @@ impl BridgeState {
             let _ = save_json_0600(&path, &salts_snapshot);
         }
 
-        let extra_secrets: Vec<String> = self.config.sluice_api_key.iter().cloned().collect();
+        let mut extra_secrets: Vec<String> = self.config.sluice_api_key.iter().cloned().collect();
+        for tok in &inner.tokens {
+            if !tok.revoked
+                && let Some(key) = &tok.upstream_api_key
+                && !key.is_empty()
+            {
+                extra_secrets.push(key.clone());
+            }
+        }
         let custom_terms = self.config.custom_mask_terms.clone();
         let masker = inner
             .maskers
             .entry(session_key.to_string())
-            .or_insert_with(|| SessionMasker::from_hex_salt(&salt_hex, custom_terms, extra_secrets));
+            .or_insert_with(|| SessionMasker::from_hex_salt(&salt_hex, custom_terms, extra_secrets.clone()));
+        masker.add_extra_secrets(&extra_secrets);
         let count = masker.mask_json(payload);
         let map = masker.snapshot_map();
         (count, map)
@@ -469,6 +674,20 @@ pub fn api_error(status: StatusCode, code: &str, message: &str) -> Response {
         .into_response()
 }
 
+pub fn api_error_with_interval(status: StatusCode, code: &str, message: &str, interval: f64) -> Response {
+    (
+        status,
+        Json(json!({
+            "error": {
+                "code": code,
+                "message": message,
+            },
+            "interval": interval,
+        })),
+    )
+        .into_response()
+}
+
 pub fn etag_string(version: u64) -> String {
     format!("\"{version}\"")
 }
@@ -492,4 +711,47 @@ pub fn default_user_json() -> Value {
 
 pub fn is_expired(expires_at_unix: i64) -> bool {
     now_unix_secs() > expires_at_unix
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolved_portal_url_respects_auth_modes() {
+        let mut cfg = BridgeConfig::default();
+        assert_eq!(cfg.resolved_portal_url(), None);
+
+        cfg.portal_url = Some("https://portal.sluice.test/".to_string());
+        assert_eq!(
+            cfg.resolved_portal_url(),
+            Some("https://portal.sluice.test".to_string())
+        );
+
+        cfg.auth_mode = AuthMode::Local;
+        assert_eq!(cfg.resolved_portal_url(), None);
+
+        cfg.portal_url = None;
+        cfg.auth_mode = AuthMode::Portal;
+        cfg.sluice_url = "https://gw.sluice.test/".to_string();
+        assert_eq!(cfg.resolved_portal_url(), Some("https://gw.sluice.test".to_string()));
+    }
+
+    #[test]
+    fn legacy_stored_token_deserializes_with_defaults() {
+        let raw = json!({
+            "id": "tok_1",
+            "token": "nxp_sluice_abc",
+            "label": "Sluice",
+            "kind": "cli",
+            "created_at": "2026-12-03T00:00:00Z",
+            "revoked": false
+        });
+        let tok: StoredToken = serde_json::from_value(raw).expect("legacy stored token");
+        assert_eq!(tok.upstream_api_key, None);
+        assert_eq!(tok.username, None);
+        assert_eq!(tok.tenant_name, None);
+        assert_eq!(tok.channel_id, None);
+        assert_eq!(tok.auth_source, None);
+    }
 }

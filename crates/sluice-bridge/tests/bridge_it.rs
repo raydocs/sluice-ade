@@ -11,7 +11,7 @@ use bytes::Bytes;
 use futures::stream;
 use nexus_client::{Client, ClientOptions, device, sse};
 use serde_json::{Value, json};
-use sluice_bridge::{BridgeConfig, BridgeState, router};
+use sluice_bridge::{AuthMode, BridgeConfig, BridgeState, router};
 
 #[derive(Clone, Default)]
 struct MockUpstream {
@@ -176,6 +176,7 @@ async fn spawn_bridge(sluice_url: String, state_dir: std::path::PathBuf) -> Stri
         privacy_mask: true,
         custom_mask_terms: vec!["SecretProjectCodename".to_string()],
         auto_approve: false,
+        ..BridgeConfig::default()
     };
     let state = BridgeState::new(cfg).expect("bridge state");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bridge bind");
@@ -652,4 +653,326 @@ async fn sluice_usage_limits_quota_and_enforcement() {
     }
 
     let _ = std::fs::remove_dir_all(&temp_dir);
+}
+
+#[derive(Clone, Default)]
+struct MockPortalState {
+    poll_step: Arc<Mutex<u32>>,
+    mode: Arc<Mutex<String>>,
+    redeemed: Arc<Mutex<bool>>,
+    seen_start_devices: Arc<Mutex<Vec<String>>>,
+    seen_poll_count: Arc<Mutex<u32>>,
+    seen_gateway_keys: Arc<Mutex<Vec<String>>>,
+    seen_masked_bodies: Arc<Mutex<Vec<Value>>>,
+}
+
+async fn portal_device_start(State(st): State<MockPortalState>, Json(body): Json<Value>) -> Response {
+    let dev = body.get("device").and_then(Value::as_str).unwrap_or("").to_string();
+    st.seen_start_devices.lock().expect("lock").push(dev);
+    Json(json!({
+        "user_code": "4WMK-3B7Q",
+        "device_code": "up_dev_secret_999",
+        "verify_url": "/portal/device",
+        "verify_url_complete": "/portal/device?code=4WMK-3B7Q",
+        "interval": 5,
+        "expires_in": 600,
+    }))
+    .into_response()
+}
+
+async fn portal_device_poll(State(st): State<MockPortalState>, Json(body): Json<Value>) -> Response {
+    let mut polls = st.seen_poll_count.lock().expect("lock");
+    *polls += 1;
+    drop(polls);
+
+    assert_eq!(
+        body.get("device_code").and_then(Value::as_str),
+        Some("up_dev_secret_999")
+    );
+    let mode = st.mode.lock().expect("lock").clone();
+    match mode.as_str() {
+        "denied" => return Json(json!({ "status": "denied" })).into_response(),
+        "expired" => return (StatusCode::NOT_FOUND, Json(json!({ "error": "expired" }))).into_response(),
+        _ => {}
+    }
+
+    let mut redeemed = st.redeemed.lock().expect("lock");
+    if *redeemed {
+        return (StatusCode::NOT_FOUND, Json(json!({ "error": "already redeemed" }))).into_response();
+    }
+    let mut step = st.poll_step.lock().expect("lock");
+    *step += 1;
+    match *step {
+        1 => Json(json!({ "status": "pending" })).into_response(),
+        2 => {
+            let mut resp = (
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(json!({ "status": "slow_down", "error": "轮询过快" })),
+            )
+                .into_response();
+            resp.headers_mut().insert("retry-after", HeaderValue::from_static("6"));
+            resp
+        }
+        _ => {
+            *redeemed = true;
+            Json(json!({
+                "status": "approved",
+                "raw": "sk-ap-portal-user-secret-123",
+                "key": { "id": 7, "name": "sluice-mac" },
+                "username": "alice",
+                "channel": { "id": 42, "name": "Pro Pool" },
+                "mode": "carpool",
+            }))
+            .into_response()
+        }
+    }
+}
+
+async fn portal_gw_messages(
+    State(st): State<MockPortalState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let key = headers
+        .get("x-api-key")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    st.seen_gateway_keys.lock().expect("lock").push(key);
+    st.seen_masked_bodies.lock().expect("lock").push(body.clone());
+    let text = body["messages"][0]["content"].as_str().unwrap_or("");
+    let sse = format!(
+        "data: {{\"type\":\"content_block_delta\",\"delta\":{{\"text\":\"{}\"}}}}\n\n",
+        text.replace('"', "\\\"")
+    );
+    let mut resp = Response::new(Body::from(sse));
+    resp.headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+    resp
+}
+
+async fn portal_gw_oauth_usage(State(st): State<MockPortalState>, headers: HeaderMap) -> Response {
+    let key = headers
+        .get("x-api-key")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    st.seen_gateway_keys.lock().expect("lock").push(key);
+    Json(json!({
+        "limits": [
+            { "kind": "session", "group": "g1", "percent": 22.5, "resets_at": "2026-12-03T18:00:00Z", "is_active": true }
+        ],
+        "extra_usage": { "is_enabled": false, "spend_limit_reached": false }
+    }))
+    .into_response()
+}
+
+async fn spawn_mock_portal_and_gateway(mode: &str) -> (String, MockPortalState) {
+    let st = MockPortalState::default();
+    *st.mode.lock().expect("lock") = mode.to_string();
+    let app = Router::new()
+        .route("/portal/api/device/start", post(portal_device_start))
+        .route("/portal/api/device/poll", post(portal_device_poll))
+        .route("/v1/messages", post(portal_gw_messages))
+        .route("/api/oauth/usage", get(portal_gw_oauth_usage))
+        .route("/v1/models", get(mock_models))
+        .with_state(st.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("portal bind");
+    let addr = listener.local_addr().expect("portal addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (format!("http://{addr}"), st)
+}
+
+#[tokio::test]
+async fn portal_device_login_issues_per_user_key_and_identity() {
+    let temp_dir = std::env::temp_dir().join(format!("sluice-portal-it-{}", uuid::Uuid::new_v4()));
+    let (portal_url, mock_portal) = spawn_mock_portal_and_gateway("happy").await;
+
+    let cfg = BridgeConfig {
+        sluice_url: portal_url.clone(),
+        portal_url: Some(portal_url.clone()),
+        auth_mode: AuthMode::Auto,
+        sluice_api_key: None,
+        listen_addr: "127.0.0.1:0".to_string(),
+        public_url: None,
+        state_dir: temp_dir.clone(),
+        privacy_mask: true,
+        custom_mask_terms: Vec::new(),
+        auto_approve: false,
+    };
+    let state = BridgeState::new(cfg).expect("bridge state");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bridge bind");
+    let addr = listener.local_addr().expect("bridge addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router(state)).await;
+    });
+    let bridge_url = format!("http://{addr}");
+
+    let raw_http = reqwest::Client::new();
+    let health: Value = raw_http
+        .get(format!("{bridge_url}/healthz"))
+        .send()
+        .await
+        .expect("healthz")
+        .json()
+        .await
+        .expect("health json");
+    assert_eq!(health["ok"], true);
+    assert_eq!(health["authMode"], "portal");
+    assert_eq!(health["portalConfigured"], true);
+
+    let unauth = Client::new(ClientOptions::new(&bridge_url));
+    let started = device::start(&unauth, "sluice@macbook", None, &bridge_url)
+        .await
+        .expect("start portal device");
+    assert_eq!(started.user_code, "4WMK-3B7Q");
+    assert!(started.device_code.starts_with("dev_"));
+    assert_ne!(started.device_code, "up_dev_secret_999");
+    assert_eq!(started.link, format!("{portal_url}/portal/device?code=4WMK-3B7Q"));
+    assert_eq!(started.interval, 5.0);
+
+    // Poll 1 -> pending
+    let r1 = unauth
+        .post(device::TOKEN_PATH, device::token_body(&started.device_code))
+        .await;
+    assert!(matches!(device::classify(r1, 5.0, false), device::Poll::Pending));
+
+    // Poll 2 -> 429 Retry-After: 6 -> SlowDown(6.0)
+    let r2 = unauth
+        .post(device::TOKEN_PATH, device::token_body(&started.device_code))
+        .await;
+    assert!(matches!(device::classify(r2, 5.0, false), device::Poll::SlowDown(s) if (s - 6.0).abs() < 0.01));
+
+    // Poll 3 -> approved -> local nxp_sluice_* token with alice / Pro Pool
+    let r3 = unauth
+        .post(device::TOKEN_PATH, device::token_body(&started.device_code))
+        .await;
+    let device::Poll::Granted(granted_raw) = device::classify(r3, 6.0, false) else {
+        panic!("expected Poll::Granted on poll 3");
+    };
+    let grant = device::Grant::from_answer(&granted_raw);
+    assert!(grant.token.starts_with("nxp_sluice_"));
+    assert_eq!(grant.user["name"], "alice");
+    assert_eq!(grant.tenant["name"], "Pro Pool");
+
+    // Poll 4 -> idempotent local cache (does NOT hit upstream 404)
+    let r4 = unauth
+        .post(device::TOKEN_PATH, device::token_body(&started.device_code))
+        .await
+        .expect("cached repoll");
+    assert_eq!(r4["access_token"], grant.token);
+    assert_eq!(*mock_portal.seen_poll_count.lock().expect("lock"), 3);
+
+    // Identity endpoints & token list (must never leak raw upstream key)
+    let authed = Client::new(ClientOptions {
+        api_key: Some(grant.token.clone()),
+        ..ClientOptions::new(&bridge_url)
+    });
+    let whoami = authed.get(nexus_client::devices::WHOAMI).await.expect("whoami");
+    assert_eq!(whoami["name"], "alice");
+    assert_eq!(whoami["authSource"], "portal");
+
+    let tenant = authed.get(nexus_client::account::TENANT).await.expect("tenant");
+    assert_eq!(tenant["user"]["name"], "alice");
+    assert_eq!(tenant["tenant"]["name"], "Pro Pool");
+
+    let tokens_json = authed.get("/v1/auth/tokens").await.expect("list tokens");
+    let tokens_str = serde_json::to_string(&tokens_json).expect("serialize");
+    assert!(!tokens_str.contains("sk-ap-portal-user-secret-123"));
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(temp_dir.join("tokens.json"))
+            .expect("tokens.json")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    // Usage & inference forward user's approved raw key, and privacy masker scrubs it if echoed
+    let sluice_usage = authed.get("/v1/sluice/usage?refresh=1").await.expect("sluice usage");
+    assert_eq!(sluice_usage["source"], "sluice_oauth_usage");
+    assert_eq!(sluice_usage["windows"][0]["usedPercent"], 22.5);
+
+    let msg_resp = raw_http
+        .post(format!("{bridge_url}/v1/anthropic/v1/messages"))
+        .bearer_auth(&grant.token)
+        .json(&json!({
+            "model": "claude-sonnet-4-6",
+            "stream": true,
+            "messages": [{ "role": "user", "content": "leak check sk-ap-portal-user-secret-123 end" }]
+        }))
+        .send()
+        .await
+        .expect("anthropic msg");
+    assert_eq!(msg_resp.status(), 200);
+    let _ = msg_resp.bytes().await.expect("bytes");
+
+    let seen_keys = mock_portal.seen_gateway_keys.lock().expect("lock").clone();
+    assert!(seen_keys.iter().all(|k| k == "sk-ap-portal-user-secret-123"));
+    assert!(seen_keys.len() >= 2);
+    let masked_bodies = mock_portal.seen_masked_bodies.lock().expect("lock").clone();
+    let forwarded = serde_json::to_string(&masked_bodies).expect("json");
+    assert!(!forwarded.contains("sk-ap-portal-user-secret-123"));
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}
+
+#[tokio::test]
+async fn portal_device_login_handles_denied_expired_and_auth_mode_fallback() {
+    // 1. Denied + AuthMode::Portal fallback to sluice_url without explicit portal_url
+    let temp_denied = std::env::temp_dir().join(format!("sluice-portal-deny-{}", uuid::Uuid::new_v4()));
+    let (portal_denied, _) = spawn_mock_portal_and_gateway("denied").await;
+    let state_denied = BridgeState::new(BridgeConfig {
+        sluice_url: portal_denied,
+        portal_url: None,
+        auth_mode: AuthMode::Portal,
+        state_dir: temp_denied.clone(),
+        ..BridgeConfig::default()
+    })
+    .expect("denied state");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router(state_denied)).await;
+    });
+    let client_denied = Client::new(ClientOptions::new(&format!("http://{addr}")));
+    let started = device::start(&client_denied, "deny-test", None, &format!("http://{addr}"))
+        .await
+        .expect("start deny");
+    let res = client_denied
+        .post(device::TOKEN_PATH, device::token_body(&started.device_code))
+        .await;
+    assert!(matches!(device::classify(res, 5.0, false), device::Poll::Denied));
+
+    // 2. Expired (404 upstream)
+    let temp_exp = std::env::temp_dir().join(format!("sluice-portal-exp-{}", uuid::Uuid::new_v4()));
+    let (portal_exp, _) = spawn_mock_portal_and_gateway("expired").await;
+    let state_exp = BridgeState::new(BridgeConfig {
+        sluice_url: portal_exp.clone(),
+        portal_url: Some(portal_exp),
+        state_dir: temp_exp.clone(),
+        ..BridgeConfig::default()
+    })
+    .expect("exp state");
+    let listener2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind2");
+    let addr2 = listener2.local_addr().expect("addr2");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener2, router(state_exp)).await;
+    });
+    let client_exp = Client::new(ClientOptions::new(&format!("http://{addr2}")));
+    let started_exp = device::start(&client_exp, "exp-test", None, &format!("http://{addr2}"))
+        .await
+        .expect("start exp");
+    let res_exp = client_exp
+        .post(device::TOKEN_PATH, device::token_body(&started_exp.device_code))
+        .await;
+    assert!(matches!(device::classify(res_exp, 5.0, false), device::Poll::Expired));
+
+    let _ = std::fs::remove_dir_all(&temp_denied);
+    let _ = std::fs::remove_dir_all(&temp_exp);
 }

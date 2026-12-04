@@ -2,12 +2,14 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 use sluice_bridge::store::default_state_dir;
-use sluice_bridge::{BridgeConfig, serve};
+use sluice_bridge::{AuthMode, BridgeConfig, serve};
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FileConfig {
     sluice_url: Option<String>,
+    portal_url: Option<String>,
+    auth_mode: Option<String>,
     sluice_api_key: Option<String>,
     listen_addr: Option<String>,
     public_url: Option<String>,
@@ -46,6 +48,14 @@ async fn main() {
     if let Some(url) = env_nonempty("SLUICE_URL").or(file_cfg.sluice_url) {
         cfg.sluice_url = url;
     }
+    if let Some(portal_url) = env_nonempty("SLUICE_PORTAL_URL").or(file_cfg.portal_url) {
+        cfg.portal_url = Some(portal_url);
+    }
+    if let Some(raw_mode) = env_nonempty("SLUICE_AUTH_MODE").or(file_cfg.auth_mode)
+        && let Some(mode) = AuthMode::parse(&raw_mode)
+    {
+        cfg.auth_mode = mode;
+    }
     if let Some(key) = env_nonempty("SLUICE_API_KEY").or(file_cfg.sluice_api_key) {
         cfg.sluice_api_key = Some(key);
     }
@@ -72,10 +82,14 @@ async fn main() {
         cfg.auto_approve = auto;
     }
 
+    let resolved_portal = cfg.resolved_portal_url();
+    let auth_label = if resolved_portal.is_some() { "portal" } else { "local" };
     eprintln!(
-        "sluice-bridge listening on http://{} (upstream: {}, privacy_mask: {}, state: {})",
+        "sluice-bridge listening on http://{} (upstream: {}, auth: {}, portal: {}, privacy_mask: {}, state: {})",
         cfg.listen_addr,
         cfg.sluice_url,
+        auth_label,
+        resolved_portal.as_deref().unwrap_or("disabled"),
         cfg.privacy_mask,
         cfg.state_dir.display()
     );

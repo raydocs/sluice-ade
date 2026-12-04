@@ -44,6 +44,15 @@ cargo build -p sluice-bridge -p nexus-cli -p nexus-desktop-gpui --locked --profi
 Start the local Sluice bridge daemon (listens on loopback and persists state in `~/.sluice` with `0700`/`0600` permissions):
 
 ```sh
+# Local dev mode (loopback /device approval or auto-approve):
+SLUICE_BRIDGE_LISTEN="127.0.0.1:3188" \
+SLUICE_STATE_DIR="$HOME/.sluice" \
+  ./target/fast/sluice-bridge
+
+# Connect to a hosted Sluice gateway + Portal browser login/signup:
+SLUICE_URL="https://gw.example.com" \
+SLUICE_PORTAL_URL="https://app.example.com" \
+SLUICE_AUTH_MODE="portal" \
 SLUICE_BRIDGE_LISTEN="127.0.0.1:3188" \
 SLUICE_STATE_DIR="$HOME/.sluice" \
   ./target/fast/sluice-bridge
@@ -60,7 +69,7 @@ CEF_PATH="$HOME/.cache/nexus-cef" \
 SLUICE_URL="http://127.0.0.1:3188" ./target/fast/sluice auth login
 ```
 
-Sluice prefers `SLUICE_*` environment variables (`SLUICE_URL`, `SLUICE_CONFIG`, `SLUICE_API_KEY`, `SLUICE_STATE_DIR`) and accepts legacy `NEXUS_*` fallbacks when present.
+Sluice prefers `SLUICE_*` environment variables (`SLUICE_URL`, `SLUICE_PORTAL_URL`, `SLUICE_AUTH_MODE`, `SLUICE_CONFIG`, `SLUICE_API_KEY`, `SLUICE_STATE_DIR`) and accepts legacy `NEXUS_*` fallbacks when present. `~/.sluice/bridge.json` also accepts `sluiceUrl`, `portalUrl`, `authMode` (`auto` | `portal` | `local`), and `autoApprove`.
 
 ## Features
 
