@@ -729,6 +729,189 @@ fn rfc3339_ms(time: &str) -> Option<i64> {
     Some(seconds * 1000 + millis)
 }
 
+/// Parse a Sluice node `/api/oauth/usage` JSON payload into [`PlanUsage`].
+pub fn parse_sluice_claude_usage(host: &str, body: &Value) -> PlanUsage {
+    let mut limits = Vec::new();
+    if let Some(items) = body.get("limits").and_then(Value::as_array) {
+        for item in items {
+            let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
+            let Some(percent) = item.get("percent").and_then(Value::as_f64) else {
+                continue;
+            };
+            if !percent.is_finite() {
+                continue;
+            }
+            let resets_at = item.get("resets_at").and_then(Value::as_str).and_then(rfc3339_ms);
+            let (label, models) = match kind {
+                "session" => ("Session".to_string(), Vec::new()),
+                "weekly_all" => ("Weekly".to_string(), Vec::new()),
+                "weekly_scoped" => {
+                    let model = item
+                        .get("scope")
+                        .and_then(|s| s.get("model"))
+                        .and_then(|m| m.get("display_name"))
+                        .and_then(Value::as_str)
+                        .or_else(|| item.get("group").and_then(Value::as_str))
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("Model");
+                    (format!("Weekly · {model}"), vec![model.to_string()])
+                }
+                _ => continue,
+            };
+            limits.push(Limit {
+                models,
+                label,
+                used_percent: percent.clamp(0.0, 100.0),
+                resets_at,
+            });
+        }
+    }
+    if limits.is_empty() {
+        for (key, label) in [("five_hour", "Session"), ("seven_day", "Weekly")] {
+            let Some(entry) = body.get(key).and_then(Value::as_object) else {
+                continue;
+            };
+            let Some(utilization) = entry.get("utilization").and_then(Value::as_f64) else {
+                continue;
+            };
+            if !utilization.is_finite() {
+                continue;
+            }
+            let resets_at = entry.get("resets_at").and_then(Value::as_str).and_then(rfc3339_ms);
+            limits.push(Limit {
+                models: Vec::new(),
+                label: label.to_string(),
+                used_percent: utilization.clamp(0.0, 100.0),
+                resets_at,
+            });
+        }
+    }
+    PlanUsage {
+        agent: SessionAgent::Claude,
+        account: None,
+        email: Some(host.to_string()),
+        plan: Some("Sluice Node".to_string()),
+        signed_in: true,
+        active: true,
+        limits,
+        resets: None,
+        error: None,
+        google_cloud: false,
+        unavailable: false,
+        source: PlanSource::Live,
+        fetched_at: None,
+    }
+}
+
+/// Parse a Sluice node `/v1/usage` (Codex-compatible) JSON payload into [`PlanUsage`].
+pub fn parse_sluice_codex_usage(host: &str, body: &Value) -> PlanUsage {
+    let mut limits = Vec::new();
+    if let Some(rate_limit) = body.get("rate_limit").and_then(Value::as_object) {
+        if let Some(primary) = rate_limit.get("primary_window").and_then(Value::as_object)
+            && let Some(used_percent) = primary.get("used_percent").and_then(Value::as_f64)
+            && used_percent.is_finite()
+        {
+            let window_mins = primary
+                .get("limit_window_seconds")
+                .and_then(Value::as_i64)
+                .map(|secs| secs / 60);
+            let resets_at = primary
+                .get("reset_at")
+                .and_then(Value::as_i64)
+                .filter(|secs| *secs > 0)
+                .map(|secs| secs * 1000);
+            limits.push(Limit {
+                models: Vec::new(),
+                label: window_label(window_mins),
+                used_percent: used_percent.clamp(0.0, 100.0),
+                resets_at,
+            });
+        }
+        if let Some(secondary) = rate_limit.get("secondary_window").and_then(Value::as_object)
+            && let Some(used_percent) = secondary.get("used_percent").and_then(Value::as_f64)
+            && used_percent.is_finite()
+        {
+            let window_mins = secondary
+                .get("limit_window_seconds")
+                .and_then(Value::as_i64)
+                .map(|secs| secs / 60);
+            let resets_at = secondary
+                .get("reset_at")
+                .and_then(Value::as_i64)
+                .filter(|secs| *secs > 0)
+                .map(|secs| secs * 1000);
+            limits.push(Limit {
+                models: Vec::new(),
+                label: window_label(window_mins.or(Some(10_080))),
+                used_percent: used_percent.clamp(0.0, 100.0),
+                resets_at,
+            });
+        }
+    }
+    PlanUsage {
+        agent: SessionAgent::Codex,
+        account: None,
+        email: Some(host.to_string()),
+        plan: Some("Sluice Node".to_string()),
+        signed_in: true,
+        active: true,
+        limits,
+        resets: None,
+        error: None,
+        google_cloud: false,
+        unavailable: false,
+        source: PlanSource::Live,
+        fetched_at: None,
+    }
+}
+
+/// Query a direct Sluice node gateway for usage limits (`<base_url>/api/oauth/usage` or `/v1/usage`).
+pub async fn sluice_usage(base_url: &str, api_key: &str, agent: SessionAgent) -> PlanUsage {
+    let trimmed = base_url.trim().trim_end_matches('/');
+    let host = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .unwrap_or(trimmed);
+    let path = match agent {
+        SessionAgent::Codex => "/v1/usage",
+        _ => "/api/oauth/usage",
+    };
+    let url = format!("{trimmed}{path}");
+    nexus_client::install_tls();
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .no_proxy()
+        .build()
+    {
+        Ok(c) => c,
+        Err(err) => return PlanUsage::failed(agent, None, err.to_string()),
+    };
+    let mut req = client.get(&url);
+    if !api_key.trim().is_empty() {
+        req = req.header("x-api-key", api_key).bearer_auth(api_key);
+    }
+    let resp = match req.send().await {
+        Ok(r) => r,
+        Err(err) => return PlanUsage::failed(agent, None, err.to_string()),
+    };
+    if !resp.status().is_success() {
+        return PlanUsage::failed(agent, None, format!("HTTP {}", resp.status().as_u16()));
+    }
+    let bytes = match resp.bytes().await {
+        Ok(b) => b,
+        Err(err) => return PlanUsage::failed(agent, None, err.to_string()),
+    };
+    let body: Value = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(err) => return PlanUsage::failed(agent, None, err.to_string()),
+    };
+    match agent {
+        SessionAgent::Codex => parse_sluice_codex_usage(host, &body),
+        _ => parse_sluice_claude_usage(host, &body),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1165,5 +1348,55 @@ mod tests {
             Some(("3".into(), json!({"error": "no"})))
         );
         assert_eq!(codex_answer(&json!({"method": "account/updated", "params": {}})), None);
+    }
+
+    #[tokio::test]
+    async fn reads_sluice_node_claude_and_codex_usage() {
+        let claude_json = json!({
+            "limits": [
+                { "kind": "session", "percent": 18.0, "resets_at": "2026-12-03T18:00:00Z" },
+                { "kind": "weekly_all", "percent": 40.0, "resets_at": "2026-12-08T00:00:00Z" },
+                { "kind": "weekly_scoped", "percent": 12.0, "resets_at": "2026-12-08T00:00:00Z", "scope": { "model": { "display_name": "Opus" } } }
+            ]
+        });
+        let claude_plan = parse_sluice_claude_usage("node.sluice.test", &claude_json);
+        assert_eq!(claude_plan.plan.as_deref(), Some("Sluice Node"));
+        assert_eq!(claude_plan.email.as_deref(), Some("node.sluice.test"));
+        assert_eq!(claude_plan.limits.len(), 3);
+        assert_eq!(claude_plan.limits[0].label, "Session");
+        assert_eq!(claude_plan.limits[2].label, "Weekly · Opus");
+
+        let codex_json = json!({
+            "rate_limit": {
+                "primary_window": { "used_percent": 22.0, "limit_window_seconds": 18000, "reset_at": 1_796_340_000 },
+                "secondary_window": { "used_percent": 55.0, "limit_window_seconds": 604800, "reset_at": 1_796_740_000 }
+            }
+        });
+        let codex_plan = parse_sluice_codex_usage("node.sluice.test", &codex_json);
+        assert_eq!(codex_plan.limits.len(), 2);
+        assert_eq!(codex_plan.limits[0].label, "Session");
+        assert_eq!(codex_plan.limits[1].label, "Weekly");
+        assert_eq!(codex_plan.limits[0].resets_at, Some(1_796_340_000_000));
+
+        // Live HTTP mock roundtrip using a single-request TCP listener (zero new crates needed).
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let body_str = claude_json.to_string();
+        tokio::spawn(async move {
+            if let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0_u8; 1024];
+                let _ = tokio::io::AsyncReadExt::read(&mut sock, &mut buf).await;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body_str.len(),
+                    body_str
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+        let live = sluice_usage(&format!("http://{addr}"), "sk-test", SessionAgent::Claude).await;
+        assert_eq!(live.error, None);
+        assert_eq!(live.plan.as_deref(), Some("Sluice Node"));
+        assert_eq!(live.limits.len(), 3);
     }
 }

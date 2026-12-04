@@ -1342,35 +1342,91 @@ impl Workspace {
     /// left, and its number. Hover names each shared limit and its reset; a click opens the usage popover in place
     /// (`usage_meter.rs`). A plan it cannot read leaves the donut hollow, and the hover says why.
     pub(super) fn render_usage_donut(&self, palette: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        use nexus_workbench::allowance::{self, LOW_ALLOWANCE, Source};
+        use nexus_workbench::allowance::{self, Allowance, LOW_ALLOWANCE, Source};
         let (source, read, _) = self.composer_plan()?;
         let nexus = source == Source::Nexus;
         let now = crate::code::now_ms();
         let model = self.composer_model();
-        let shown = match read {
-            PlanRead::Read(plan) => five_hour(plan, model.as_deref(), now),
-            _ => None,
-        };
-        let tightest = match read {
-            PlanRead::Read(plan) => allowance::limiting_for(plan, model.as_deref(), now),
-            _ => None,
-        };
-        let low = tightest.is_some_and(|tightest| tightest.left <= LOW_ALLOWANCE);
-        let hint = if nexus {
-            "Nexus Gateway usage for the selected organization. Provider plan allowances are separate.".to_string()
+        let sluice_quota = if nexus {
+            self.org_scope
+                .spend
+                .as_ref()
+                .and_then(super::usage_meter::parse_sluice_quota)
         } else {
-            usage_hint(source, read, now)
+            None
         };
-        let mark = if nexus {
-            Icon::new(Lucide::Gauge).size(px(14.)).into_any_element()
+
+        let (hint, mark, text) = if let Some(ref quota) = sluice_quota {
+            let plan = super::usage_meter::sluice_plan_view(quota);
+            if !quota.limits.is_empty() {
+                let tightest = allowance::limiting(Some(&plan), now);
+                let shown = plan
+                    .limits
+                    .iter()
+                    .find(|limit| limit.label == "Session")
+                    .and_then(|limit| allowance::left(limit).map(|left| (left, limit.resets_at)))
+                    .or_else(|| tightest.map(|t| (t.left, t.limit.resets_at)));
+                let low = tightest.is_some_and(|t| t.left <= LOW_ALLOWANCE);
+                let mut lines = vec![format!("Sluice Node Gateway ({})", quota.upstream_host)];
+                for limit in &plan.limits {
+                    if let Some(left) = allowance::left(limit) {
+                        let reset = if limit.resets_at.is_some_and(|at| at <= now) {
+                            "Resetting…".to_string()
+                        } else {
+                            allowance::reset_text(&Allowance { limit, left }, now, &chrono::Local)
+                        };
+                        lines.push(format!(
+                            "{}: {left}% left. {reset}",
+                            allowance::limit_label(&limit.label)
+                        ));
+                    }
+                }
+                let text = shown.map(|(left, resets_at)| match resets_at {
+                    Some(at) if low => format!("{left}% · {}", allowance::resets_in(at, now)),
+                    _ => format!("{left}%"),
+                });
+                (
+                    lines.join("\n"),
+                    usage_donut(shown.map(|(left, _)| left), low, palette).into_any_element(),
+                    text,
+                )
+            } else {
+                (
+                    format!(
+                        "Sluice Node Gateway ({}) · Click to inspect node quota and monthly limits.",
+                        quota.upstream_host
+                    ),
+                    Icon::new(Lucide::Gauge).size(px(14.)).into_any_element(),
+                    None,
+                )
+            }
         } else {
-            usage_donut(shown.map(|shown| shown.left), low, palette).into_any_element()
+            let shown = match read {
+                PlanRead::Read(plan) => five_hour(plan, model.as_deref(), now),
+                _ => None,
+            };
+            let tightest = match read {
+                PlanRead::Read(plan) => allowance::limiting_for(plan, model.as_deref(), now),
+                _ => None,
+            };
+            let low = tightest.is_some_and(|tightest| tightest.left <= LOW_ALLOWANCE);
+            let hint = if nexus {
+                "Nexus Gateway usage for the selected organization. Provider plan allowances are separate.".to_string()
+            } else {
+                usage_hint(source, read, now)
+            };
+            let mark = if nexus {
+                Icon::new(Lucide::Gauge).size(px(14.)).into_any_element()
+            } else {
+                usage_donut(shown.map(|shown| shown.left), low, palette).into_any_element()
+            };
+            // Low, the number says when it comes back: `8% · 41 min`.
+            let text = shown.map(|shown| match shown.limit.resets_at {
+                Some(at) if low => format!("{}% · {}", shown.left, allowance::resets_in(at, now)),
+                _ => format!("{}%", shown.left),
+            });
+            (hint, mark, text)
         };
-        // Low, the number says when it comes back: `8% · 41 min`.
-        let text = shown.map(|shown| match shown.limit.resets_at {
-            Some(at) if low => format!("{}% · {}", shown.left, allowance::resets_in(at, now)),
-            _ => format!("{}%", shown.left),
-        });
         let open = self.overlay.usage_meter();
         let gauge = h_flex()
             .id("usage-donut")
@@ -1409,13 +1465,41 @@ impl Workspace {
 
     /// The usage warning over the composer, on Home and in a session's dock.
     pub(super) fn render_usage_warning(&self, palette: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        use nexus_workbench::allowance::{self, Reading};
-        let (source, Reading::Read(Some(remaining)), limited) = self.composer_allowance()? else {
+        use nexus_workbench::allowance::{self, Reading, Source};
+        let (source, reading, limited) = self.composer_allowance()?;
+        let now = crate::code::now_ms();
+        let (title_text, reset_line, dest_page) = if source == Source::Nexus
+            && !limited
+            && let Some(quota) = self
+                .org_scope
+                .spend
+                .as_ref()
+                .and_then(super::usage_meter::parse_sluice_quota)
+        {
+            let plan = super::usage_meter::sluice_plan_view(&quota);
+            let remaining = allowance::limiting(Some(&plan), now)?;
+            if !allowance::warns(Some(&remaining), limited) {
+                return None;
+            }
+            let label = allowance::limit_label(&remaining.limit.label).to_lowercase();
+            let title = if remaining.left == 0 {
+                format!("Your Sluice node {label} is used up")
+            } else {
+                format!("{}% left in your Sluice node {label}", remaining.left)
+            };
+            let reset = allowance::reset_text(&remaining, now, &chrono::Local);
+            (title, reset, crate::pages::PageId::Usage)
+        } else if let Reading::Read(Some(remaining)) = reading
+            && allowance::warns(Some(&remaining), limited)
+        {
+            (
+                allowance::warning(source, &remaining),
+                allowance::reset_text(&remaining, now, &chrono::Local),
+                crate::pages::PageId::Subscriptions,
+            )
+        } else {
             return None;
         };
-        if !allowance::warns(Some(&remaining), limited) {
-            return None;
-        }
         Some(
             h_flex()
                 .w_full()
@@ -1427,19 +1511,15 @@ impl Workspace {
                 .bg(palette.raised)
                 .text_size(px(12.))
                 .child(Icon::new(Lucide::CircleAlert).size(px(15.)))
-                .child(v_flex().flex_1().child(allowance::warning(source, &remaining)).child(
-                    div().text_color(palette.muted).child(allowance::reset_text(
-                        &remaining,
-                        crate::code::now_ms(),
-                        &chrono::Local,
-                    )),
-                ))
                 .child(
-                    super::code_dock::action_button("plan-view-usage", None, "View usage", false, palette).on_click(
-                        cx.listener(|this, _, window, cx| {
-                            this.open_native(crate::pages::PageId::Subscriptions, window, cx)
-                        }),
-                    ),
+                    v_flex()
+                        .flex_1()
+                        .child(title_text)
+                        .child(div().text_color(palette.muted).child(reset_line)),
+                )
+                .child(
+                    super::code_dock::action_button("plan-view-usage", None, "View usage", false, palette)
+                        .on_click(cx.listener(move |this, _, window, cx| this.open_native(dest_page, window, cx))),
                 )
                 .into_any_element(),
         )

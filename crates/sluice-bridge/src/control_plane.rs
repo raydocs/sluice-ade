@@ -8,6 +8,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::quota;
 use crate::state::{
     AgentSessionRecord, BridgeState, CachedModels, api_error, default_tenant_json, default_user_json, etag_string,
 };
@@ -48,7 +49,8 @@ pub async fn tenants_me(State(state): State<BridgeState>, headers: HeaderMap) ->
             "budgets.manage",
             "provider_keys.manage",
             "members.manage",
-            "policies.manage"
+            "policies.manage",
+            "org.billing"
         ],
         "teams": [
             { "id": "team_default", "slug": "default", "name": "Default" }
@@ -563,21 +565,120 @@ pub async fn record_agent_usage(
     Json(json!({ "ok": true })).into_response()
 }
 
-pub async fn get_spend(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
+#[derive(Debug, Deserialize)]
+pub struct SluiceUsageQuery {
+    pub refresh: Option<u8>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AnalyticsUsageQuery {
+    #[serde(rename = "groupBy")]
+    pub group_by: Option<String>,
+}
+
+fn current_period_and_reset() -> (String, String) {
+    let now = time::OffsetDateTime::now_utc();
+    let year = now.year();
+    let month = u8::from(now.month());
+    let (next_year, next_month) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
+    (
+        format!("{year:04}-{month:02}"),
+        format!("{next_year:04}-{next_month:02}-01T00:00:00Z"),
+    )
+}
+
+fn format_opt_usd(val: Option<f64>) -> Value {
+    match val {
+        Some(v) => Value::String(format!("{v:.6}")),
+        None => Value::Null,
     }
+}
+
+fn parse_optional_usd(body: &Value, decimal_key: &str, num_key: &str) -> Result<Option<f64>, String> {
+    let raw = body.get(decimal_key).or_else(|| body.get(num_key));
+    match raw {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => {
+            let v = n
+                .as_f64()
+                .ok_or_else(|| "Amount must be a finite number.".to_string())?;
+            if !v.is_finite() || v < 0.0 {
+                return Err("Amount must be non-negative.".to_string());
+            }
+            Ok(Some(v))
+        }
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            let v = trimmed
+                .parse::<f64>()
+                .map_err(|_| "Amount must be a valid decimal dollar amount.".to_string())?;
+            if !v.is_finite() || v < 0.0 {
+                return Err("Amount must be non-negative.".to_string());
+            }
+            Ok(Some(v))
+        }
+        Some(_) => Err("Amount must be a decimal string, number, or null.".to_string()),
+    }
+}
+
+fn own_budget_payload(spent: f64, limit: Option<f64>) -> Value {
+    let remaining = limit.map(|l| (l - spent).max(0.0));
+    json!({
+        "limitUsdDecimal": format_opt_usd(limit),
+        "spentUsdDecimal": format!("{spent:.6}"),
+        "reservedUsdDecimal": "0.000000",
+        "remainingUsdDecimal": format_opt_usd(remaining),
+    })
+}
+
+pub async fn get_spend(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
+    let token = match state.authenticate(&headers).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let sluice_quota = quota::fetch_sluice_quota(&state, Some(&token), false).await;
     let inner = state.inner.lock().await;
-    let total = format!("{:.6}", inner.spend.total_usd);
+    let spent = inner.spend.total_usd;
+    let org_budget = inner.limits.org_budget_usd;
+    drop(inner);
+
+    let remaining = org_budget.map(|b| (b - spent).max(0.0));
+    let (period, resets_at) = current_period_and_reset();
+    let spent_str = format!("{spent:.6}");
     Json(json!({
-        "totalUsd": total,
-        "monthUsdDecimal": total,
+        "totalUsd": spent_str,
+        "monthUsdDecimal": spent_str,
+        "periodSpentUsdDecimal": spent_str,
+        "spentUsdDecimal": spent_str,
+        "reservedUsdDecimal": "0.000000",
+        "budgetUsdDecimal": format_opt_usd(org_budget),
+        "remainingUsdDecimal": format_opt_usd(remaining),
+        "budgetPeriod": period,
+        "resetsAt": resets_at,
         "nexusPays": {
             "pays": true,
-            "payer": "credits",
-        }
+            "payer": "sluice_gateway",
+        },
+        "sluiceQuota": sluice_quota,
     }))
     .into_response()
+}
+
+pub async fn get_sluice_usage(
+    State(state): State<BridgeState>,
+    headers: HeaderMap,
+    Query(query): Query<SluiceUsageQuery>,
+) -> Response {
+    let token = match state.authenticate(&headers).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let force = query.refresh.unwrap_or(0) != 0;
+    let snapshot = quota::fetch_sluice_quota(&state, Some(&token), force).await;
+    Json(snapshot).into_response()
 }
 
 pub async fn get_spend_calls(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
@@ -611,14 +712,180 @@ pub async fn get_spend_calls(State(state): State<BridgeState>, headers: HeaderMa
     .into_response()
 }
 
+pub async fn get_analytics_usage(
+    State(state): State<BridgeState>,
+    headers: HeaderMap,
+    Query(query): Query<AnalyticsUsageQuery>,
+) -> Response {
+    if let Err(resp) = state.authenticate(&headers).await {
+        return resp;
+    }
+    let inner = state.inner.lock().await;
+    let total_spent: f64 = inner.spend.calls.iter().map(|c| c.cost_usd).sum();
+    let total_calls = inner.spend.calls.len() as u64;
+    let failed_calls = inner.spend.calls.iter().filter(|c| c.status != "ok").count() as u64;
+    let group_by = query.group_by.as_deref().unwrap_or("model");
+
+    let mut grouped: HashMap<String, (f64, u64, u64)> = HashMap::new();
+    for call in &inner.spend.calls {
+        let key = if group_by == "team" {
+            "default".to_string()
+        } else {
+            call.model.clone()
+        };
+        let entry = grouped.entry(key).or_insert((0.0, 0, 0));
+        entry.0 += call.cost_usd;
+        entry.1 += 1;
+        if call.status != "ok" {
+            entry.2 += 1;
+        }
+    }
+    drop(inner);
+
+    let groups: Vec<Value> = grouped
+        .into_iter()
+        .map(|(key, (spent, calls, failed))| {
+            let label = if group_by == "team" && key == "default" {
+                "Default".to_string()
+            } else {
+                key.clone()
+            };
+            let share = if total_spent > 0.0 {
+                spent / total_spent
+            } else if total_calls > 0 {
+                calls as f64 / total_calls as f64
+            } else {
+                0.0
+            };
+            json!({
+                "key": key,
+                "label": label,
+                "share": share,
+                "spentUsdDecimal": format!("{spent:.6}"),
+                "calls": calls,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "callsByStatus": {
+                    "ok": calls.saturating_sub(failed),
+                    "failed": failed,
+                    "refused": 0,
+                }
+            })
+        })
+        .collect();
+
+    Json(json!({
+        "scope": "org",
+        "totals": {
+            "spentUsdDecimal": format!("{total_spent:.6}"),
+            "calls": total_calls,
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "callsByStatus": {
+                "ok": total_calls.saturating_sub(failed_calls),
+                "failed": failed_calls,
+                "refused": 0,
+            },
+        },
+        "groups": groups,
+        "series": [],
+    }))
+    .into_response()
+}
+
 pub async fn get_budgets(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
     if let Err(resp) = state.authenticate(&headers).await {
         return resp;
     }
+    let inner = state.inner.lock().await;
+    let spent = inner.spend.total_usd;
+    let limits = inner.limits.clone();
+    drop(inner);
+
+    let (period, resets_at) = current_period_and_reset();
+    let (limit, source) = if let Some(own) = limits.person_limit_usd {
+        (Some(own), "own")
+    } else if let Some(def) = limits.person_default_usd {
+        (Some(def), "default")
+    } else {
+        (None, "none")
+    };
+    let remaining = limit.map(|l| (l - spent).max(0.0));
+    let at_limit = limit.is_some_and(|l| spent >= l);
+
     Json(json!({
-        "monthlyUsdDecimal": Value::Null,
-        "personDefaultMonthlyUsdDecimal": Value::Null,
-        "people": [],
+        "period": period,
+        "resetsAt": resets_at,
+        "scope": "org",
+        "canManage": true,
+        "canGrant": true,
+        "personDefault": {
+            "monthlyUsdDecimal": format_opt_usd(limits.person_default_usd),
+        },
+        "people": [{
+            "userId": "usr_sluice_local",
+            "email": "local@sluice.ade",
+            "name": "Sluice User",
+            "role": "owner",
+            "limitUsdDecimal": format_opt_usd(limit),
+            "source": source,
+            "spentUsdDecimal": format!("{spent:.6}"),
+            "reservedUsdDecimal": "0.000000",
+            "remainingUsdDecimal": format_opt_usd(remaining),
+            "atLimit": at_limit,
+            "limitManager": true,
+        }],
+    }))
+    .into_response()
+}
+
+pub async fn post_org_budget(
+    State(state): State<BridgeState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if let Err(resp) = state.authenticate(&headers).await {
+        return resp;
+    }
+    let next_budget = match parse_optional_usd(&body, "budgetUsdDecimal", "budgetUsd") {
+        Ok(v) => v,
+        Err(msg) => return api_error(StatusCode::BAD_REQUEST, "invalid_request", &msg),
+    };
+    let mut inner = state.inner.lock().await;
+    inner.limits.org_budget_usd = next_budget;
+    let snapshot = inner.limits.clone();
+    let spent = inner.spend.total_usd;
+    drop(inner);
+    state.persist_limits(&snapshot).await;
+
+    let remaining = next_budget.map(|b| (b - spent).max(0.0));
+    Json(json!({
+        "budgetUsdDecimal": format_opt_usd(next_budget),
+        "remainingUsdDecimal": format_opt_usd(remaining),
+    }))
+    .into_response()
+}
+
+pub async fn put_person_default_budget(
+    State(state): State<BridgeState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if let Err(resp) = state.authenticate(&headers).await {
+        return resp;
+    }
+    let next_default = match parse_optional_usd(&body, "monthlyUsdDecimal", "monthlyUsd") {
+        Ok(v) => v,
+        Err(msg) => return api_error(StatusCode::BAD_REQUEST, "invalid_request", &msg),
+    };
+    let mut inner = state.inner.lock().await;
+    inner.limits.person_default_usd = next_default;
+    let snapshot = inner.limits.clone();
+    drop(inner);
+    state.persist_limits(&snapshot).await;
+
+    Json(json!({
+        "monthlyUsdDecimal": format_opt_usd(next_default),
     }))
     .into_response()
 }
@@ -628,14 +895,81 @@ pub async fn get_own_budget(State(state): State<BridgeState>, headers: HeaderMap
         return resp;
     }
     let inner = state.inner.lock().await;
-    let spent = format!("{:.6}", inner.spend.total_usd);
-    let mut resp = Json(json!({
-        "monthlyUsdDecimal": Value::Null,
-        "spentUsdDecimal": spent,
-        "remainingUsdDecimal": Value::Null,
-    }))
-    .into_response();
-    if let Ok(val) = HeaderValue::from_str("\"1\"") {
+    let spent = inner.spend.total_usd;
+    let limit = inner.limits.person_limit_usd.or(inner.limits.person_default_usd);
+    let etag = etag_string(inner.limits.own_budget_etag_version);
+    drop(inner);
+
+    let mut resp = Json(own_budget_payload(spent, limit)).into_response();
+    if let Ok(val) = HeaderValue::from_str(&etag) {
+        resp.headers_mut().insert(ETAG, val);
+    }
+    resp
+}
+
+pub async fn get_person_budget(
+    State(state): State<BridgeState>,
+    headers: HeaderMap,
+    Path(user_id): Path<String>,
+) -> Response {
+    if let Err(resp) = state.authenticate(&headers).await {
+        return resp;
+    }
+    if user_id != "me" && user_id != "usr_sluice_local" {
+        return api_error(StatusCode::NOT_FOUND, "user_not_found", "Unknown member.");
+    }
+    let inner = state.inner.lock().await;
+    let spent = inner.spend.total_usd;
+    let limit = inner.limits.person_limit_usd.or(inner.limits.person_default_usd);
+    let etag = etag_string(inner.limits.own_budget_etag_version);
+    drop(inner);
+
+    let mut resp = Json(own_budget_payload(spent, limit)).into_response();
+    if let Ok(val) = HeaderValue::from_str(&etag) {
+        resp.headers_mut().insert(ETAG, val);
+    }
+    resp
+}
+
+pub async fn put_person_budget(
+    State(state): State<BridgeState>,
+    headers: HeaderMap,
+    Path(user_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    if let Err(resp) = state.authenticate(&headers).await {
+        return resp;
+    }
+    if user_id != "me" && user_id != "usr_sluice_local" {
+        return api_error(StatusCode::NOT_FOUND, "user_not_found", "Unknown member.");
+    }
+    let next_limit = match parse_optional_usd(&body, "monthlyUsdDecimal", "monthlyUsd") {
+        Ok(v) => v,
+        Err(msg) => return api_error(StatusCode::BAD_REQUEST, "invalid_request", &msg),
+    };
+
+    let mut inner = state.inner.lock().await;
+    let expected_etag = etag_string(inner.limits.own_budget_etag_version);
+    if let Some(if_match) = headers.get(IF_MATCH).and_then(|v| v.to_str().ok())
+        && if_match.trim() != expected_etag
+    {
+        return api_error(
+            StatusCode::PRECONDITION_FAILED,
+            "version_mismatch",
+            "Person budget changed concurrently.",
+        );
+    }
+    inner.limits.person_limit_usd = next_limit;
+    inner.limits.own_budget_etag_version += 1;
+    let effective_limit = inner.limits.person_limit_usd.or(inner.limits.person_default_usd);
+    let spent = inner.spend.total_usd;
+    let new_etag = etag_string(inner.limits.own_budget_etag_version);
+    let snapshot = inner.limits.clone();
+    drop(inner);
+    state.persist_limits(&snapshot).await;
+
+    let mut resp = Json(own_budget_payload(spent, effective_limit)).into_response();
+    if let Ok(val) = HeaderValue::from_str(&new_etag) {
         resp.headers_mut().insert(ETAG, val);
     }
     resp
@@ -645,11 +979,109 @@ pub async fn get_billing_summary(State(state): State<BridgeState>, headers: Head
     if let Err(resp) = state.authenticate(&headers).await {
         return resp;
     }
+    let inner = state.inner.lock().await;
+    let spent = inner.spend.total_usd;
+    let limits = inner.limits.clone();
+    drop(inner);
+
+    let host = quota::upstream_host(&state.config.sluice_url);
+    let left = (limits.after_the_fact_limit_usd - spent).max(0.0);
     Json(json!({
-        "plan": "sluice",
-        "pricing": { "freeStartMaxOutputUsd": Value::Null },
+        "mode": "live",
+        "plan": { "status": "none", "plan": Value::Null },
+        "defaultPaymentMethod": {
+            "type": "sluice",
+            "brand": "Sluice Node",
+            "bankName": host,
+            "last4": "node",
+        },
+        "credits": {
+            "purchasedUsd": "0.00",
+            "remainingUsd": "0.00",
+        },
+        "promotionalCreditUsd": "0.00",
+        "afterTheFact": {
+            "enabled": limits.after_the_fact_enabled,
+            "limitUsd": format!("{:.2}", limits.after_the_fact_limit_usd),
+            "monthSpentUsd": format!("{spent:.2}"),
+            "leftUsd": format!("{left:.2}"),
+            "owedUsd": "0.00",
+            "reservedUsd": "0.00",
+            "thresholdUsd": "25.00",
+            "pending": false,
+        },
+        "pricing": {
+            "markupBps": 0,
+            "minPurchaseUsd": "0.00",
+            "thresholdUsd": "25.00",
+            "defaultLimitUsd": "100.00",
+            "minFinalChargeUsd": "0.00",
+            "maxLimitUsd": "10000.00",
+            "freeStartMaxOutputUsd": Value::Null,
+        },
     }))
     .into_response()
+}
+
+pub async fn put_after_the_fact(
+    State(state): State<BridgeState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if let Err(resp) = state.authenticate(&headers).await {
+        return resp;
+    }
+    let next_enabled = body.get("enabled").and_then(Value::as_bool);
+    let next_limit = if body.get("limitUsd").is_some() || body.get("limitUsdDecimal").is_some() {
+        match parse_optional_usd(&body, "limitUsdDecimal", "limitUsd") {
+            Ok(Some(v)) => Some(v),
+            Ok(None) => return api_error(StatusCode::BAD_REQUEST, "invalid_request", "limitUsd cannot be null."),
+            Err(msg) => return api_error(StatusCode::BAD_REQUEST, "invalid_request", &msg),
+        }
+    } else {
+        None
+    };
+
+    let mut inner = state.inner.lock().await;
+    if let Some(enabled) = next_enabled {
+        inner.limits.after_the_fact_enabled = enabled;
+    }
+    if let Some(limit) = next_limit {
+        inner.limits.after_the_fact_limit_usd = limit;
+    }
+    let spent = inner.spend.total_usd;
+    let snapshot = inner.limits.clone();
+    drop(inner);
+    state.persist_limits(&snapshot).await;
+
+    let left = (snapshot.after_the_fact_limit_usd - spent).max(0.0);
+    Json(json!({
+        "afterTheFact": {
+            "enabled": snapshot.after_the_fact_enabled,
+            "limitUsd": format!("{:.2}", snapshot.after_the_fact_limit_usd),
+            "monthSpentUsd": format!("{spent:.2}"),
+            "leftUsd": format!("{left:.2}"),
+            "owedUsd": "0.00",
+            "reservedUsd": "0.00",
+            "thresholdUsd": "25.00",
+            "pending": false,
+        }
+    }))
+    .into_response()
+}
+
+pub async fn get_billing_plans(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = state.authenticate(&headers).await {
+        return resp;
+    }
+    Json(json!({ "plans": [] })).into_response()
+}
+
+pub async fn get_billing_receipts(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = state.authenticate(&headers).await {
+        return resp;
+    }
+    Json(json!({ "receipts": [], "nextCursor": Value::Null })).into_response()
 }
 
 pub async fn list_notifications(State(state): State<BridgeState>, headers: HeaderMap) -> Response {

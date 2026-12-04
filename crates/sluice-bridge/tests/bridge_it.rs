@@ -16,6 +16,9 @@ use sluice_bridge::{BridgeConfig, BridgeState, router};
 #[derive(Clone, Default)]
 struct MockUpstream {
     seen_requests: Arc<Mutex<Vec<(String, Value, HeaderMap)>>>,
+    oauth_usage: Arc<Mutex<Option<Value>>>,
+    v1_usage: Arc<Mutex<Option<Value>>>,
+    ratelimit_headers: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 async fn mock_models() -> Response {
@@ -75,7 +78,32 @@ async fn mock_anthropic_messages(
     let mut resp = Response::new(Body::from_stream(body_stream));
     resp.headers_mut()
         .insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+    let extra_headers = mock.ratelimit_headers.lock().expect("lock").clone();
+    for (k, v) in extra_headers {
+        if let (Ok(name), Ok(val)) = (
+            axum::http::HeaderName::from_bytes(k.as_bytes()),
+            HeaderValue::from_str(&v),
+        ) {
+            resp.headers_mut().insert(name, val);
+        }
+    }
     resp
+}
+
+async fn mock_oauth_usage(State(mock): State<MockUpstream>) -> Response {
+    let payload = mock.oauth_usage.lock().expect("lock").clone();
+    match payload {
+        Some(val) => Json(val).into_response(),
+        None => Json(json!({ "limits": [] })).into_response(),
+    }
+}
+
+async fn mock_v1_usage(State(mock): State<MockUpstream>) -> Response {
+    let payload = mock.v1_usage.lock().expect("lock").clone();
+    match payload {
+        Some(val) => Json(val).into_response(),
+        None => Json(json!({ "rate_limit": null })).into_response(),
+    }
 }
 
 async fn mock_openai_responses(
@@ -127,6 +155,8 @@ async fn spawn_mock_sluice() -> (String, MockUpstream) {
         .route("/v1/messages", post(mock_anthropic_messages))
         .route("/v1/responses", post(mock_openai_responses))
         .route("/v1/chat/completions", post(mock_chat_completions))
+        .route("/api/oauth/usage", get(mock_oauth_usage))
+        .route("/v1/usage", get(mock_v1_usage))
         .with_state(mock.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("mock bind");
     let addr = listener.local_addr().expect("mock addr");
@@ -378,6 +408,247 @@ async fn end_to_end_gateway_privacy_chat_and_permissions() {
                 & 0o777;
             assert_eq!(file_mode, 0o600, "{file_name}");
         }
+    }
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}
+
+#[tokio::test]
+async fn sluice_usage_limits_quota_and_enforcement() {
+    let temp_dir = std::env::temp_dir().join(format!("sluice-bridge-quota-it-{}", uuid::Uuid::new_v4()));
+    let (sluice_url, mock) = spawn_mock_sluice().await;
+    *mock.oauth_usage.lock().expect("lock") = Some(json!({
+        "five_hour": { "utilization": 15.0, "resets_at": "2026-12-03T20:00:00Z" },
+        "seven_day": { "utilization": 38.0, "resets_at": "2026-12-08T00:00:00Z" },
+        "limits": [
+            { "kind": "session", "percent": 15.0, "resets_at": "2026-12-03T20:00:00Z", "is_active": true },
+            { "kind": "weekly_all", "percent": 38.0, "resets_at": "2026-12-08T00:00:00Z", "is_active": true },
+            { "kind": "weekly_scoped", "percent": 22.0, "resets_at": "2026-12-08T00:00:00Z", "scope": { "model": { "display_name": "Opus" } } }
+        ],
+        "extra_usage": { "is_enabled": true, "spend_limit_reached": false }
+    }));
+    *mock.v1_usage.lock().expect("lock") = Some(json!({
+        "rate_limit": {
+            "allowed": true,
+            "limit_reached": false,
+            "primary_window": { "used_percent": 27.0, "limit_window_seconds": 18000, "reset_at": 1_796_340_000 },
+            "secondary_window": { "used_percent": 61.0, "limit_window_seconds": 604800, "reset_at": 1_796_740_000 }
+        },
+        "credits": { "has_credits": false, "unlimited": false, "balance": "0" }
+    }));
+    *mock.ratelimit_headers.lock().expect("lock") = vec![
+        (
+            "anthropic-ratelimit-unified-5h-utilization".to_string(),
+            "0.42".to_string(),
+        ),
+        (
+            "anthropic-ratelimit-unified-5h-reset".to_string(),
+            "1796340000".to_string(),
+        ),
+    ];
+
+    let bridge_url = spawn_bridge(sluice_url, temp_dir.clone()).await;
+    let unauth = Client::new(ClientOptions::new(&bridge_url));
+    let started = device::start(&unauth, "sluice-quota-it", None, &bridge_url)
+        .await
+        .expect("start device");
+    unauth
+        .post(
+            "/v1/auth/device/approve",
+            json!({ "user_code": started.user_code, "action": "approve" }),
+        )
+        .await
+        .expect("approve");
+    let granted_raw = unauth
+        .post(device::TOKEN_PATH, device::token_body(&started.device_code))
+        .await
+        .expect("granted");
+    let grant = device::Grant::from_answer(&granted_raw);
+    let authed = Client::new(ClientOptions {
+        api_key: Some(grant.token.clone()),
+        ..ClientOptions::new(&bridge_url)
+    });
+
+    // 1. tenants/me includes org.billing so Settings -> Billing usage limits unlock.
+    let tenant = authed.get(nexus_client::account::TENANT).await.expect("tenant");
+    let perms = tenant["permissions"].as_array().expect("permissions");
+    assert!(perms.iter().any(|p| p == "org.billing"));
+
+    // 2. GET /v1/spend includes Sluice node windows from /api/oauth/usage, and proxied /v1/anthropic/api/oauth/usage passes JSON through.
+    let spend = authed.get(nexus_client::spend::SPEND).await.expect("spend");
+    assert_eq!(spend["nexusPays"]["payer"], "sluice_gateway");
+    assert_eq!(spend["sluiceQuota"]["source"], "sluice_oauth_usage");
+    let windows = spend["sluiceQuota"]["windows"].as_array().expect("windows");
+    assert_eq!(windows.len(), 3);
+    assert_eq!(windows[0]["label"], "Session");
+    assert_eq!(windows[2]["label"], "Weekly · Opus");
+
+    let oauth_proxy = authed
+        .get("/v1/anthropic/api/oauth/usage")
+        .await
+        .expect("oauth usage proxy");
+    assert_eq!(oauth_proxy["limits"].as_array().expect("limits").len(), 3);
+
+    // 3. Fallback to /v1/usage (Codex) when /api/oauth/usage returns empty limits.
+    *mock.oauth_usage.lock().expect("lock") = None;
+    let refreshed = authed.get("/v1/sluice/usage?refresh=1").await.expect("refresh sluice");
+    assert_eq!(refreshed["source"], "sluice_v1_usage");
+    assert_eq!(refreshed["windows"].as_array().expect("v1 windows").len(), 2);
+
+    let oai_usage = authed.get("/v1/openai/v1/usage").await.expect("openai usage proxy");
+    assert_eq!(oai_usage["rate_limit"]["primary_window"]["used_percent"], 27.0);
+
+    // 4. Unified rate-limit headers are forwarded back and captured when upstream usage endpoints are empty.
+    *mock.v1_usage.lock().expect("lock") = None;
+    let raw_http = reqwest::Client::new();
+    let msg_resp = raw_http
+        .post(format!("{bridge_url}/v1/anthropic/v1/messages"))
+        .bearer_auth(&grant.token)
+        .json(&json!({
+            "model": "claude-sonnet-4-6",
+            "stream": false,
+            "messages": [{ "role": "user", "content": "hello" }]
+        }))
+        .send()
+        .await
+        .expect("messages");
+    assert_eq!(msg_resp.status(), 200);
+    assert_eq!(
+        msg_resp
+            .headers()
+            .get("anthropic-ratelimit-unified-5h-utilization")
+            .and_then(|v| v.to_str().ok()),
+        Some("0.42")
+    );
+    let from_headers = authed.get("/v1/sluice/usage?refresh=1").await.expect("header fallback");
+    assert_eq!(from_headers["source"], "sluice_headers");
+    assert_eq!(from_headers["windows"][0]["usedPercent"], 42.0);
+
+    // 5. Budget, Billing & Analytics contract + ETag concurrency guard + 402 enforcement.
+    let org_b = authed
+        .post(
+            nexus_client::account::ORG_BUDGET,
+            json!({ "budgetUsdDecimal": "50.00" }),
+        )
+        .await
+        .expect("post org budget");
+    assert_eq!(org_b["budgetUsdDecimal"], "50.000000");
+
+    let def_b = authed
+        .put(
+            nexus_client::spend::PERSON_DEFAULT_BUDGET,
+            json!({ "monthlyUsdDecimal": "20.00" }),
+        )
+        .await
+        .expect("put default budget");
+    assert_eq!(def_b["monthlyUsdDecimal"], "20.000000");
+
+    let own_resp = raw_http
+        .get(format!("{bridge_url}{}", nexus_client::spend::OWN_BUDGET))
+        .bearer_auth(&grant.token)
+        .send()
+        .await
+        .expect("own budget");
+    assert_eq!(own_resp.status(), 200);
+    let etag = own_resp
+        .headers()
+        .get("etag")
+        .and_then(|v| v.to_str().ok())
+        .expect("own budget etag")
+        .to_string();
+    let own_json: Value = own_resp.json().await.expect("own json");
+    assert_eq!(own_json["limitUsdDecimal"], "20.000000");
+
+    // Stale If-Match -> 412
+    let stale_put = raw_http
+        .put(format!("{bridge_url}/v1/people/usr_sluice_local/budget"))
+        .bearer_auth(&grant.token)
+        .header("if-match", "\"999\"")
+        .json(&json!({ "monthlyUsdDecimal": "0.00" }))
+        .send()
+        .await
+        .expect("stale put");
+    assert_eq!(stale_put.status(), 412);
+
+    // Valid If-Match -> sets limit to $0.00 so next inference call is blocked with 402
+    let zero_put = raw_http
+        .put(format!("{bridge_url}/v1/people/usr_sluice_local/budget"))
+        .bearer_auth(&grant.token)
+        .header("if-match", &etag)
+        .json(&json!({ "monthlyUsdDecimal": "0.00" }))
+        .send()
+        .await
+        .expect("zero put");
+    assert_eq!(zero_put.status(), 200);
+
+    let blocked = raw_http
+        .post(format!("{bridge_url}/v1/anthropic/v1/messages"))
+        .bearer_auth(&grant.token)
+        .json(&json!({
+            "model": "claude-sonnet-4-6",
+            "stream": false,
+            "messages": [{ "role": "user", "content": "blocked?" }]
+        }))
+        .send()
+        .await
+        .expect("blocked msg");
+    assert_eq!(blocked.status(), 402);
+
+    let budgets = authed.get(nexus_client::spend::BUDGETS).await.expect("budgets");
+    assert_eq!(budgets["scope"], "org");
+    assert_eq!(budgets["people"][0]["atLimit"], true);
+
+    let atf = authed
+        .put(
+            nexus_client::billing::AFTER_THE_FACT,
+            json!({ "enabled": true, "limitUsd": "125.00" }),
+        )
+        .await
+        .expect("put after the fact");
+    assert_eq!(atf["afterTheFact"]["enabled"], true);
+    assert_eq!(atf["afterTheFact"]["limitUsd"], "125.00");
+
+    let billing = authed.get(nexus_client::billing::SUMMARY).await.expect("billing");
+    assert_eq!(billing["afterTheFact"]["limitUsd"], "125.00");
+    assert_eq!(billing["defaultPaymentMethod"]["brand"], "Sluice Node");
+
+    let usage = authed
+        .get("/v1/analytics/usage?groupBy=model")
+        .await
+        .expect("analytics usage");
+    assert_eq!(usage["scope"], "org");
+    assert!(usage["totals"]["calls"].as_u64().unwrap_or(0) >= 1);
+
+    // Clear person limit via Nexus client (handles ETag automatically) and confirm inference unblocks.
+    authed
+        .put(
+            &nexus_client::spend::person_budget("usr_sluice_local"),
+            json!({ "monthlyUsd": null }),
+        )
+        .await
+        .expect("clear person limit");
+    let unblocked = raw_http
+        .post(format!("{bridge_url}/v1/anthropic/v1/messages"))
+        .bearer_auth(&grant.token)
+        .json(&json!({
+            "model": "claude-sonnet-4-6",
+            "stream": false,
+            "messages": [{ "role": "user", "content": "unblocked" }]
+        }))
+        .send()
+        .await
+        .expect("unblocked msg");
+    assert_eq!(unblocked.status(), 200);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let limits_mode = std::fs::metadata(temp_dir.join("limits.json"))
+            .expect("limits.json")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(limits_mode, 0o600);
     }
 
     let _ = std::fs::remove_dir_all(&temp_dir);

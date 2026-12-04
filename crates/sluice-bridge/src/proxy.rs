@@ -1,10 +1,11 @@
 use std::collections::HashMap;
+use std::time::Duration;
 
 use axum::Json;
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, RETRY_AFTER};
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use futures::StreamExt;
@@ -12,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::control_plane::fetch_catalog_models;
 use crate::privacy_mask::{StreamingUnmasker, restore_with_map};
+use crate::quota;
 use crate::state::{BridgeState, api_error};
 
 #[derive(Debug, Clone, Copy)]
@@ -72,6 +74,117 @@ pub async fn anthropic_models(State(state): State<BridgeState>, headers: HeaderM
     Json(json!({ "data": filtered, "has_more": false })).into_response()
 }
 
+pub async fn anthropic_oauth_usage(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
+    let token = match state.authenticate(&headers).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let upstream_key = state.upstream_api_key(Some(&token));
+    if let Some(key) = upstream_key {
+        let url = format!("{}/api/oauth/usage", state.config.sluice_url);
+        if let Ok(resp) = state
+            .http
+            .get(&url)
+            .header("x-api-key", &key)
+            .bearer_auth(&key)
+            .timeout(Duration::from_secs(4))
+            .send()
+            .await
+            && resp.status().is_success()
+            && let Ok(body) = resp.json::<Value>().await
+        {
+            quota::ingest_oauth_usage_json(&state, &body).await;
+            return Json(body).into_response();
+        }
+    }
+
+    let inner = state.inner.lock().await;
+    let observed = inner.observed_header_quota.clone();
+    drop(inner);
+    if !observed.is_empty() {
+        let mut out = serde_json::Map::new();
+        let mut limits = Vec::new();
+        for w in observed {
+            let resets_rfc = w.resets_at.and_then(|ms| {
+                time::OffsetDateTime::from_unix_timestamp_nanos((ms as i128) * 1_000_000)
+                    .ok()
+                    .and_then(|dt| dt.format(&time::format_description::well_known::Rfc3339).ok())
+            });
+            let kind = if w.label == "Session" {
+                out.insert(
+                    "five_hour".to_string(),
+                    json!({ "utilization": w.used_percent, "resets_at": resets_rfc }),
+                );
+                "session"
+            } else {
+                out.insert(
+                    "seven_day".to_string(),
+                    json!({ "utilization": w.used_percent, "resets_at": resets_rfc }),
+                );
+                "weekly_all"
+            };
+            limits.push(json!({
+                "kind": kind,
+                "percent": w.used_percent,
+                "resets_at": resets_rfc,
+                "is_active": true,
+            }));
+        }
+        out.insert("limits".to_string(), Value::Array(limits));
+        out.insert(
+            "extra_usage".to_string(),
+            json!({ "is_enabled": false, "spend_limit_reached": false }),
+        );
+        return Json(Value::Object(out)).into_response();
+    }
+
+    Json(json!({
+        "limits": [],
+        "extra_usage": { "is_enabled": false, "spend_limit_reached": false },
+    }))
+    .into_response()
+}
+
+pub async fn openai_usage(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
+    let token = match state.authenticate(&headers).await {
+        Ok(tok) => tok,
+        Err(resp) => return resp,
+    };
+    let upstream_key = state.upstream_api_key(Some(&token));
+    if let Some(key) = upstream_key {
+        let url = format!("{}/v1/usage", state.config.sluice_url);
+        if let Ok(resp) = state
+            .http
+            .get(&url)
+            .bearer_auth(&key)
+            .header("x-api-key", &key)
+            .timeout(Duration::from_secs(4))
+            .send()
+            .await
+            && resp.status().is_success()
+            && let Ok(body) = resp.json::<Value>().await
+        {
+            quota::ingest_v1_usage_json(&state, &body).await;
+            return Json(body).into_response();
+        }
+    }
+
+    Json(json!({
+        "rate_limit": {
+            "allowed": true,
+            "limit_reached": false,
+            "primary_window": Value::Null,
+            "secondary_window": Value::Null,
+        },
+        "credits": {
+            "has_credits": false,
+            "unlimited": false,
+            "balance": "0",
+        }
+    }))
+    .into_response()
+}
+
 pub async fn openai_responses(
     State(state): State<BridgeState>,
     headers: HeaderMap,
@@ -125,6 +238,21 @@ async fn forward_inference(
         Ok(tok) => tok,
         Err(resp) => return resp,
     };
+    if let Err((spent, limit, code)) = state.check_usage_limit().await {
+        return (
+            StatusCode::PAYMENT_REQUIRED,
+            Json(json!({
+                "error": {
+                    "code": code,
+                    "message": format!(
+                        "Sluice usage limit reached (${spent:.2} / ${limit:.2}). Raise the limit in Settings › Usage."
+                    ),
+                    "type": "billing_error",
+                }
+            })),
+        )
+            .into_response();
+    }
     let Some(upstream_key) = state.upstream_api_key(Some(&presented_token)) else {
         return api_error(
             StatusCode::BAD_GATEWAY,
@@ -189,6 +317,20 @@ async fn forward_inference(
     let status = StatusCode::from_u16(upstream_resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     let content_type = upstream_resp.headers().get(CONTENT_TYPE).cloned();
     let retry_after = upstream_resp.headers().get(RETRY_AFTER).cloned();
+    let rate_limit_headers: Vec<(HeaderName, HeaderValue)> = upstream_resp
+        .headers()
+        .iter()
+        .filter(|(name, _)| {
+            let lower = name.as_str().to_ascii_lowercase();
+            lower.starts_with("anthropic-ratelimit-") || lower.starts_with("x-ratelimit-")
+        })
+        .filter_map(|(name, value)| {
+            let hdr_name = HeaderName::from_bytes(name.as_str().as_bytes()).ok()?;
+            let hdr_val = HeaderValue::from_bytes(value.as_bytes()).ok()?;
+            Some((hdr_name, hdr_val))
+        })
+        .collect();
+    quota::record_observed_headers(&state, upstream_resp.headers()).await;
 
     let status_label = if status.is_success() { "ok" } else { "error" };
     state
@@ -224,11 +366,7 @@ async fn forward_inference(
         if let Some(ra) = retry_after {
             response.headers_mut().insert(RETRY_AFTER, ra);
         }
-        if masked_count > 0
-            && let Ok(val) = HeaderValue::from_str(&masked_count.to_string())
-        {
-            response.headers_mut().insert("x-sluice-masked-count", val);
-        }
+        attach_bridge_headers(response.headers_mut(), masked_count, &rate_limit_headers);
         return response;
     }
 
@@ -239,12 +377,23 @@ async fn forward_inference(
         CONTENT_TYPE,
         content_type.unwrap_or_else(|| HeaderValue::from_static("text/event-stream")),
     );
+    attach_bridge_headers(response.headers_mut(), masked_count, &rate_limit_headers);
+    response
+}
+
+fn attach_bridge_headers(
+    headers: &mut HeaderMap,
+    masked_count: usize,
+    rate_limit_headers: &[(HeaderName, HeaderValue)],
+) {
     if masked_count > 0
         && let Ok(val) = HeaderValue::from_str(&masked_count.to_string())
     {
-        response.headers_mut().insert("x-sluice-masked-count", val);
+        headers.insert("x-sluice-masked-count", val);
     }
-    response
+    for (name, val) in rate_limit_headers {
+        headers.insert(name.clone(), val.clone());
+    }
 }
 
 fn build_unmasked_stream(

@@ -151,6 +151,29 @@ pub struct PersistedSaltsFile {
     pub salts: HashMap<String, String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PersistedLimitsFile {
+    pub org_budget_usd: Option<f64>,
+    pub person_default_usd: Option<f64>,
+    pub person_limit_usd: Option<f64>,
+    pub after_the_fact_enabled: bool,
+    pub after_the_fact_limit_usd: f64,
+    pub own_budget_etag_version: u64,
+}
+
+impl Default for PersistedLimitsFile {
+    fn default() -> Self {
+        Self {
+            org_budget_usd: None,
+            person_default_usd: None,
+            person_limit_usd: None,
+            after_the_fact_enabled: false,
+            after_the_fact_limit_usd: 100.0,
+            own_budget_etag_version: 1,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CachedModels {
     pub fetched_at: Instant,
@@ -171,10 +194,13 @@ pub struct BridgeInner {
     pub agent_sessions: Vec<AgentSessionRecord>,
     pub chat_sessions: Vec<ChatSessionRecord>,
     pub spend: PersistedSpendFile,
+    pub limits: PersistedLimitsFile,
     pub salts: HashMap<String, String>,
     pub maskers: HashMap<String, SessionMasker>,
     pub org_settings_version: u64,
     pub models_cache: Option<CachedModels>,
+    pub quota_cache: Option<crate::quota::CachedQuota>,
+    pub observed_header_quota: Vec<crate::quota::SluiceQuotaWindow>,
 }
 
 impl BridgeState {
@@ -190,6 +216,10 @@ impl BridgeState {
         let sessions_file: PersistedSessionsFile = load_json_or_default(&config.state_dir.join("agent_sessions.json"));
         let chats_file: PersistedChatsFile = load_json_or_default(&config.state_dir.join("chat_sessions.json"));
         let spend_file: PersistedSpendFile = load_json_or_default(&config.state_dir.join("spend.json"));
+        let mut limits_file: PersistedLimitsFile = load_json_or_default(&config.state_dir.join("limits.json"));
+        if limits_file.own_budget_etag_version == 0 {
+            limits_file.own_budget_etag_version = 1;
+        }
         let salts_file: PersistedSaltsFile = load_json_or_default(&config.state_dir.join("mask_salts.json"));
 
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
@@ -209,10 +239,13 @@ impl BridgeState {
                 agent_sessions: sessions_file.sessions,
                 chat_sessions: chats_file.chats,
                 spend: spend_file,
+                limits: limits_file,
                 salts: salts_file.salts,
                 maskers: HashMap::new(),
                 org_settings_version: 1,
                 models_cache: None,
+                quota_cache: None,
+                observed_header_quota: Vec::new(),
             })),
         })
     }
@@ -302,6 +335,35 @@ impl BridgeState {
     pub async fn persist_spend(&self, spend: &PersistedSpendFile) {
         let path = self.config.state_dir.join("spend.json");
         let _ = save_json_0600(&path, spend);
+    }
+
+    pub async fn persist_limits(&self, limits: &PersistedLimitsFile) {
+        let path = self.config.state_dir.join("limits.json");
+        let _ = save_json_0600(&path, limits);
+    }
+
+    pub async fn check_usage_limit(&self) -> Result<(), (f64, f64, &'static str)> {
+        let inner = self.inner.lock().await;
+        let spent = inner.spend.total_usd;
+        if let Some(limit) = inner.limits.person_limit_usd.or(inner.limits.person_default_usd)
+            && limit >= 0.0
+            && spent >= limit
+        {
+            return Err((spent, limit, "budget_exceeded"));
+        }
+        if let Some(limit) = inner.limits.org_budget_usd
+            && limit >= 0.0
+            && spent >= limit
+        {
+            return Err((spent, limit, "budget_exceeded"));
+        }
+        if inner.limits.after_the_fact_enabled
+            && inner.limits.after_the_fact_limit_usd >= 0.0
+            && spent >= inner.limits.after_the_fact_limit_usd
+        {
+            return Err((spent, inner.limits.after_the_fact_limit_usd, "usage_limit_reached"));
+        }
+        Ok(())
     }
 
     pub async fn mask_payload_for_session(

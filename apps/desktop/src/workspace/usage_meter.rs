@@ -78,11 +78,74 @@ pub(super) fn no_signed_in_note(source: Source) -> String {
     format!("No signed-in {} plan for this session's account.", source.name())
 }
 
+/// Sluice node gateway quota snapshot parsed from `GET /v1/spend`'s `sluiceQuota` field.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct SluiceQuota {
+    pub(super) upstream_host: String,
+    pub(super) limits: Vec<Limit>,
+    pub(super) extra_reached: bool,
+    pub(super) error: Option<String>,
+}
+
+/// Extract `sluiceQuota` from `GET /v1/spend` when connected through `sluice-bridge`.
+pub(super) fn parse_sluice_quota(spend: &serde_json::Value) -> Option<SluiceQuota> {
+    let obj = spend.get("sluiceQuota")?.as_object()?;
+    let upstream_host = obj
+        .get("upstreamHost")
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("sluice")
+        .to_string();
+    let limits = obj
+        .get("windows")
+        .and_then(|v| serde_json::from_value::<Vec<Limit>>(v.clone()).ok())
+        .unwrap_or_default();
+    let extra_reached = obj
+        .get("extraUsage")
+        .and_then(serde_json::Value::as_object)
+        .and_then(|extra| extra.get("spendLimitReached"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let error = obj
+        .get("error")
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+    Some(SluiceQuota {
+        upstream_host,
+        limits,
+        extra_reached,
+        error,
+    })
+}
+
+/// Project `SluiceQuota` into `PlanUsage` so existing allowance helpers compute windows uniformly.
+pub(super) fn sluice_plan_view(quota: &SluiceQuota) -> PlanUsage {
+    PlanUsage {
+        agent: SessionAgent::Claude,
+        account: None,
+        email: Some(quota.upstream_host.clone()),
+        plan: Some("Sluice Node".into()),
+        signed_in: true,
+        active: true,
+        limits: quota.limits.clone(),
+        resets: None,
+        error: None,
+        google_cloud: false,
+        unavailable: false,
+        source: nexus_workbench::plans::PlanSource::Live,
+        fetched_at: None,
+    }
+}
+
 impl Workspace {
     pub(super) fn toggle_usage_meter(&mut self, cx: &mut Context<Self>) {
         self.toggle_overlay(Overlay::UsageMeter);
         if self.overlay.usage_meter() {
-            // A read older than a minute is read again; the popover shows the new figures when they come.
+            // Refresh live Sluice node quota/spend when opening the popover, and refresh local plans if older.
+            if let Some(account) = self.gateway.account() {
+                account.load_pays();
+            }
             self.probe_plans(cx);
         }
         cx.notify();
@@ -104,7 +167,7 @@ impl Workspace {
                 }
             }));
         card = match source {
-            Source::Nexus => card.child(self.nexus_budget(palette)),
+            Source::Nexus => card.child(self.nexus_budget(now, palette)),
             Source::Plan(_) => card.child(plan_body(source, read, now, palette)),
         };
         card = card.children(self.session_facts(source, palette));
@@ -155,15 +218,74 @@ impl Workspace {
         )
     }
 
-    /// A Nexus-paid session: the person's own budget, never the organization's.
-    fn nexus_budget(&self, palette: Palette) -> AnyElement {
-        let head = header("Nexus Gateway", None, None, palette);
-        let card = self
+    /// A Gateway-paid session: Sluice node rolling quota windows when present, plus the person's monthly limit.
+    fn nexus_budget(&self, now: i64, palette: Palette) -> AnyElement {
+        let budget_card = self
             .org_scope
             .spend
             .as_ref()
             .and_then(|spend| sidebar_budget::card(spend, self.org_scope.own_budget.as_ref()));
-        let Some(card) = card else {
+
+        if let Some(quota) = self.org_scope.spend.as_ref().and_then(parse_sluice_quota) {
+            let head = header(
+                "Sluice Node Gateway",
+                Some(&quota.upstream_host),
+                Some("Sluice"),
+                palette,
+            );
+            let rows: Vec<AnyElement> = quota
+                .limits
+                .iter()
+                .filter_map(|limit| limit_row(limit, "Sluice", now, palette))
+                .collect();
+            let mut body = v_flex().gap(px(10.)).child(head);
+            if rows.is_empty() {
+                let message = match &quota.error {
+                    Some(err) => format!("Sluice node quota unavailable: {err}"),
+                    None => "Connected to Sluice node. Seat window appears after your first turn.".to_string(),
+                };
+                body = body.child(quiet(message, palette));
+            } else {
+                body = body.children(rows);
+            }
+            if quota.extra_reached {
+                body = body.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(palette.warning)
+                        .child("Sluice extra usage spend limit reached."),
+                );
+            }
+            if let Some(card) = budget_card {
+                let words = sidebar_budget::words(&card, chrono::Utc::now());
+                body = body.child(
+                    v_flex()
+                        .gap(px(6.))
+                        .pt(px(8.))
+                        .border_t_1()
+                        .border_color(palette.border)
+                        .child(
+                            h_flex()
+                                .gap(px(4.))
+                                .text_size(px(12.))
+                                .text_color(palette.muted)
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .text_color(palette.foreground)
+                                        .child(words.figure),
+                                )
+                                .child(words.rest),
+                        )
+                        .children(words.left_share.map(|left| bar(left, false, palette)))
+                        .child(quiet(words.caption, palette)),
+                );
+            }
+            return body.into_any_element();
+        }
+
+        let head = header("Nexus Gateway", None, None, palette);
+        let Some(card) = budget_card else {
             return v_flex()
                 .gap(px(8.))
                 .child(head)
@@ -390,10 +512,11 @@ fn bar(left: f32, low: bool, palette: Palette) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use nexus_workbench::allowance::Source;
+    use nexus_workbench::allowance::{Source, left, limiting};
     use nexus_workbench::event::{RuntimeAccount, SessionAgent, SessionConnection, Via};
+    use serde_json::json;
 
-    use super::{PlanRead, composer_plan_source};
+    use super::{PlanRead, composer_plan_source, parse_sluice_quota, sluice_plan_view};
 
     #[test]
     fn checks_the_plan_reader_only_when_a_provider_plan_pays() {
@@ -423,5 +546,48 @@ mod tests {
             ));
             assert!(composer_plan_source(agent, Via::Subscription, Some(&api_key)).is_none());
         }
+    }
+
+    #[test]
+    fn parses_sluice_quota_from_spend_json() {
+        let non_sluice = json!({ "totalUsd": "1.25", "nexusPays": { "pays": true, "payer": "credits" } });
+        assert!(parse_sluice_quota(&non_sluice).is_none());
+
+        let with_windows = json!({
+            "totalUsd": "2.50",
+            "sluiceQuota": {
+                "upstreamHost": "127.0.0.1:8080",
+                "fetchedAtMs": 1_796_000_000_000_i64,
+                "source": "sluice_oauth_usage",
+                "windows": [
+                    { "label": "Session", "usedPercent": 15.0, "resetsAt": 1_796_018_000_000_i64 },
+                    { "label": "Weekly", "usedPercent": 42.0, "resetsAt": 1_796_604_800_000_i64 },
+                    { "label": "Weekly · Opus", "usedPercent": 20.0, "resetsAt": 1_796_604_800_000_i64, "models": ["Opus"] }
+                ],
+                "extraUsage": { "enabled": true, "spendLimitReached": true }
+            }
+        });
+        let quota = parse_sluice_quota(&with_windows).expect("sluice quota");
+        assert_eq!(quota.upstream_host, "127.0.0.1:8080");
+        assert_eq!(quota.limits.len(), 3);
+        assert!(quota.extra_reached);
+        let plan = sluice_plan_view(&quota);
+        let tight = limiting(Some(&plan), 1_796_000_000_000).expect("tightest shared limit");
+        assert_eq!(tight.limit.label, "Weekly");
+        assert_eq!(tight.left, 58);
+        assert_eq!(left(&quota.limits[0]), Some(85));
+
+        let unseated = json!({
+            "sluiceQuota": {
+                "upstreamHost": "sluice.example.com",
+                "fetchedAtMs": 1_796_000_000_000_i64,
+                "source": "sluice_unseated",
+                "windows": []
+            }
+        });
+        let empty = parse_sluice_quota(&unseated).expect("unseated sluice quota");
+        assert_eq!(empty.upstream_host, "sluice.example.com");
+        assert!(empty.limits.is_empty());
+        assert!(!empty.extra_reached);
     }
 }

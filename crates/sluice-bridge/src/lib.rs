@@ -5,11 +5,12 @@ pub mod chat;
 pub mod control_plane;
 pub mod privacy_mask;
 pub mod proxy;
+pub mod quota;
 pub mod state;
 pub mod store;
 
 use axum::Router;
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use serde_json::json;
 
 pub use state::{BridgeConfig, BridgeState};
@@ -61,12 +62,26 @@ pub fn router(state: BridgeState) -> Router {
             "/v1/agents/sessions/{id}/usage",
             post(control_plane::record_agent_usage),
         )
-        // Spend, Budgets, Notifications, Diagnostics
+        // Spend, Budgets, Sluice Usage, Notifications, Diagnostics
         .route("/v1/spend", get(control_plane::get_spend))
+        .route("/v1/sluice/usage", get(control_plane::get_sluice_usage))
         .route("/v1/spend/calls", get(control_plane::get_spend_calls))
+        .route("/v1/analytics/usage", get(control_plane::get_analytics_usage))
+        .route("/v1/orgs/budget", post(control_plane::post_org_budget))
         .route("/v1/budgets", get(control_plane::get_budgets))
+        .route(
+            "/v1/budgets/person-default",
+            put(control_plane::put_person_default_budget),
+        )
         .route("/v1/people/me/budget", get(control_plane::get_own_budget))
+        .route(
+            "/v1/people/{userId}/budget",
+            get(control_plane::get_person_budget).put(control_plane::put_person_budget),
+        )
         .route("/v1/billing", get(control_plane::get_billing_summary))
+        .route("/v1/billing/after-the-fact", put(control_plane::put_after_the_fact))
+        .route("/v1/billing/plans", get(control_plane::get_billing_plans))
+        .route("/v1/billing/receipts", get(control_plane::get_billing_receipts))
         .route("/v1/notifications", get(control_plane::list_notifications))
         .route(
             "/v1/notifications/settings",
@@ -77,15 +92,19 @@ pub fn router(state: BridgeState) -> Router {
             get(control_plane::get_month_report).put(control_plane::put_month_report),
         )
         .route("/v1/diagnostics/errors", post(control_plane::post_client_errors))
-        // Multi-protocol inference proxy (Anthropic + OpenAI)
+        // Multi-protocol inference & Sluice usage proxy (Anthropic + OpenAI)
         .route("/v1/anthropic/v1/messages", post(proxy::anthropic_messages))
         .route(
             "/v1/anthropic/v1/messages/count_tokens",
             post(proxy::anthropic_count_tokens),
         )
         .route("/v1/anthropic/v1/models", get(proxy::anthropic_models))
+        .route("/v1/anthropic/api/oauth/usage", get(proxy::anthropic_oauth_usage))
+        .route("/api/oauth/usage", get(proxy::anthropic_oauth_usage))
         .route("/v1/openai/v1/responses", post(proxy::openai_responses))
         .route("/v1/openai/v1/models", get(proxy::openai_models))
+        .route("/v1/openai/v1/usage", get(proxy::openai_usage))
+        .route("/v1/usage", get(proxy::openai_usage))
         .route("/v1/chat/completions", post(proxy::openai_chat_completions))
         // Chat sessions
         .route("/v1/chat/sessions", get(chat::list_sessions).post(chat::create_session))
