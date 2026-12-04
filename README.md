@@ -10,10 +10,7 @@
 <p align="center"><strong>The dedicated Agentic Development Environment built for the Sluice node gateway.</strong></p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.png">
-    <img src="docs/assets/readme/hero-light.png" width="830" alt="Sluice ADE desktop application: workspace sidebar with live Sluice Usage Limits, coding agent thread routed through Sluice Node with Privacy Masking, and the Changes workbench showing uncommitted Rust diffs.">
-  </picture>
+  <img src="docs/assets/readme/hero-light.png" width="830" alt="Sluice ADE desktop application: workspace sidebar with live Sluice Usage Limits, coding agent thread routed through Sluice Node with Privacy Masking, and the Changes workbench showing uncommitted Rust diffs.">
 </p>
 
 <p align="center">

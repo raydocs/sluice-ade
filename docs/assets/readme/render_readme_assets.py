@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render Sluice ADE GitHub README SVGs and showcase PNGs via headless Chrome (Python 3.9+ stdlib)."""
+"""Render Sluice ADE GitHub README SVGs and pure-white showcase PNGs via headless Chrome."""
 
 import subprocess
 import tempfile
@@ -17,12 +17,29 @@ SLUICE_MARK_PATH = (
     '<path d="M-4.5,-18.0 L4.5,-18.0 L4.5,18.0 L-4.5,18.0 Z" fill="none" stroke="CURRENT_STROKE" stroke-width="3.0" stroke-linejoin="round"/>'
 )
 
+LAPTOP_SVG = (
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#334155" '
+    'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block;flex-shrink:0">'
+    '<rect x="3" y="4" width="18" height="12" rx="2"/>'
+    '<path d="M2 20h20"/>'
+    '</svg>'
+)
+
+BRANCH_SVG = (
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#334155" '
+    'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block;flex-shrink:0">'
+    '<line x1="6" y1="3" x2="6" y2="15"/>'
+    '<circle cx="18" cy="6" r="3"/>'
+    '<circle cx="6" cy="18" r="3"/>'
+    '<path d="M18 9a9 9 0 0 1-9 9"/>'
+    '</svg>'
+)
+
 
 def make_logo_svg(fg: str, accent: str, badge_bg: str, badge_fg: str) -> str:
     mark = (
         SLUICE_MARK_PATH.replace("CURRENT_STROKE", fg).replace("ACCENT_STROKE", accent)
     )
-    # Crisp geometric wordmark glyphs for SLUICE
     glyphs = [
         "M24,18 L6,18 C2,18 0,20 0,24 C0,28 2,30 7,31 L20,33 C25,34 27,36 27,40 C27,45 23,48 17,48 L0,48",
         "M42,17 L42,48 L67,48",
@@ -76,11 +93,7 @@ def wrap_page(width: int, height: int, dark: bool, inner_html: str, extra_css: s
             "linear-gradient(135deg, #0b1120 0%, #111827 48%, #0d1b2a 100%)"
         )
     else:
-        bg_gradient = (
-            "radial-gradient(1100px 760px at 16% 14%, rgba(56, 189, 248, 0.26), transparent 62%),"
-            "radial-gradient(960px 720px at 86% 86%, rgba(14, 165, 233, 0.18), transparent 60%),"
-            "linear-gradient(135deg, #dbeafe 0%, #e0f2fe 46%, #e2e8f0 100%)"
-        )
+        bg_gradient = "#ffffff"
     return f"""<!doctype html>
 <html>
 <head>
@@ -126,35 +139,37 @@ def build_hero(dark: bool) -> str:
         diff_hdr = "#161c28"
         btn_bg = "#e5edf6"
         btn_fg = "#0f172a"
+        shadow = "0 32px 90px rgba(0, 0, 0, 0.48)"
     else:
         win_bg = "#ffffff"
-        side_bg = "#f8fafc"
-        card_bg = "#f1f5f9"
+        side_bg = "#fafafb"
+        card_bg = "#f8fafc"
         card2_bg = "#e2e8f0"
-        border = "rgba(15, 23, 42, 0.10)"
+        border = "#e2e8f0"
         text = "#0f172a"
         muted = "#475569"
         dim = "#64748b"
         accent = "#0284c7"
-        accent_soft = "rgba(2, 132, 199, 0.10)"
+        accent_soft = "#e0f2fe"
         green = "#047857"
-        green_bg = "rgba(16, 185, 129, 0.12)"
+        green_bg = "#ecfdf5"
         red = "#b91c1c"
-        red_bg = "rgba(239, 68, 68, 0.11)"
-        bubble_bg = "#eef2f6"
+        red_bg = "#fef2f2"
+        bubble_bg = "#f8fafc"
         diff_hdr = "#f8fafc"
         btn_bg = "#0f172a"
         btn_fg = "#ffffff"
+        shadow = "0 18px 48px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04)"
 
     mark_svg = inline_mark(22, text, accent)
     extra_css = f"""
     .win {{
-      width: 1556px;
-      height: 1004px;
+      width: 1536px;
+      height: 984px;
       background: {win_bg};
       border: 1px solid {border};
       border-radius: 16px;
-      box-shadow: 0 32px 90px rgba(0, 0, 0, {0.48 if dark else 0.20});
+      box-shadow: {shadow};
       display: grid;
       grid-template-columns: 286px 1fr 488px;
       overflow: hidden;
@@ -173,6 +188,7 @@ def build_hero(dark: bool) -> str:
       justify-content: space-between;
       color: {muted};
       font-size: 14px;
+      font-weight: 500;
       margin-bottom: 16px;
     }}
     .org-pill {{
@@ -246,7 +262,7 @@ def build_hero(dark: bool) -> str:
     }}
     .meter-card {{
       margin-top: auto;
-      background: {card_bg};
+      background: {win_bg if not dark else card_bg};
       border: 1px solid {border};
       border-radius: 12px;
       padding: 12px 14px;
@@ -261,7 +277,7 @@ def build_hero(dark: bool) -> str:
     .bar-fill {{
       height: 100%;
       width: 24%;
-      background: linear-gradient(90deg, {accent}, #2dd4bf);
+      background: linear-gradient(90deg, {accent}, #14b8a6);
       border-radius: 99px;
     }}
     .user-row {{
@@ -390,7 +406,7 @@ def build_hero(dark: bool) -> str:
       font-weight: 600;
     }}
     .wb-tab-active {{
-      background: {card_bg};
+      background: {win_bg if not dark else card_bg};
       border: 1px solid {border};
       padding: 6px 12px;
       border-radius: 8px;
@@ -402,6 +418,7 @@ def build_hero(dark: bool) -> str:
     }}
     .diff-file {{
       border-bottom: 1px solid {border};
+      background: {win_bg};
     }}
     .diff-hdr {{
       background: {diff_hdr};
@@ -417,11 +434,13 @@ def build_hero(dark: bool) -> str:
       font-size: 12px;
       color: {dim};
       border-bottom: 1px solid {border};
+      background: {win_bg};
     }}
     .diff-code {{
       padding: 8px 0;
       font-size: 12.2px;
       line-height: 1.58;
+      background: {win_bg};
     }}
     .d-line {{
       display: flex;
@@ -609,20 +628,21 @@ def build_hero(dark: bool) -> str:
 def build_agents_card() -> str:
     extra_css = """
     .card {
-      width: 736px;
-      height: 604px;
-      background: #141923;
-      border: 1px solid rgba(255,255,255,0.10);
+      width: 716px;
+      height: 584px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
       border-radius: 16px;
-      box-shadow: 0 24px 64px rgba(0,0,0,0.48);
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      color: #e5edf6;
+      color: #0f172a;
     }
     .hdr {
       height: 54px;
-      border-bottom: 1px solid rgba(255,255,255,0.09);
+      background: #fafafb;
+      border-bottom: 1px solid #e2e8f0;
       padding: 0 18px;
       display: flex;
       align-items: center;
@@ -630,48 +650,52 @@ def build_agents_card() -> str:
       font-size: 14px;
     }
     .hdr-pill {
-      background: #1d2433;
-      border: 1px solid rgba(255,255,255,0.10);
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
       padding: 6px 14px;
       border-radius: 9px;
       font-weight: 600;
+      color: #0f172a;
     }
     .cols {
       flex: 1;
       display: grid;
-      grid-template-columns: 270px 1fr;
+      grid-template-columns: 260px 1fr;
     }
     .left {
-      border-right: 1px solid rgba(255,255,255,0.09);
+      background: #fafafb;
+      border-right: 1px solid #e2e8f0;
       padding: 16px;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 5px;
     }
     .search {
-      background: #1a2130;
-      border: 1px solid rgba(255,255,255,0.09);
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
       border-radius: 9px;
       padding: 9px 12px;
-      color: #8b9bb4;
+      color: #64748b;
       font-size: 13.5px;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
-    .grp { font-size: 11.5px; color: #70829d; margin: 10px 6px 4px; text-transform: uppercase; letter-spacing: 0.05em; }
+    .grp { font-size: 11.5px; color: #64748b; margin: 9px 6px 3px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
     .opt {
-      padding: 9px 12px;
+      padding: 8px 12px;
       border-radius: 9px;
       font-size: 14px;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      color: #0f172a;
     }
     .opt.sel {
-      background: rgba(56, 189, 248, 0.16);
-      color: #7dd3fc;
+      background: #e0f2fe;
+      color: #0369a1;
       font-weight: 600;
     }
     .right {
+      background: #ffffff;
       padding: 20px 24px;
       display: flex;
       flex-direction: column;
@@ -680,33 +704,33 @@ def build_agents_card() -> str:
     .seg {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      background: #1a2130;
-      border: 1px solid rgba(255,255,255,0.08);
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
       border-radius: 10px;
       padding: 4px;
       gap: 4px;
       font-size: 13px;
       text-align: center;
     }
-    .seg div { padding: 8px 6px; border-radius: 7px; color: #94a3b8; }
-    .seg .on { background: #263248; color: #f1f5f9; font-weight: 600; }
+    .seg div { padding: 8px 6px; border-radius: 7px; color: #475569; }
+    .seg .on { background: #ffffff; color: #0f172a; font-weight: 600; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); }
     .pills {
       display: flex;
       gap: 6px;
-      background: #1a2130;
-      border: 1px solid rgba(255,255,255,0.08);
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
       border-radius: 10px;
       padding: 4px;
       font-size: 13px;
     }
-    .pills span { flex: 1; text-align: center; padding: 7px 4px; border-radius: 7px; color: #94a3b8; }
-    .pills .on { background: #263248; color: #f1f5f9; font-weight: 600; }
+    .pills span { flex: 1; text-align: center; padding: 7px 4px; border-radius: 7px; color: #475569; }
+    .pills .on { background: #ffffff; color: #0f172a; font-weight: 600; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); }
     """
-    mark = inline_mark(18, "#e5edf6", "#38bdf8")
+    mark = inline_mark(18, "#0f172a", "#0284c7")
     inner = f"""
     <div class="card">
       <div class="hdr">
-        <div style="display:flex;align-items:center;gap:8px;color:#94a3b8;">{mark} <span>Sluice Router</span></div>
+        <div style="display:flex;align-items:center;gap:8px;color:#475569;font-weight:600;">{mark} <span>Sluice Router</span></div>
         <div class="hdr-pill">Claude Opus · Sluice Node</div>
       </div>
       <div class="cols">
@@ -726,31 +750,31 @@ def build_agents_card() -> str:
         <div class="right">
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <span style="font-size:17px;font-weight:700;">Claude Opus · Sluice Node</span>
-            <span style="color:#38bdf8;font-size:13px;">★ Favorite</span>
+            <span style="color:#0284c7;font-size:13px;font-weight:600;">★ Favorite</span>
           </div>
           <div>
-            <div style="font-size:13px;color:#94a3b8;margin-bottom:8px;">Route &amp; usage source</div>
+            <div style="font-size:13px;color:#475569;margin-bottom:8px;font-weight:500;">Route &amp; usage source</div>
             <div class="seg">
               <div>Auto</div>
               <div>Own Plan</div>
               <div class="on">Sluice Node</div>
             </div>
-            <div style="font-size:12.5px;color:#7dd3fc;margin-top:9px;">
+            <div style="font-size:12.5px;color:#0284c7;margin-top:9px;font-weight:500;">
               Routed via Sluice Node Gateway · 5h quota 24% · Privacy Mask ON
             </div>
           </div>
           <div>
-            <div style="font-size:13px;color:#94a3b8;margin-bottom:8px;">Reasoning</div>
+            <div style="font-size:13px;color:#475569;margin-bottom:8px;font-weight:500;">Reasoning</div>
             <div class="pills">
               <span class="on">Default</span><span>Low</span><span>Medium</span><span>High</span><span>Max</span>
             </div>
           </div>
           <div>
-            <div style="font-size:13px;color:#94a3b8;margin-bottom:8px;">Permissions</div>
+            <div style="font-size:13px;color:#475569;margin-bottom:8px;font-weight:500;">Permissions</div>
             <div class="pills">
               <span>Ask</span><span>Edits</span><span class="on">Auto</span><span>Locked</span>
             </div>
-            <div style="font-size:12.5px;color:#94a3b8;margin-top:8px;">
+            <div style="font-size:12.5px;color:#475569;margin-top:8px;">
               Auto · Runs commands locally inside your Sluice worktree
             </div>
           </div>
@@ -758,26 +782,27 @@ def build_agents_card() -> str:
       </div>
     </div>
     """
-    return wrap_page(800, 667, True, inner, extra_css)
+    return wrap_page(800, 667, False, inner, extra_css)
 
 
 def build_workbench_card() -> str:
     extra_css = """
     .card {
-      width: 736px;
-      height: 604px;
-      background: #141923;
-      border: 1px solid rgba(255,255,255,0.10);
+      width: 716px;
+      height: 584px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
       border-radius: 16px;
-      box-shadow: 0 24px 64px rgba(0,0,0,0.48);
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      color: #e5edf6;
+      color: #0f172a;
     }
     .hdr {
+      background: #fafafb;
       padding: 15px 20px;
-      border-bottom: 1px solid rgba(255,255,255,0.09);
+      border-bottom: 1px solid #e2e8f0;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -785,37 +810,39 @@ def build_workbench_card() -> str:
       font-weight: 600;
     }
     .fhdr {
-      background: #19202e;
+      background: #f8fafc;
       padding: 10px 20px;
       font-size: 13.5px;
       font-weight: 600;
       display: flex;
       justify-content: space-between;
-      border-bottom: 1px solid rgba(255,255,255,0.08);
+      border-bottom: 1px solid #e2e8f0;
     }
     .hunk {
       padding: 6px 20px;
       font-size: 12.5px;
-      color: #70829d;
-      border-bottom: 1px solid rgba(255,255,255,0.06);
+      color: #64748b;
+      border-bottom: 1px solid #f1f5f9;
+      background: #ffffff;
     }
     .code {
-      padding: 10px 0;
+      padding: 8px 0;
       font-size: 13px;
-      line-height: 1.65;
+      line-height: 1.62;
+      background: #ffffff;
     }
     .ln { display: flex; padding: 1px 20px; white-space: pre; }
-    .add { background: rgba(16, 185, 129, 0.13); color: #34d399; }
-    .del { background: rgba(239, 68, 68, 0.13); color: #f87171; }
-    .num { width: 34px; color: #64748b; }
+    .add { background: #ecfdf5; color: #047857; }
+    .del { background: #fef2f2; color: #b91c1c; }
+    .num { width: 34px; color: #94a3b8; }
     """
     inner = """
     <div class="card">
       <div class="hdr">
         <span>Uncommitted changes · Sluice Workbench</span>
-        <span style="color:#94a3b8;font-size:13.5px;">2 files · +19 -3</span>
+        <span style="color:#475569;font-size:13.5px;">2 files · +19 -3</span>
       </div>
-      <div class="fhdr mono"><span>crates/sluice-bridge/src/quota.rs</span><span style="color:#34d399;">+11 -2</span></div>
+      <div class="fhdr mono"><span>crates/sluice-bridge/src/quota.rs</span><span style="color:#047857;">+11 -2</span></div>
       <div class="hunk mono">@@ -42,6 +42,11 @@ pub fn merge_window_headers</div>
       <div class="code mono">
         <div class="ln"><span class="num">42</span><span>  let reset_at = parse_reset(headers)?;</span></div>
@@ -824,7 +851,7 @@ def build_workbench_card() -> str:
         <div class="ln add"><span class="num">44</span><span>+     else { raw_pct.clamp(0.0, 100.0) };</span></div>
         <div class="ln"><span class="num">45</span><span>  snapshot.update_window(kind, pct, reset_at);</span></div>
       </div>
-      <div class="fhdr mono"><span>apps/desktop/src/workspace/usage_meter.rs</span><span style="color:#34d399;">+8 -1</span></div>
+      <div class="fhdr mono"><span>apps/desktop/src/workspace/usage_meter.rs</span><span style="color:#047857;">+8 -1</span></div>
       <div class="hunk mono">@@ -88,5 +88,8 @@ impl UsageMeterState</div>
       <div class="code mono">
         <div class="ln"><span class="num">88</span><span>  pub fn badge_label(&amp;self) -&gt; String {</span></div>
@@ -833,30 +860,30 @@ def build_workbench_card() -> str:
         <div class="ln add"><span class="num">90</span><span>+         self.five_hour, self.seven_day)</span></div>
         <div class="ln"><span class="num">91</span><span>  }</span></div>
       </div>
-      <div style="margin-top:auto;padding:14px 20px;border-top:1px solid rgba(255,255,255,0.08);display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#94a3b8;">
+      <div style="margin-top:auto;padding:13px 20px;background:#fafafb;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#475569;">
         <span>Checks · 7 bridge tests passed</span>
-        <span style="background:#e5edf6;color:#0f172a;padding:6px 14px;border-radius:8px;font-weight:700;">Commit</span>
+        <span style="background:#0f172a;color:#ffffff;padding:6px 14px;border-radius:8px;font-weight:700;">Commit</span>
       </div>
     </div>
     """
-    return wrap_page(800, 667, True, inner, extra_css)
+    return wrap_page(800, 667, False, inner, extra_css)
 
 
 def build_sessions_card() -> str:
     extra_css = """
     .card {
       width: 460px;
-      height: 604px;
-      background: #141923;
-      border: 1px solid rgba(255,255,255,0.10);
+      height: 584px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
       border-radius: 16px;
-      box-shadow: 0 24px 64px rgba(0,0,0,0.48);
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
       display: flex;
       flex-direction: column;
       padding: 20px 22px;
-      color: #e5edf6;
+      color: #0f172a;
     }
-    .proj { font-size: 14.5px; font-weight: 700; margin-top: 12px; display: flex; justify-content: space-between; }
+    .proj { font-size: 14.5px; font-weight: 700; margin-top: 12px; display: flex; justify-content: space-between; color: #0f172a; }
     .row {
       display: flex;
       justify-content: space-between;
@@ -864,25 +891,26 @@ def build_sessions_card() -> str:
       border-radius: 8px;
       font-size: 14px;
       margin-top: 3px;
+      color: #334155;
     }
-    .row.on { background: rgba(56, 189, 248, 0.15); color: #7dd3fc; font-weight: 600; }
+    .row.on { background: #e0f2fe; color: #0369a1; font-weight: 600; }
     .tm { color: #64748b; font-size: 12.5px; }
     .meter {
       margin-top: auto;
-      background: #1b2230;
-      border: 1px solid rgba(255,255,255,0.09);
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
       border-radius: 12px;
       padding: 14px 16px;
     }
-    .track { height: 7px; border-radius: 99px; background: #293347; margin: 10px 0 8px; overflow: hidden; }
-    .fill { height: 100%; width: 24%; background: linear-gradient(90deg, #38bdf8, #2dd4bf); border-radius: 99px; }
+    .track { height: 7px; border-radius: 99px; background: #e2e8f0; margin: 10px 0 8px; overflow: hidden; }
+    .fill { height: 100%; width: 24%; background: linear-gradient(90deg, #0284c7, #14b8a6); border-radius: 99px; }
     """
-    mark = inline_mark(20, "#e5edf6", "#38bdf8")
+    mark = inline_mark(20, "#0f172a", "#0284c7")
     inner = f"""
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
         <div style="display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;">{mark} Projects</div>
-        <span style="color:#94a3b8;font-size:18px;">+</span>
+        <span style="color:#64748b;font-size:18px;">+</span>
       </div>
 
       <div class="proj"><span>sluice-ade</span><span class="tm">3</span></div>
@@ -900,19 +928,19 @@ def build_sessions_card() -> str:
       <div class="meter">
         <div style="display:flex;justify-content:space-between;font-size:13.5px;font-weight:600;">
           <span>Sluice Usage Limit</span>
-          <span style="color:#38bdf8;">24% used</span>
+          <span style="color:#0284c7;">24% used</span>
         </div>
         <div class="track"><div class="fill"></div></div>
-        <div style="font-size:12.5px;color:#94a3b8;">5h window 24% · 7d 41% · resets in 3h 18m</div>
+        <div style="font-size:12.5px;color:#475569;">5h window 24% · 7d 41% · resets in 3h 18m</div>
       </div>
 
-      <div style="display:flex;justify-content:space-between;align-items:center;padding-top:14px;font-size:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding-top:14px;font-size:14px;color:#334155;">
         <span>Sluice User · ~/.sluice</span>
-        <span style="color:#94a3b8;">⚙</span>
+        <span style="color:#64748b;">⚙</span>
       </div>
     </div>
     """
-    return wrap_page(800, 667, True, inner, extra_css)
+    return wrap_page(800, 667, False, inner, extra_css)
 
 
 def build_anywhere_card() -> str:
@@ -920,12 +948,12 @@ def build_anywhere_card() -> str:
     .wrap {
       width: 680px;
       height: 540px;
-      background: #141923;
-      border: 1px solid rgba(255,255,255,0.10);
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
       border-radius: 16px;
-      box-shadow: 0 24px 64px rgba(0,0,0,0.48);
-      padding: 20px 24px;
-      color: #e5edf6;
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
+      padding: 22px 24px;
+      color: #0f172a;
     }
     .bar {
       display: flex;
@@ -933,20 +961,24 @@ def build_anywhere_card() -> str:
       margin-bottom: 18px;
     }
     .btn {
-      background: #1d2536;
-      border: 1px solid rgba(255,255,255,0.10);
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
       border-radius: 10px;
       padding: 10px 14px;
       font-size: 14px;
       font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: #0f172a;
     }
     .menu {
       width: 500px;
-      background: #19202e;
-      border: 1px solid rgba(255,255,255,0.11);
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
       border-radius: 14px;
       padding: 14px;
-      box-shadow: 0 18px 40px rgba(0,0,0,0.45);
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
     }
     .item {
       padding: 12px 14px;
@@ -954,38 +986,38 @@ def build_anywhere_card() -> str:
       margin-top: 6px;
     }
     .item.on {
-      background: rgba(56, 189, 248, 0.14);
-      border: 1px solid rgba(56, 189, 248, 0.28);
+      background: #f0f9ff;
+      border: 1px solid #bae6fd;
     }
     """
-    inner = """
+    inner = f"""
     <div class="wrap">
       <div class="bar">
-        <div class="btn">💻 This computer ⌄</div>
-        <div class="btn">⎇ New worktree from main ⌄</div>
+        <div class="btn">{LAPTOP_SVG} <span>This computer ⌄</span></div>
+        <div class="btn">{BRANCH_SVG} <span>New worktree from main ⌄</span></div>
       </div>
       <div class="menu">
-        <div style="font-size:12px;color:#8b9bb4;padding:4px 12px 6px;text-transform:uppercase;letter-spacing:0.05em;">Execution Target</div>
+        <div style="font-size:12px;color:#64748b;padding:4px 12px 6px;text-transform:uppercase;letter-spacing:0.05em;font-weight:600;">Execution Target</div>
         <div class="item on">
-          <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:700;color:#7dd3fc;">
+          <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:700;color:#0369a1;">
             <span>This computer</span><span>✓</span>
           </div>
-          <div style="font-size:13px;color:#cbd5e1;margin-top:4px;line-height:1.45;">
+          <div style="font-size:13px;color:#334155;margin-top:4px;line-height:1.45;">
             Stops when this computer sleeps or Sluice quits. Uses local files and privacy masking.
           </div>
         </div>
         <div class="item">
-          <div style="font-size:15px;font-weight:700;">Sluice Node</div>
-          <div style="font-size:13px;color:#94a3b8;margin-top:4px;line-height:1.45;">
+          <div style="font-size:15px;font-weight:700;color:#0f172a;">Sluice Node</div>
+          <div style="font-size:13px;color:#475569;margin-top:4px;line-height:1.45;">
             Routes through your Sluice node gateway with unified 5h/7d usage quotas.
           </div>
         </div>
-        <div style="border-top:1px solid rgba(255,255,255,0.08);margin:12px 0 8px;"></div>
-        <div style="padding:8px 14px;font-size:14px;color:#7dd3fc;font-weight:600;">+ Connect a Sluice node...</div>
+        <div style="border-top:1px solid #e2e8f0;margin:12px 0 8px;"></div>
+        <div style="padding:8px 14px;font-size:14px;color:#0284c7;font-weight:600;">+ Connect a Sluice node...</div>
       </div>
     </div>
     """
-    return wrap_page(800, 667, True, inner, extra_css)
+    return wrap_page(800, 667, False, inner, extra_css)
 
 
 def render_png(html: str, width: int, height: int, out_path: Path) -> None:
