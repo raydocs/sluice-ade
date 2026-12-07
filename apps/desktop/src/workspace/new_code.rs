@@ -1440,8 +1440,9 @@ impl Workspace {
             && !limited
             && let Some(quota) = self
                 .org_scope
-                .spend
-                .as_ref()
+                .entity
+                .read(cx)
+                .spend()
                 .and_then(super::usage_meter::parse_sluice_quota)
         {
             let plan = super::usage_meter::sluice_plan_view(&quota);
