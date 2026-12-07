@@ -78,6 +78,9 @@ pub struct Settings {
     /// sandbox, in every mode. Read as agy starts. Default false ([`Settings::antigravity_sandboxed`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub antigravity_sandbox: Option<bool>,
+    /// Whether OpenCode may run the built-in Nexus server's read-only tools without asking.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opencode_allow_mcp_reads: Option<bool>,
     /// Whether Code sessions show a system notification when they finish or need the person. Default true.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_notifications: Option<bool>,
@@ -153,6 +156,10 @@ pub struct Settings {
         deserialize_with = "lenient_keep_awake_sessions"
     )]
     pub keep_awake_sessions: std::collections::BTreeMap<String, crate::keep_awake::SessionAwake>,
+    /// "Keep this computer awake while Remote control is on" (Settings › Keep awake). Off unless the person turned it
+    /// on; on a laptop it holds only while on power.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_awake_remote_control: Option<bool>,
     /// The Code workbench's remote machines (src/machines.rs): servers reached over SSH, and cloud machines the app
     /// started (src/cloud.rs). "This computer" is not listed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -261,6 +268,11 @@ impl Settings {
     pub fn keep_awake_options(&self) -> crate::keep_awake::KeepAwake {
         self.keep_awake_options.unwrap_or_default()
     }
+
+    /// "Keep this computer awake while Remote control is on": off unless the person turned it on.
+    pub fn keeps_awake_for_remote_control(&self) -> bool {
+        self.keep_awake_remote_control.unwrap_or(false)
+    }
 }
 
 /// [`Settings::org_accounts`]' name for an agent's own login.
@@ -347,6 +359,10 @@ impl Settings {
     /// Antigravity's Sandbox switch: off unless the person turned it on.
     pub fn antigravity_sandboxed(&self) -> bool {
         self.antigravity_sandbox.unwrap_or(false)
+    }
+
+    pub fn opencode_allows_mcp_reads(&self) -> bool {
+        self.opencode_allow_mcp_reads.unwrap_or(false)
     }
 
     /// Make `to` the current Gateway. `from`, the current one, is kept in `gateways` when it is signed in, and `to`'s

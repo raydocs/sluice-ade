@@ -11,7 +11,7 @@ fn shared_memory_management_is_local_and_requires_opt_in() {
         fixture.join("data")
     };
     let profile = fixture.join("codex");
-    let extra = data.join("xyz.nexus.desktop/accounts/codex/a_1");
+    let extra = data.join("dev.sluice.desktop/accounts/codex/a_1");
     for folder in [&profile, &extra] {
         std::fs::create_dir_all(folder).expect("profile folder");
     }
@@ -19,7 +19,7 @@ fn shared_memory_management_is_local_and_requires_opt_in() {
     std::fs::write(extra.join("AGENTS.md"), "Extra Codex account note").expect("extra profile note");
 
     let run = |words: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_nexus"))
+        Command::new(env!("CARGO_BIN_EXE_sluice"))
             .env_clear()
             .env("PATH", std::env::var_os("PATH").expect("PATH with git"))
             .env("HOME", &fixture)
@@ -84,7 +84,7 @@ fn notes_move_between_projects_and_each_repository_keeps_its_sharing_choice() {
     git(&["init", "-q"]);
     git(&["remote", "add", "origin", "https://github.com/o/app.git"]);
     let run = |words: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_nexus"))
+        Command::new(env!("CARGO_BIN_EXE_sluice"))
             .env_clear()
             .env("PATH", std::env::var_os("PATH").expect("PATH with git"))
             .env("HOME", &fixture)

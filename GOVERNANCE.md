@@ -16,4 +16,4 @@ The maintainers of `raydocs/sluice-ade` review and merge pull requests, triage i
 
 ## Changes to this document
 
-Open a pull request. The maintainers approve changes to this file.
+Anyone may open a pull request. The maintainers approve changes to this file, and a member of Nexus merges them.

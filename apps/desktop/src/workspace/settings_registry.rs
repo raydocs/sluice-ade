@@ -354,7 +354,7 @@ impl Dest {
             Dest::Billing => "Billing",
             Dest::Data => "Data",
             Dest::Account => "Account",
-            Dest::Assistant => "Assistant",
+            Dest::Assistant => "Nexus",
         }
     }
 
@@ -952,7 +952,7 @@ impl Dest {
             Dest::Subscriptions => vec![
                 field(
                     "Plan usage",
-                    "Your Claude and ChatGPT accounts on this computer, and what is left of each plan.",
+                    "Your Claude and ChatGPT accounts on this computer, and how much of each plan is used.",
                     "plan-usage",
                     &["quota", "limits", "claude max", "chatgpt"],
                     S::Page(PageId::Agents),

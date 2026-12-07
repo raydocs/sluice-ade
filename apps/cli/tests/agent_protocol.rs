@@ -90,7 +90,7 @@ fn folder(name: &str) -> PathBuf {
 
 /// The binary with an empty config of its own (`NEXUS_CONFIG` names a file that does not exist) and no update check.
 fn nexus(dir: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_nexus"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_sluice"));
     command
         .current_dir(dir)
         .env("NEXUS_CONFIG", dir.join("config.json"))
