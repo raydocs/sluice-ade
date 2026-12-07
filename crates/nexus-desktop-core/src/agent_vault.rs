@@ -545,7 +545,7 @@ pub fn change_failed(status: u16, body: Option<&Value>) -> &'static str {
     if vault_off(status, body) {
         "No password manager or card is linked to Nexus here yet."
     } else if status == 410 {
-        "That request is no longer waiting. Ask Nexus again."
+        "That request is no longer waiting. Ask Sluice again."
     } else {
         "That did not save. Try again in a moment."
     }
@@ -995,7 +995,7 @@ mod tests {
         assert_eq!(activity_read(503, Some(&json!({ "error": "vault_off" }))), Log::Off);
         assert_eq!(
             change_failed(410, None),
-            "That request is no longer waiting. Ask Nexus again."
+            "That request is no longer waiting. Ask Sluice again."
         );
     }
 

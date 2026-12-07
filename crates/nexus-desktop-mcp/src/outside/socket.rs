@@ -54,7 +54,7 @@ pub fn listen(path: &Path, outside: Arc<Outside>, host: Arc<dyn Host>) -> Result
         .map_err(|error| format!("Could not make {} private: {error}", dir.display()))?;
     if path.exists() {
         if UnixStream::connect(path).is_ok() {
-            return Err("Another Nexus already offers outside access on this computer.".into());
+            return Err("Another Sluice already offers outside access on this computer.".into());
         }
         std::fs::remove_file(path).map_err(|error| error.to_string())?;
     }

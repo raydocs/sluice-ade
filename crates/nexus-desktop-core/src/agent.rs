@@ -1014,7 +1014,7 @@ pub fn problem(status: u16, error: Option<&str>, detail: Option<&str>) -> Proble
             "This app is not connected to the agent service yet.",
         ),
         (502, "agents_api_unreachable") => said(
-            "Nexus is off",
+            "Sluice is off",
             "The agent service did not answer. Try again in a moment.",
         ),
         (401, _) => said(
@@ -1209,7 +1209,7 @@ mod tests {
             body,
             json!({ "error": "agents_api_unreachable", "detail": "the agent service did not answer" })
         );
-        assert_eq!(problem_of(502, Some(&body)).title, "Nexus is off");
+        assert_eq!(problem_of(502, Some(&body)).title, "Sluice is off");
         for (status, code) in [(504, "upstream_timeout"), (403, "not_a_person")] {
             let gateway = json!({ "error": { "message": "no", "code": code } }).to_string();
             let body: Value =
@@ -1664,7 +1664,7 @@ mod tests {
             "Nexus is not available here"
         );
         let (status, error, detail) = UNREACHABLE;
-        assert_eq!(problem(status, Some(error), Some(detail)).title, "Nexus is off");
+        assert_eq!(problem(status, Some(error), Some(detail)).title, "Sluice is off");
         assert_eq!(
             problem(401, None, None).detail,
             "Your sign-in ended. Sign in to the app again, then ask again."

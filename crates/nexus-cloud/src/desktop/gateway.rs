@@ -148,7 +148,7 @@ impl GatewayMachine {
     }
 }
 
-const SIGN_IN: &str = "Sign in to Nexus again to use your cloud machine.";
+const SIGN_IN: &str = "Sign in to Sluice again to use your cloud machine.";
 
 /// Gateway's machine ids go in a path: letters, digits, `_` and `-` only. A session's own id is
 /// [`nexus_client::sessions::valid_id`].

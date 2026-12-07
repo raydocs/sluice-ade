@@ -125,17 +125,17 @@ mod tests {
 
     #[test]
     fn names_match_in_any_case_exact_first_and_hidden_only_on_a_dot() {
-        let dirs = listing(&["Sluice-old", "nexus", "notes", ".nexus", "api"]);
+        let dirs = listing(&["Nexus-old", "nexus", "notes", ".nexus", "api"]);
         let names = |leaf| {
             matches(&dirs, leaf)
                 .into_iter()
                 .map(|index| dirs.dirs[index].name.clone())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(names("nexus"), ["nexus", "Sluice-old"]);
-        assert_eq!(names("n"), ["Sluice-old", "nexus", "notes"]);
+        assert_eq!(names("nexus"), ["nexus", "Nexus-old"]);
+        assert_eq!(names("n"), ["Nexus-old", "nexus", "notes"]);
         assert_eq!(names(".n"), [".nexus"]);
-        assert_eq!(names(""), ["Sluice-old", "nexus", "notes", "api"]);
+        assert_eq!(names(""), ["Nexus-old", "nexus", "notes", "api"]);
     }
 
     #[test]

@@ -852,7 +852,7 @@ async fn a_host_of_another_protocol_needs_an_update() {
     let refused = remote.call("wb_overview", json!({})).await;
     assert_eq!(
         refused,
-        Err("This machine runs an older Nexus host: update it first.".into())
+        Err("This machine runs an older Sluice host: update it first.".into())
     );
     // It waits for "Update now" instead of knocking again and again.
     tokio::time::sleep(Duration::from_millis(400)).await;

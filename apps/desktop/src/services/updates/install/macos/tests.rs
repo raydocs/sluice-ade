@@ -201,7 +201,7 @@ fn a_relaunch_sets_the_restart_handoff_environment() {
 
 #[test]
 fn development_binaries_and_helper_bundles_cannot_be_update_targets() {
-    assert!(bundle(Path::new("/tmp/target/release/nexus-desktop-gpui")).is_none());
+    assert!(bundle(Path::new("/tmp/target/release/sluice-desktop")).is_none());
     assert!(
         bundle(Path::new(
             "/Applications/Sluice.app/Contents/Frameworks/helper.app/Contents/MacOS/helper"
@@ -209,7 +209,7 @@ fn development_binaries_and_helper_bundles_cannot_be_update_targets() {
         .is_none()
     );
     assert_eq!(
-        bundle(Path::new("/Applications/Renamed.app/Contents/MacOS/nexus-desktop-gpui")),
+        bundle(Path::new("/Applications/Renamed.app/Contents/MacOS/sluice-desktop")),
         Some(Path::new("/Applications/Renamed.app"))
     );
 }

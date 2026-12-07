@@ -4,7 +4,7 @@ import Foundation
 /// What the inbox holds at most. `src/share-inbox.ts` has the same numbers, and the app's module the same
 /// App Group; `src/share-inbox.test.ts` checks that they agree.
 enum ShareInboxLimits {
-  static let appGroup = "group.xyz.nexus.ios"
+  static let appGroup = "group.dev.sluice.ios"
   static let imports = 5
   static let images = 8
   static let imageBytes = 25 * 1024 * 1024

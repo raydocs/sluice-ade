@@ -3,6 +3,9 @@
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;
 
+/// Prefix of the error returned when another app or background service already owns the store.
+pub const BUSY_PREFIX: &str = "Another Sluice app";
+
 /// Held until the app or host exits. The operating system releases it after a crash too.
 pub struct StoreOwner {
     file: File,
@@ -22,10 +25,9 @@ impl StoreOwner {
             .map_err(|error| format!("Could not open the Code sessions lock: {error}"))?;
         match file.try_lock() {
             Ok(()) => Ok(Self { file }),
-            Err(TryLockError::WouldBlock) => Err(
-                "Another Nexus app or background service owns these Code sessions. Close it before opening Code in this build."
-                    .into(),
-            ),
+            Err(TryLockError::WouldBlock) => Err(format!(
+                "{BUSY_PREFIX} or background service owns these Code sessions. Close it before opening Code in this build."
+            )),
             Err(TryLockError::Error(error)) => Err(format!("Could not lock the Code sessions: {error}")),
         }
     }

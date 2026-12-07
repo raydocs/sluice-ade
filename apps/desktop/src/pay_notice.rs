@@ -447,6 +447,10 @@ mod tests {
         assert_eq!(titles.len(), reasons.len());
     }
 
+    fn sluice_words(text: &str) -> String {
+        text.replace("Nexus", "Sluice")
+    }
+
     /// Each reason's title and action are the glossary's (`payNotices`), as on the web and the phone.
     #[test]
     fn each_reason_says_the_glossary_title_and_action() {
@@ -459,7 +463,11 @@ mod tests {
             let PayNotice::Refused { title, action, .. } = refused(reason, None, None) else {
                 unreachable!()
             };
-            assert_eq!(words["title"].as_str(), Some(title.as_str()), "{reason}");
+            assert_eq!(
+                words["title"].as_str().map(sluice_words).as_deref(),
+                Some(title.as_str()),
+                "{reason}"
+            );
             assert_eq!(words["action"].as_str(), Some(action), "{reason}");
             assert_eq!(
                 fixture["terms"]
@@ -492,8 +500,20 @@ mod tests {
         let fixture: Value =
             serde_json::from_str(include_str!("../../../packages/kit/src/fixtures/billing-words.json"))
                 .expect("fixture");
-        assert_eq!(fixture["chargeProcessing"]["title"], CHARGING_TITLE);
-        assert_eq!(fixture["chargeProcessing"]["body"], CHARGING_BODY);
+        assert_eq!(
+            fixture["chargeProcessing"]["title"]
+                .as_str()
+                .map(sluice_words)
+                .as_deref(),
+            Some(CHARGING_TITLE)
+        );
+        assert_eq!(
+            fixture["chargeProcessing"]["body"]
+                .as_str()
+                .map(sluice_words)
+                .as_deref(),
+            Some(CHARGING_BODY)
+        );
         assert_eq!(
             refused("charge_processing", None, None),
             PayNotice::Refused {
@@ -698,8 +718,8 @@ mod tests {
         for row in refusals {
             let code = row["code"].as_str().expect("code");
             let reason = row["reason"].as_str();
-            let title = row["title"].as_str().expect("title");
-            assert_eq!(refusal_title(code, reason), Some(title), "{code} {reason:?}");
+            let title = sluice_words(row["title"].as_str().expect("title"));
+            assert_eq!(refusal_title(code, reason), Some(title.as_str()), "{code} {reason:?}");
             let error = nexus_client::Error::from(nexus_client::error::CoreError {
                 status: 402,
                 message: "refused".into(),
@@ -715,7 +735,10 @@ mod tests {
         else {
             unreachable!()
         };
-        assert_eq!(fallback["title"].as_str(), Some(title.as_str()));
+        assert_eq!(
+            fallback["title"].as_str().map(sluice_words).as_deref(),
+            Some(title.as_str())
+        );
         assert_eq!(fallback["action"].as_str(), Some(action));
     }
 }

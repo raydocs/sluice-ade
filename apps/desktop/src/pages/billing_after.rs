@@ -281,6 +281,19 @@ mod tests {
         serde_json::from_str(include_str!("../../../../packages/kit/src/fixtures/billing-words.json")).expect("fixture")
     }
 
+    fn sluice_words(text: &str) -> String {
+        text.replace("Nexus", "Sluice")
+    }
+
+    fn sluice_json(value: &Value) -> Value {
+        match value {
+            Value::String(text) => Value::String(sluice_words(text)),
+            Value::Array(items) => Value::Array(items.iter().map(sluice_json).collect()),
+            Value::Object(map) => Value::Object(map.iter().map(|(k, v)| (k.clone(), sluice_json(v))).collect()),
+            other => other.clone(),
+        }
+    }
+
     fn after_of(row: &Value) -> After {
         parse_billing(&json!({ "afterTheFact": row }))
             .and_then(|billing| billing.after)
@@ -310,7 +323,7 @@ mod tests {
     }
 
     /// Each charge phase's example in the glossary: each phase, off and failed, an unknown reason, an unknown phase
-    /// and an older Gateway without `phase`. The page shows the notice Nexus UI shows for it.
+    /// and an older Gateway without `phase`. The page shows the notice Nexus UI shows for it (with Sluice wording).
     #[test]
     fn each_phase_says_the_glossary_words() {
         let fixture = fixture();
@@ -338,7 +351,7 @@ mod tests {
                 }
                 said
             });
-            assert_eq!(said.unwrap_or(Value::Null), example["notice"], "{case}");
+            assert_eq!(said.unwrap_or(Value::Null), sluice_json(&example["notice"]), "{case}");
         }
     }
 
@@ -360,7 +373,7 @@ mod tests {
                 }
                 after_of(&row)
             });
-            let expected = example["text"].as_str().unwrap_or(plain);
+            let expected = sluice_words(example["text"].as_str().unwrap_or(plain));
             assert_eq!(receipts_empty_text(after.as_ref()), expected, "{case}");
         }
     }

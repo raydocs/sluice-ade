@@ -432,7 +432,7 @@ fn outside_access(
 fn take_store(data: &Path) -> Result<Option<StoreOwner>, String> {
     match StoreOwner::take(data) {
         Ok(owner) => Ok(Some(owner)),
-        Err(error) if error.starts_with("Another Sluice app") => Ok(None),
+        Err(error) if error.starts_with(nexus_workbench::owner::BUSY_PREFIX) => Ok(None),
         Err(error) => Err(error),
     }
 }

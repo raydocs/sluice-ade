@@ -261,8 +261,9 @@ mod tests {
     #[test]
     fn the_marks_layers_are_read_rim_first_inside_a_unit_radius() {
         let layers = layers();
-        assert_eq!(layers.len(), 11);
-        assert!(layers.iter().all(|(_, points)| points.len() == 96));
+        assert_eq!(layers.len(), crate::assets::mark_layers().len());
+        assert_eq!(layers.len(), 13);
+        assert!(layers.iter().all(|(_, points)| points.len() >= 4));
         let reach = |points: &[[f32; 2]]| points.iter().map(|[x, y]| f32::hypot(*x, *y)).fold(0., f32::max);
         assert!(
             reach(&layers[0].1) <= 1. && reach(&layers[0].1) > 0.9,

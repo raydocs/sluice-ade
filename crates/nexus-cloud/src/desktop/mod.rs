@@ -112,7 +112,7 @@ pub const GITHUB_NOT_CONNECTED: &str = "Connect GitHub in Settings › Cloud to 
 
 /// How long after a machine is ready its host has to come online at Gateway before the app reaches it over SSH.
 pub const HOST_ONLINE_WAIT: Duration = Duration::from_secs(30);
-const SIGN_IN: &str = "Sign in to Nexus to use your cloud machine.";
+const SIGN_IN: &str = "Sign in to Sluice to use your cloud machine.";
 /// An answer or a step for a sign-in the person left.
 const CHANGED: &str = "The Nexus sign-in changed, so this cloud machine is closed here.";
 

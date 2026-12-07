@@ -52,7 +52,7 @@ fn a_refusal_is_recognized_in_each_route_familys_shape() {
 
 #[test]
 fn a_streams_head_is_enough_and_the_words_fall_back_to_ours() {
-    let revoked = recognize(426, &[("Upgrade".into(), " Sluice-Desktop ".into())], None).expect("revoked");
+    let revoked = recognize(426, &[("Upgrade".into(), " Nexus-Desktop ".into())], None).expect("revoked");
     assert_eq!(revoked.version, crate::channel::VERSION);
     assert!(revoked.message.contains("was withdrawn"), "{}", revoked.message);
     // A body that is not JSON keeps the header's verdict.

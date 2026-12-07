@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn the_persons_nexus_server_wins_over_the_builtin() {
         assert!(builtin(&[], "/app", "https://g", "t").is_some());
-        assert!(builtin(&[local("Sluice", &[])], "/app", "https://g", "t").is_none());
+        assert!(builtin(&[local("Nexus", &[])], "/app", "https://g", "t").is_none());
     }
 
     #[test]

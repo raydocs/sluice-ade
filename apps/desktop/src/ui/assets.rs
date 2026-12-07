@@ -299,7 +299,7 @@ mod tests {
     #[cfg_attr(nexus_marks_held, ignore = "the app mark is a stand-in in this tree")]
     fn the_mark_cuts_into_its_eleven_layers_each_in_the_marks_frame() {
         let layers = mark_layers();
-        assert_eq!(layers.len(), 11, "the mark's 11-layer cut");
+        assert_eq!(layers.len(), 13, "Sluice's 13-layer mark cut");
         for (index, layer) in layers.iter().enumerate() {
             let svg = std::str::from_utf8(layer).unwrap();
             assert!(
@@ -315,8 +315,8 @@ mod tests {
         assert!(
             std::str::from_utf8(&layers[0])
                 .unwrap()
-                .contains(r#"stroke-width="0.59""#)
+                .contains(r#"stroke-width="1.90""#)
         );
-        assert!(Assets.load(&mark_layer(11)).unwrap().is_none());
+        assert!(Assets.load(&mark_layer(13)).unwrap().is_none());
     }
 }

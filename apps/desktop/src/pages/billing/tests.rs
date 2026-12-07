@@ -23,8 +23,12 @@ fn the_page_never_names_gateway() {
     assert!(named.is_empty(), "{named:#?}");
 }
 
+fn sluice_words(text: &str) -> String {
+    text.replace("Nexus", "Sluice")
+}
+
 /// The billing glossary: the names, amounts, days and notes this page writes are kit's, as
-/// `kit/src/fixtures/billing-words.json` holds them.
+/// `kit/src/fixtures/billing-words.json` holds them (with Sluice product wording).
 #[test]
 fn billing_words_match_the_kit_glossary() {
     let fixture = value(include_str!(
@@ -49,13 +53,17 @@ fn billing_words_match_the_kit_glossary() {
         ("setUpBilling", words::SET_UP_BILLING),
         ("buyCredits", words::BUY_CREDITS),
     ] {
-        assert_eq!(terms[key].as_str(), Some(ours), "{key}");
+        assert_eq!(terms[key].as_str().map(sluice_words).as_deref(), Some(ours), "{key}");
     }
     // Why Nexus turned auto top-up off: one way for each reason.
     let off = fixture["topupOff"].as_object().expect("topupOff");
     assert_eq!(off.len(), 7);
     for (reason, text) in off {
-        assert_eq!(text.as_str(), Some(topup_off_text(reason).as_str()), "{reason}");
+        assert_eq!(
+            text.as_str().map(sluice_words),
+            Some(topup_off_text(reason)),
+            "{reason}"
+        );
     }
     let amounts: Vec<&str> = fixture["creditAmounts"]
         .as_array()

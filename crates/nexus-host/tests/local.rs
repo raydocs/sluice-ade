@@ -296,7 +296,7 @@ async fn a_service_process_cannot_open_another_builds_session_store() {
     .expect("second process exits promptly")
     .expect("run service");
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("Another Nexus app or background service owns"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Another Sluice app or background service owns"));
     assert!(
         !data.join("workbench.sqlite3").exists(),
         "refused before opening the database"

@@ -891,7 +891,7 @@ mod tests {
     #[test]
     fn resume_scripts_go_to_this_builds_cache_folder() {
         assert_eq!(scripts_dir(), crate::paths::cache_dir().join("resume"));
-        assert!(scripts_dir().ends_with("nexus-desktop-gpui/resume"));
+        assert!(scripts_dir().ends_with("sluice-desktop/resume"));
     }
 
     #[test]

@@ -131,8 +131,8 @@ pub const ASK_ADMIN: &str = "Ask your admin";
 /// What the model menu says when no model is allowed. An empty organization name reads as "here".
 pub fn no_model_line(org: &str) -> String {
     match org.trim() {
-        "" => "No model Nexus may use here".into(),
-        org => format!("No model Nexus may use in {org}"),
+        "" => format!("No model {} may use here", crate::agent_cards::ASSISTANT_NAME),
+        org => format!("No model {} may use in {org}", crate::agent_cards::ASSISTANT_NAME),
     }
 }
 
@@ -549,9 +549,9 @@ mod tests {
 
     #[test]
     fn names_the_organization_in_the_no_model_line_and_falls_back() {
-        assert_eq!(no_model_line("Acme"), "No model Nexus may use in Acme");
-        assert_eq!(no_model_line(""), "No model Nexus may use here");
-        assert_eq!(no_model_line("  "), "No model Nexus may use here");
+        assert_eq!(no_model_line("Acme"), "No model Sluice may use in Acme");
+        assert_eq!(no_model_line(""), "No model Sluice may use here");
+        assert_eq!(no_model_line("  "), "No model Sluice may use here");
     }
 
     #[test]
