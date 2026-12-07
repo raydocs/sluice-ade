@@ -196,7 +196,7 @@ gpui-wgpu = { package = "gpui-pre-wgpu", version = "=0.3.11", default-features =
 gpui-linux = { package = "gpui-pre-linux", version = "=0.3.11", default-features = false }
 # The panel stays on top on X11 (`src/panel.rs`, `x11`): GPUI's X11 windows have no such option.
 # The X11 crate GPUI's Linux layer already uses, and the window handle that names the panel's X11 window.
-x11rb = "0.13"
+x11rb = "0.14"
 raw-window-handle = "0.6"
 # Dictation from a chosen microphone (`src/services/dictation.rs`): PipeWire's ALSA device opened with the source's name. The
 # ALSA crate cpal already uses on Linux.
