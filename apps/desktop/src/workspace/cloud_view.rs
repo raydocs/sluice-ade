@@ -41,11 +41,9 @@ pub(super) struct CloudUi {
     pub on: bool,
     /// The repository picked for the new cloud session.
     pub repo: Option<CloudRepo>,
-    /// A repository picked for this computer that has no copy here: the new session offers to clone it, or to run it
-    /// in the cloud.
-    pub missing: Option<CloudRepo>,
-    /// The server `missing` was picked for; None for this computer.
-    pub missing_on: Option<String>,
+    /// A repository picked to run where it has no copy: the new session offers to clone it there, or to run it in
+    /// the cloud. The dialog's view owns the repository and its place (`missing_dialog.rs`).
+    pub missing: Option<super::missing_dialog::Missing>,
     /// The Gateway project New session is in, for its cloud default (`cloud_default.rs`). Gateway mode only.
     pub project: Option<super::cloud_default::InProject>,
     /// The person picked where this new session runs: the project's default no longer moves it.
@@ -146,7 +144,6 @@ impl CloudUi {
             on: false,
             repo: None,
             missing: None,
-            missing_on: None,
             project: None,
             run_picked: false,
             repos: None,
@@ -229,8 +226,7 @@ impl Workspace {
             .flatten()
             .and_then(|id| self.projects.iter().find(|project| project.id == id))
             .and_then(super::repo_groups::cloud_repo_of);
-        self.cloud_ui.missing_on = None;
-        if let Some(repo) = self.cloud_ui.missing.take().or(here) {
+        if let Some(repo) = self.cloud_ui.take_missing_repo(cx).or(here) {
             self.cloud_ui.repo = Some(repo);
         }
         self.load_cloud_account(window, cx);
@@ -317,13 +313,13 @@ impl Workspace {
         };
         self.cloud_ui.repos = None;
         // An answer for the organization before a switch is dropped: the list is the new organization's.
-        let org = self.org_scope.account.as_ref().map(|account| account.org.clone());
+        let org = self.org_scope.account(cx).map(|account| account.org.clone());
         on_runtime(
             window,
             cx,
             async move { cloud.repos(None).await },
-            move |this, repos, _, _| {
-                if this.org_scope.account.as_ref().map(|account| account.org.clone()) == org {
+            move |this, repos, _, cx| {
+                if this.org_scope.account(cx).map(|account| account.org.clone()) == org {
                     this.cloud_ui.repos = Some(repos.map_err(SharedString::from));
                 }
             },
@@ -407,8 +403,7 @@ impl Workspace {
     fn render_cloud_blocked(&self, blocker: &Blocker, palette: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let org = self
             .org_scope
-            .account
-            .as_ref()
+            .account(cx)
             .map(|account| account.org_name.clone())
             .unwrap_or_else(|| "your organization".into());
         let this = cx.entity().downgrade();
@@ -513,20 +508,17 @@ impl Workspace {
         let source = match &server {
             Some(server) => {
                 self.open_server_folder_in_menu(server, true, window, cx);
-                self.server_folder
-                    .as_mut()
-                    .and_then(|folder| folder.clone.as_mut())
-                    .map(|clone| {
-                        clone.picked = Some(name.into());
-                        clone.source.clone()
-                    })
+                self.clones
+                    .server()
+                    .cloned()
+                    .and_then(|folder| folder.update(cx, |folder, _| folder.pick(name.into())))
             }
             None => {
                 self.open_clone_in_menu(window, cx);
-                self.clone_form.as_mut().map(|form| {
-                    form.picked = Some(name.into());
-                    form.source.clone()
-                })
+                self.clones
+                    .form()
+                    .cloned()
+                    .map(|form| form.update(cx, |form, _| form.pick(name.into())))
             }
         };
         if let Some(source) = source {
@@ -608,13 +600,14 @@ impl Workspace {
         let launch_motion = self.launch_motion.clone();
         self.reset_chat(cx);
         self.launch_motion = launch_motion;
-        self.title = words::session_title(&new.text).into();
+        self.open_chat.set_title(words::session_title(&new.text).into());
         let mut view = CodeView::pending(new, window, cx);
         if let Some(pending) = &mut view.pending {
             pending.cloud = Some(start.clone());
         }
         let draft = view.id.clone();
-        self.set_view(View::Code(view));
+        self.hold_section_start(&draft, None);
+        self.set_view(View::Code(view), cx);
         self.scroll.scroll_to_bottom();
         self.run_cloud_start(draft, start, window, cx);
         true
@@ -822,9 +815,13 @@ impl Workspace {
         if matches!(self.view, View::NewCode) {
             // The message follows the session here: drafts are kept per place.
             self.carry_draft(
-                |this, _, _| {
-                    this.cloud_ui
-                        .run_here_after_refusal(&mut this.code_form, &this.projects)
+                |this, window, cx| {
+                    let missing = this
+                        .cloud_ui
+                        .run_here_after_refusal(&mut this.code_form, &this.projects);
+                    if missing.is_some() {
+                        this.set_missing(missing, None, window, cx);
+                    }
                 },
                 window,
                 cx,
@@ -896,13 +893,12 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The cloud machine of the open session, while the session itself is not read yet: a new one coming up, or one
-    /// whose machine sleeps.
+    /// The cloud machine of the open session: a new one coming up, or one whose machine sleeps or wakes. A wake
+    /// Gateway refused shows its words above the composer through it.
     pub(super) fn coming_machine(&self, view: &CodeView) -> Option<CloudView> {
         let session = match view.pending.as_ref().and_then(|pending| pending.cloud.as_ref()) {
             Some(start) => start.machine_session(),
-            None if view.blocks.is_empty() => view.id.clone(),
-            None => return None,
+            None => view.id.clone(),
         };
         self.cloud_machines
             .iter()
@@ -1539,6 +1535,7 @@ mod tests {
                 step: CloudStep::Start,
                 detail: None,
                 error: Some(error.into()),
+                code: None,
             }),
             read: false,
         };

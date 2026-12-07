@@ -10,6 +10,7 @@ use nexus_client::base::sha256_hex;
 use serde_json::{Value, json};
 
 use nexus_client::agent_entries::{Agent, AgentEntry, Platform};
+use nexus_client::agent_routes;
 use nexus_client::agent_setup::{SetupOptions, agent_entry, payer_label, route_of, setup_steps};
 pub use nexus_client::agents::CODEX_KEY_ENV;
 use nexus_client::agents::{
@@ -963,6 +964,16 @@ pub fn launch_agent(agent: Agent, argv: &[String], ctx: &Context, config: &Confi
         return Err(CliError::usage("Nexus Gateway did not return a session ID.", None).into());
     }
     let session_id = js_string(session.get("id"));
+    // The agent's own key for this session, so it never holds the sign-in's. An older Gateway mints none: the agent
+    // then runs on the sign-in's key, as before.
+    // Only Claude Code and Codex: they call only the routes the key reaches, their provider's API and the usage report.
+    let agent_key = (matches!(agent, Agent::Claude | Agent::Codex) && !session_id.is_empty())
+        .then(|| {
+            core.post(&agent_routes::agent_session_token(&session_id), json!({}))
+                .ok()
+        })
+        .flatten();
+    let agent_key = agent_routes::agent_session_key(agent_key.as_ref());
     // The person's skills: written once the session exists (their records name it) and before the agent starts. A failure
     // stops the launch and closes the session, as an agent that could not start does; `--no-skills` starts without them.
     let skills = if args.no_skills {
@@ -1031,7 +1042,7 @@ pub fn launch_agent(agent: Agent, argv: &[String], ctx: &Context, config: &Confi
         LaunchOptions {
             route,
             core_url: &config.url,
-            api_key,
+            api_key: agent_key.as_deref().unwrap_or(api_key),
             session_id: &session_id,
             team: session_team.as_deref(),
             model: if named.is_some() { None } else { model.as_deref() },
@@ -1280,17 +1291,20 @@ pub fn launch_agent(agent: Agent, argv: &[String], ctx: &Context, config: &Confi
             None
         }
     };
-    let synced = log.map(|log| {
-        let interrupted = signal.is_some() || exit_code == 130 || exit_code == 143 || exit_code == 0;
-        log.finish(session_log::Finish {
-            status: if interrupted {
-                TurnStatus::Interrupted
-            } else {
-                TurnStatus::Error
-            },
-            conversation: conversation.clone(),
+    let (synced, link_state) = log
+        .map(|log| {
+            let interrupted = signal.is_some() || exit_code == 130 || exit_code == 143 || exit_code == 0;
+            log.finish(session_log::Finish {
+                status: if interrupted {
+                    TurnStatus::Interrupted
+                } else {
+                    TurnStatus::Error
+                },
+                conversation: conversation.clone(),
+            })
         })
-    });
+        .unzip();
+    let link_state = link_state.flatten();
     if let Some(error) = launch_error {
         return Err(error.into());
     }
@@ -1321,6 +1335,9 @@ pub fn launch_agent(agent: Agent, argv: &[String], ctx: &Context, config: &Confi
         });
         if let Some(delivery) = &skills {
             summary["skills"] = skills_delivery::json_of(delivery);
+        }
+        if let Some(link_state) = &link_state {
+            summary["link"] = json!(link_state);
         }
         if let Some(synced) = &synced {
             summary["sessionSync"] = sync_json(synced);
@@ -1372,6 +1389,9 @@ pub fn launch_agent(agent: Agent, argv: &[String], ctx: &Context, config: &Confi
         ));
         ctx.io.err(&format!("  {} {}", style.arrow, style.underline(&link)));
         if let Some(line) = synced.as_ref().and_then(|synced| sync_line(style, synced)) {
+            ctx.io.err(&line);
+        }
+        if let Some(line) = link_state.as_ref().and_then(|state| link_line(style, state)) {
             ctx.io.err(&line);
         }
     }
@@ -1571,6 +1591,21 @@ fn sync_line(style: &Style, outcome: &session_log::Outcome) -> Option<String> {
         session_log::Outcome::Off(why) => style.dim(&format!("Session sync: off for this run ({why}).")),
         session_log::Outcome::Nothing => return None,
     })
+}
+
+/// The run's footer line for the device link host (LINK.md, Reliability). None while Remote control is off here.
+fn link_line(style: &Style, link: &nexus_workbench::device_link::LinkState) -> Option<String> {
+    use nexus_workbench::device_link::LinkState;
+    match link {
+        LinkState::Off => None,
+        LinkState::Error { reason } if reason == "remote_control_off" => None,
+        LinkState::Error { .. } => Some(format!("{} Remote control: {}", style.warn, link.describe())),
+        LinkState::Connecting | LinkState::Ready { .. } => Some(format!(
+            "  {} {}",
+            style.arrow,
+            style.dim(&format!("Remote control: {}", link.describe()))
+        )),
+    }
 }
 
 /// An error as one line, for a warning that does not stop the run.

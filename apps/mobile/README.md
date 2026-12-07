@@ -59,10 +59,6 @@ TestFlight ("TestFlight" below).
   ambient session, so the silent switch mutes it. Android speaks at the media volume. A tone picks one of A17's
   voices, as a pitch and a rate. Until the app reads the profile's tone, Calm's voice speaks. A build without the
   module shows no voice button.
-- **Proactivity** (Assistant A10): Account › Assistant › Proactivity sets how often Nexus writes first.
-  One dial: Quiet, Balanced or Hands-on, each with what it sends and about how often. Quiet hours hold everything but
-  the urgent, from one typed time to another in the phone's time zone. Each change saves at once
-  (`src/proactivity-words.ts`). An agent API with proactivity off says so on the page.
 - **Errands** (Assistant A12): a build with `EXPO_PUBLIC_NEXUS_AGENT_ERRANDS=on` shows the errands that
   need you and those that run in a strip on top of the Assistant. When any errand waits on you, the chat says
   "2 errands need you" with a row per errand. A tap opens the errand as its own thread (
@@ -112,8 +108,8 @@ TestFlight ("TestFlight" below).
   Try these sends an idea to the Assistant. Connect more says what each account unlocks and opens its page.
   Autonomy shows the approval tiers with your spend line. Teach it about you adds a note and opens Memory. What's
   new has a dot until this phone shows it (`src/discover-words.ts`; the ideas and the ladder are the kit's).
-- **The morning brief** (Assistant A1): today's thread starts with the brief from `GET /agent/brief/today`,
-  with "Why am I seeing this?", Fewer like this and Turn off. It is off while a conversation from History is open
+- **The morning brief** (Assistant A1): today's thread starts with the brief from `GET /agent/brief/today`.
+  It is off while a conversation from History is open
   (`src/brief-bubble.tsx`).
 - **Managed configuration**: device management may pin the organization, with the key `org` (a slug or an
   id). After sign-in, the app switches to it; if the switch fails, it stays in the person's own.
@@ -177,6 +173,14 @@ TestFlight ("TestFlight" below).
   - Hermes has no WebCrypto, so the kit's end-to-end code runs on the app's own subset, on noble (`src/subtle.ts`).
     `src/subtle.test.ts` runs the kit's e2e, pairing and synced-session tests against it.
 - **Cloud sessions**: the phone steers a cloud session and does not review its code.
+  - Every build has them, for everyone. No build switch turns them off.
+  - A person finds them in three places. The sidebar and Recents list each cloud session beside the other
+    sessions. In a new session, Run on › Cloud opens New Cloud session. Its last row, Cloud sessions, opens the full
+    list, which says what a cloud session is while it is empty.
+  - Where the person can't use them, the pages say "Cloud sessions aren't available in this organization." in
+    place of the list or the form (`src/cloud-off.ts`). Gateway answers 404 when it has no cloud sessions. It answers
+    403 when the person's role may not use them, or (`cloud_not_enabled`) when a session starts in an organization
+    that has them off. The sidebar and Run on then show no cloud row, and nothing shows an error.
   - The list has the sessions Gateway started (`GET /v1/sessions`) and each desktop session's cloud machine
     (`GET /v1/cloud/machines`). A Gateway session goes under its repository's name. A desktop session has no project
     that Gateway names, so it sits in Recent.
@@ -205,8 +209,9 @@ TestFlight ("TestFlight" below).
   - A message to a Gateway session goes through Gateway (`POST /v1/sessions/{id}/messages`). A desktop session's
     message, an answer and Stop go to the machine's host over its stream (`GET /v1/cloud/machines/{id}/connect`), as
     the desktop sends them (`src/cloud-steer.ts`, `kit/src/cloud-relay.ts`). A sleeping machine wakes first.
-- **Push**: the phone registers as the sign-in's push device after the person allows notifications. It asks
-  once, on a cloud session. Sign-out revokes the device (`src/use-push.ts`, `src/push-device.ts`).
+- **Push**: the phone registers as the sign-in's push device after the person allows notifications. It will ask
+  once, on a cloud session, when Gateway sends push to phones (`PHONE_PUSH`). Sign-out revokes the device
+  (`src/use-push.ts`, `src/push-device.ts`).
   - A tap on a push opens the session it names. "A session needs you" opens it with its requests in a sheet. A push that
     names only its inbox item opens that item's session (`src/push.ts`).
   - Push needs a native build: `expo-notifications` is a native module. iOS needs the App ID's Push Notifications
@@ -216,8 +221,8 @@ TestFlight ("TestFlight" below).
   - Gateway sends `sessions.needs_you` to the inbox only by default. Turn on Push for Your sessions in Settings ›
     Notifications to get it on the phone.
   - Not yet: Gateway's push sender is Web Push only (`notify_push.rs` refuses a device that is not `web`), so no
-    phone gets a push today. Until a phone sender exists, the store build never asks for notifications (it asks
-    only on a cloud session, which it leaves out), and Notification settings says Push goes to browsers. When the
+    phone gets a push today. Until a phone sender exists, the app never asks for notifications (`PHONE_PUSH` in
+    `src/use-push.ts` is off), and Notification settings says Push goes to browsers. When the
     APNs sender lands, its iOS payload uses titles with no call to pay, built in Gateway's APNs delivery.
 - **Agent activity**: Agents shows each run's reported person, usually an email, in both the list and detail.
   Owners and admins can see their organization's runs. Members see their own runs.
@@ -435,11 +440,10 @@ What the App Store build declares, and what it shows in each storefront:
   screen opens the app's start (`src/app/+not-found.tsx`), not Expo's "Unmatched Route" page.
 - A feature that a build switch turns off is not in the build at all (guideline 2.3.1(a), "hidden, dormant, or
   undocumented features"): `metro.config.js` leaves its routes out of the bundle (`scripts/route-blocklist.js`):
-  errands and projects (`ERRANDS_ON`, `src/agent-errands.ts`), cloud sessions (`CLOUD_ON`, `src/cloud-on.ts`) and
-  guest mode, and in a production bundle the `dev/` and `diagnostics/` routes. No card, push, Inbox item, notification
-  group, memory section or sentence names them: a cloud session's Inbox item and push are not shown, and copy
-  that lists what the phone has leaves them out. Check after a change with `NODE_ENV=production npx expo export
-  --platform ios` and a search of the bundle for the screens' words.
+  errands and projects (`ERRANDS_ON`, `src/agent-errands.ts`) and guest mode, and in a production bundle the `dev/`
+  and `diagnostics/` routes. No card, push, Inbox item, notification group, memory section or sentence names them, and
+  copy that lists what the phone has leaves them out. Check after a change with
+  `NODE_ENV=production npx expo export --platform ios` and a search of the bundle for the screens' words.
 - Every screen opens from something the person can see. No route exists only for a link (Search's old route and
   the `code/<id>` redirect are gone; the Android share target redirects on iOS), and Organizations is a row in
   Settings, not only a Search result.
@@ -470,7 +474,7 @@ What the App Store build declares, and what it shows in each storefront:
 - What's new in Discover lists only lines about what the phone has for everyone (`PHONE_NEWS`,
   `src/discover-words.ts`). Assistant settings shows no "Not available yet" placeholder.
 - A server switch that turns a feature off says so on its page, instead of drawing an empty account (Passwords and
-  payments, Proactivity, Privacy).
+  payments, Privacy).
 - What the build tells Apple is true (guideline 5.6.2). Builds up to 0.1.1 (13) set `usesNonExemptEncryption: false`
   in `app.json`, which claims an exemption the app's own encryption may not have. The key is gone, as `ENCRYPTION.md`
   says, and `src/app-config.test.ts` keeps it out.
@@ -505,8 +509,20 @@ field when you submit a build. This text is the only copy: change it here first,
     features are on as in production.
   - A second account, a member that is not an owner, exists for App Review to delete. Put its email and password in
     the Notes field in App Store Connect, after the quoted block, never in this file. Make a new one after each review.
-  - The store description and screenshots show nothing the store build leaves out (errands, cloud sessions, guest
-    mode, the Integrations accounts view) and nothing that needs the Nexus desktop app without saying so.
+  - The store description and screenshots show nothing the store build leaves out (errands, guest mode, the
+    Integrations accounts view) and nothing that needs the Nexus desktop app without saying so.
+  - Cloud sessions work with the demo account, so the reviewer can follow the notes' steps without the desktop app:
+    - Cloud sessions are on for the demo organization, and the demo account's role may use them. The sidebar
+      shows the sessions, and Run on in a new session lists Cloud.
+    - The demo account has GitHub connected, and the Nexus GitHub App can read one demo repository.
+    - The organization has cloud time and model access that will not run out during review.
+    - One cloud session waits for an approval: the sidebar shows it as Needs you, and its transcript shows the
+      request with Allow and Deny.
+    - One finished cloud session has a Summary with at least one screenshot and a pull request on the demo
+      repository.
+    - A machine sleeps and a session can end over time. Open both sessions on the selected build the day you
+      submit, and make new ones if a step no longer works.
+    - Put the demo repository's name and the two sessions' titles in the Notes field, after the quoted block.
   - Every permission the binary asks for has a step in the notes that reaches it with the demo account: Camera and
     Photos (attach a photo in a chat), Microphone and Speech Recognition (dictation and voice mode, so the
     `mobile-release` environment's `NEXUS_MOBILE_AGENT_VOICE` is `on`), Contacts (a text card, see below). Try each step with the demo account on the selected build.
@@ -568,6 +584,27 @@ field when you submit a build. This text is the only copy: change it here first,
 > - Passwords and payments (Settings › Assistant): the logins live in the desktop app. With nothing linked, the page
 >   says so.
 > The attached screen recording shows Computers paired with the desktop app.
+>
+> Cloud sessions need no desktop app. A cloud session is a coding agent that works on a GitHub repository on a
+> cloud machine that Nexus runs. On the phone you follow its work, answer its questions, approve or deny its
+> requests, and read a summary of what it made. The phone does not show or review code.
+>
+> Where to find them: tap the sidebar button at the top left. The demo organization's cloud sessions are in the
+> list with the other sessions. To start one, tap New session, then "Run on · Chat" above the message field, then
+> Cloud. The last row of that page, Cloud sessions, opens the full list.
+>
+> To try them with the demo account:
+>
+> 1. Open the sidebar and tap the session marked "Needs you" (its title is below these notes).
+> 2. Read the transcript: the agent's messages and the steps it took.
+> 3. Its request shows above the message field. Tap Allow to approve the step, or Deny.
+> 4. Go back and open the finished session (its title is below these notes). It opens on its Summary: what
+>    changed, the agent's screenshots and the pull request. Tap a screenshot to open it full screen. Tap
+>    Transcript to see the whole session.
+> 5. To start one, use Run on › Cloud as described above, with the demo repository below these notes.
+>
+> An organization that has cloud sessions off sees "Cloud sessions aren't available in this organization." in
+> their place. The demo organization has them on.
 >
 > Where each permission is used:
 > - Camera and Photos: in a chat, tap the Attach images button beside the message field. Camera also scans the

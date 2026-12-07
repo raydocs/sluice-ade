@@ -100,7 +100,12 @@ fn every_command_prints_help_and_sends_no_request() {
             .and_then(|command| command["usage"].as_str())
             .expect("usage");
         let prefix: Vec<&str> = usage.split(' ').take(2).collect();
-        assert!(out.contains(&prefix.join(" ")), "{name}: {out}");
+        let expected = prefix.join(" ");
+        let sluice_expected = expected.replacen("nexus ", "sluice ", 1);
+        assert!(
+            out.contains(&expected) || out.contains(&sluice_expected),
+            "{name}: {out}"
+        );
         // The launchers' help reads the agent's route, and the agent policy to name the models you may use.
         if nexus_client::agent_entries::Agent::from_command(&name).is_none() {
             assert_eq!(requests.load(Ordering::SeqCst), before, "{name} sent a request");

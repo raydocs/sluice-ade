@@ -133,7 +133,7 @@ fn env_first(env: &dyn Fn(&str) -> Option<String>, primary: &str, legacy: &str) 
 
 /// `SLUICE_CONFIG` / `NEXUS_CONFIG`, else `~/.sluice/config.json`.
 pub fn default_config_path(env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
-    if let Some(path) = env_first(env, "SLUICE_CONFIG", "NEXUS_CONFIG") {
+    if let Some(path) = env_first(env, "SLUICE_CONFIG", nexus_credentials::machine_key::CLI_CONFIG_ENV) {
         return PathBuf::from(path);
     }
     home_dir(env).join(".sluice").join("config.json")
