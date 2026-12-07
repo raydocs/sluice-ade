@@ -317,7 +317,7 @@ mod tests {
             "{out}"
         );
         assert!(out.contains("stroke-width=\"0.390\""), "{out}");
-        assert_eq!(layers().len(), LAYERS, "the app mark has eleven layers");
+        assert_eq!(layers().len(), LAYERS, "the app mark matches LAYERS");
     }
 
     /// A window with one mark, and a count of the times it asked to be drawn again.

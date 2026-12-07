@@ -17,7 +17,7 @@ use crate::agent::{Message, safe_url};
 /// The name the Assistant goes by wherever the person talks to it: the header, its messages and notifications. It
 /// stays Nexus (board A17, "The name stays Nexus"; ASSISTANT.md: "Nexus is the persona"). A name on the person's
 /// agent profile is not read: tone and habits go in *Instructions for Nexus*, not a separate persona.
-pub const ASSISTANT_NAME: &str = "Nexus";
+pub const ASSISTANT_NAME: &str = "Sluice";
 
 /* ------------------------------------------------------------ the Connect card */
 
@@ -478,8 +478,8 @@ pub fn write_voices(first: Option<&str>, full: Option<&str>) -> [Voice; 2] {
             title: "As your assistant",
             line: "Logistics, scheduling, follow-ups, first contact. It writes as itself and says so.",
             sample: match first {
-                Some(first) => format!("Sent by Nexus, {first}'s assistant"),
-                None => "Sent by Nexus, your assistant".into(),
+                Some(first) => format!("Sent by {ASSISTANT_NAME}, {first}'s assistant"),
+                None => format!("Sent by {ASSISTANT_NAME}, your assistant"),
             },
         },
         Voice {
@@ -1281,13 +1281,13 @@ mod tests {
         assert_eq!(
             named.each_ref().map(|voice| (voice.title, voice.sample.as_str())),
             [
-                ("As your assistant", "Sent by Nexus, Maya's assistant"),
+                ("As your assistant", "Sent by Sluice, Maya's assistant"),
                 ("As you", "Maya Chen")
             ]
         );
         assert_eq!(
             write_voices(None, None).each_ref().map(|voice| voice.sample.as_str()),
-            ["Sent by Nexus, your assistant", "Your name"]
+            ["Sent by Sluice, your assistant", "Your name"]
         );
     }
 

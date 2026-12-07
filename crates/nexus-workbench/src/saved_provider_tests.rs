@@ -20,7 +20,7 @@ impl nexus_providers::KeySource for Keys {
     }
 }
 
-const SIGN_OUT: &str = "Sign out of Nexus to use this provider on this computer.";
+const SIGN_OUT: &str = "Sign out of Sluice to use this provider on this computer.";
 const MISSING: &str = "This provider was removed. Choose a provider in Settings.";
 const DISABLED: &str = "This computer cannot start a local provider session.";
 const SIGNED_IN_SCOPE: &str = "https://gateway.invalid|org_test";

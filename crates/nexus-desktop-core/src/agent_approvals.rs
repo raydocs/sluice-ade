@@ -334,11 +334,12 @@ pub fn learned_groups(rules: &[Rule]) -> Vec<(String, Vec<Rule>)> {
 
 /// What the view says once a rule or all of them are reset.
 pub fn revoked_text(one: bool, count: u64) -> String {
+    let assistant = crate::agent_cards::ASSISTANT_NAME;
     if one {
-        return "Nexus asks first again for that write.".into();
+        return format!("{assistant} asks first again for that write.");
     }
     let kinds = if count == 1 { "kind of write" } else { "kinds of write" };
-    format!("Nexus asks first again for {count} {kinds}.")
+    format!("{assistant} asks first again for {count} {kinds}.")
 }
 
 /// Whether a failure reads the same in every view of the Assistant (the kit's `agentWide`): a sign-in that ended, a
@@ -525,7 +526,7 @@ mod tests {
         assert_eq!(groups[1].0, "When it names no one");
         assert_eq!(rule_text("send", None).0, "Send or reply");
         assert_eq!(rule_text("write:linear.create_issue", None).0, "linear.create_issue");
-        assert_eq!(revoked_text(false, 1), "Nexus asks first again for 1 kind of write.");
+        assert_eq!(revoked_text(false, 1), "Sluice asks first again for 1 kind of write.");
     }
 
     #[test]

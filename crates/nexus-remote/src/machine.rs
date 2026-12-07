@@ -368,7 +368,7 @@ impl Remote {
     /// Verify the caller's authority after capturing the connection the request would use.
     pub async fn call_if_current(&self, call: &str, args: Value, current: impl FnOnce() -> bool) -> Result<Value> {
         let connection = self.connection().ok_or_else(|| match self.status() {
-            Status::NeedsUpdate { .. } => "This machine runs an older Nexus host: update it first.".to_string(),
+            Status::NeedsUpdate { .. } => "This machine runs an older Sluice host: update it first.".to_string(),
             Status::Updating => "The Nexus host on this machine is updating.".to_string(),
             Status::Unreachable { error, .. } => format!("Can't reach this machine: {error}"),
             _ => "Not connected to this machine yet.".to_string(),

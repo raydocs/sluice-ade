@@ -6,8 +6,8 @@ use std::f32::consts::PI;
 
 use super::call::VoiceState;
 
-/// The mark's eleven layers, rim (0) to eye (10).
-pub const LAYERS: usize = 11;
+/// The mark's thirteen layers (Sluice octagon mark + center cross), rim (0) to core.
+pub const LAYERS: usize = 13;
 /// The voice ring: 64 ticks on a ring 1.7 times the mark.
 pub const TICKS: usize = 64;
 /// The room the element keeps for the ring, as a share of the mark.

@@ -10,7 +10,7 @@ import { AGENT_MAX_CHARS, CHAT_IMAGE_LIMITS } from "@nexus/kit";
  */
 
 /** The App Group of the app and its Share extension. `app.json` and both Swift sides name it too; a test checks that. */
-export const APP_GROUP = "group.xyz.nexus.ios";
+export const APP_GROUP = "group.dev.sluice.ios";
 
 const MB = 1024 * 1024;
 

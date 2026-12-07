@@ -17,12 +17,25 @@ const RELEASE = {
 describe("the build's hosts", () => {
   it("names no legacy host with no environment", () => {
     const none = withHosts(expo, {});
-    expect(none.ios?.associatedDomains).toEqual(["webcredentials:nexus.inc", "applinks:nexus.inc"]);
+    expect(none.ios?.associatedDomains).toBeUndefined();
     expect(none.extra?.hosts).toEqual({});
   });
 
   it("keeps the production sign-in and legacy domains in store builds", () => {
-    const before = structuredClone(expo);
+    const storeExpo = structuredClone(expo);
+    storeExpo.ios = {
+      ...storeExpo.ios,
+      associatedDomains: ["webcredentials:nexus.inc", "applinks:nexus.inc"],
+    };
+    storeExpo.android!.intentFilters = [
+      {
+        action: "VIEW",
+        autoVerify: true,
+        data: [{ scheme: "https", host: "nexus.inc", pathPrefix: "/a/" }],
+        category: ["BROWSABLE", "DEFAULT"],
+      },
+    ];
+    const before = structuredClone(storeExpo);
     before.ios = {
       ...before.ios,
       associatedDomains: ["webcredentials:nexus.inc", "applinks:nexus.inc", "applinks:ui.legacy.example.test", "webcredentials:ui.legacy.example.test"],
@@ -36,21 +49,24 @@ describe("the build's hosts", () => {
       ...before.extra,
       hosts: { legacyUi: "ui.legacy.example.test", legacyGateway: "gateway.legacy.example.test", devGateway: "gateway.dev.example.test" },
     };
-    expect(withHosts(expo, RELEASE)).toEqual(before);
+    expect(withHosts(storeExpo, RELEASE)).toEqual(before);
+
+    const sluiceRelease = withHosts(expo, RELEASE);
+    expect(sluiceRelease.ios?.associatedDomains).toEqual(["applinks:ui.legacy.example.test", "webcredentials:ui.legacy.example.test"]);
+    expect(sluiceRelease.extra?.hosts).toEqual(before.extra?.hosts);
   });
 
   it("name only production's domain when a build sets them empty", () => {
     const none = withHosts(expo, { NEXUS_MOBILE_LEGACY_UI_HOST: "", NEXUS_MOBILE_LEGACY_GATEWAY_HOST: "", NEXUS_MOBILE_DEV_GATEWAY_HOST: " " });
-    expect(none.ios?.associatedDomains).toEqual(["webcredentials:nexus.inc", "applinks:nexus.inc"]);
-    expect(none.android?.intentFilters?.[0]?.data).toEqual([{ scheme: "https", host: "nexus.inc", pathPrefix: "/a/" }]);
+    expect(none.ios?.associatedDomains).toBeUndefined();
+    expect(none.android?.intentFilters).toBeUndefined();
     expect(none.extra?.hosts).toEqual({});
     expect(JSON.stringify(none)).not.toMatch(/legacy\.example|dev\.example/);
   });
 
   it("are a fork's own when it sets them", () => {
     const fork = withHosts(expo, { NEXUS_MOBILE_LEGACY_UI_HOST: "ui.example.test", NEXUS_MOBILE_LEGACY_GATEWAY_HOST: "old.example.test", NEXUS_MOBILE_DEV_GATEWAY_HOST: "dev.example.test" });
-    expect(fork.ios?.associatedDomains).toEqual(["webcredentials:nexus.inc", "applinks:nexus.inc", "applinks:ui.example.test", "webcredentials:ui.example.test"]);
-    expect(fork.android?.intentFilters?.[0]?.data).toContainEqual({ scheme: "https", host: "ui.example.test", pathPrefix: "/a/" });
+    expect(fork.ios?.associatedDomains).toEqual(["applinks:ui.example.test", "webcredentials:ui.example.test"]);
     expect(fork.extra?.hosts).toEqual({ legacyUi: "ui.example.test", legacyGateway: "old.example.test", devGateway: "dev.example.test" });
   });
 

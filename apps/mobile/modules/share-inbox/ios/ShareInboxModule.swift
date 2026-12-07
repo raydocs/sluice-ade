@@ -5,7 +5,7 @@ import Foundation
 /// It lists, copies and removes imports, and tells the extension which account is signed in. It reads only folders and
 /// files with the names the extension writes, so a name never leads out of the inbox.
 public class ShareInboxModule: Module {
-  static let appGroup = "group.xyz.nexus.ios"
+  static let appGroup = "group.dev.sluice.ios"
 
   private static let id = try! NSRegularExpression(pattern: "^[A-Za-z0-9-]{1,64}$")
   private static let imageFile = try! NSRegularExpression(pattern: "^image-[0-9]{1,2}\\.[A-Za-z0-9]{1,8}$")

@@ -9,7 +9,7 @@ use nexus_providers::{ApiKeySetting, Funding, KeyRef, KeySource, KeyVendor, Room
 
 use super::*;
 
-const SIGN_OUT: &str = "Sign out of Nexus to use this provider on this computer.";
+const SIGN_OUT: &str = "Sign out of Sluice to use this provider on this computer.";
 
 fn check_launch<'a>(cx: &LaunchContext<'a>, id: &InstanceId) -> Result<&'a Arc<dyn KeySource>, ProviderError> {
     if !cx.request.scope.is_local() {

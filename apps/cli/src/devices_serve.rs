@@ -526,7 +526,7 @@ fn serve(cmd: &Cmd) -> Result<i32> {
     std::fs::create_dir_all(&places.dir)
         .map_err(|error| CliError::new(format!("Could not open {}: {error}", places.dir.display())))?;
     let _owner = nexus_workbench::owner::StoreOwner::take(&places.dir).map_err(|error| {
-        if error.starts_with("Another Nexus app") {
+        if error.starts_with(nexus_workbench::owner::BUSY_PREFIX) {
             CliError::hint(
                 "`nexus devices serve` already runs on this computer.",
                 "`nexus devices control` says where it stands.",

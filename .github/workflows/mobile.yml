@@ -55,7 +55,7 @@ jobs:
         run: |
           npx --no-install expo config --type public --json > "$RUNNER_TEMP/expo-config.json"
           jq -e '(.owner // null) == null and (.extra.eas.projectId // null) == null and (.ios.appleTeamId // null) == null
-            and (.extra.hosts == {}) and (.ios.associatedDomains | all(endswith(":nexus.inc")))' "$RUNNER_TEMP/expo-config.json"
+            and (.extra.hosts == {}) and ((.ios.associatedDomains // []) | all(endswith(":nexus.inc")))' "$RUNNER_TEMP/expo-config.json"
 
   android-debug:
     needs: checks
