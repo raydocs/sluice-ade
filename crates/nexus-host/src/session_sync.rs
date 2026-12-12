@@ -1296,14 +1296,11 @@ mod tests {
     /// carries that token, not the one the host started with.
     #[tokio::test]
     async fn each_sync_pass_takes_the_sign_in_again() {
-        use std::sync::atomic::AtomicUsize;
-
         let paths = folder("watch");
         let sync = Arc::new(HostSync::new(Arc::new(|_: &str| {})));
-        let calls = Arc::new(AtomicUsize::new(0));
-        let seen = calls.clone();
+        let (seen, mut calls) = watch::channel(0);
         let sign_in = move || {
-            seen.fetch_add(1, Ordering::SeqCst);
+            seen.send_modify(|count| *count += 1);
             Some(Client::new(nexus_client::ClientOptions::new("http://127.0.0.1:9")))
         };
         let (stop, stopped) = watch::channel(false);
@@ -1314,13 +1311,12 @@ mod tests {
             "gw|org".into(),
             stopped,
         ));
-        tokio::time::sleep(Duration::from_millis(40)).await;
+        tokio::time::timeout(Duration::from_secs(5), calls.wait_for(|count| *count >= 2))
+            .await
+            .expect("each pass reads the host's sign-in again")
+            .expect("watch stays active until stopped");
         let _ = stop.send(true);
-        let _ = task.await;
-        assert!(
-            calls.load(Ordering::SeqCst) >= 2,
-            "each pass reads the host's sign-in again"
-        );
+        task.await.expect("watch stopped cleanly");
         let _ = std::fs::remove_dir_all(&paths.dir);
     }
 
