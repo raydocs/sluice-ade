@@ -62,6 +62,13 @@ impl SideChat {
                     self.echo_settled(&text, false);
                     self.unsent(text, draft, error, window, cx);
                 }
+                Effect::Rewrite { seq, .. } => {
+                    // The rewrite stays open, its Save ready again.
+                    if let Some(edit) = self.rewrite.as_mut().filter(|edit| edit.seq == seq) {
+                        edit.saving = false;
+                    }
+                    self.problem = Some(error);
+                }
                 _ => self.problem = Some(error),
             },
             Ok(value) => match effect {
@@ -88,13 +95,15 @@ impl SideChat {
                     }
                 }
                 Effect::Rewrite { seq, text } => {
+                    // The rewrite closes when the composer still holds what was saved; newer words stay open.
                     if self
                         .rewrite
                         .as_ref()
-                        .is_some_and(|edit| edit.seq == seq && edit.input.read(cx).value().as_ref() == text)
-                        && let Some(rewrite) = self.rewrite.take()
+                        .is_some_and(|edit| edit.seq == seq && self.input.read(cx).value().trim() == text)
                     {
-                        rewrite.saved();
+                        self.end_rewrite(true, window, cx);
+                    } else if let Some(edit) = self.rewrite.as_mut().filter(|edit| edit.seq == seq) {
+                        edit.saving = false;
                     }
                 }
                 Effect::Secret => self.secret.update(cx, |input, cx| input.set_value("", window, cx)),
@@ -225,6 +234,8 @@ impl SideChat {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A spoken turn hears that it did not go (`voice.rs`).
+        self.voice_unsent(cx);
         self.draft = super::super::uploads::ahead(draft, std::mem::take(&mut self.draft));
         let typed = self.input.read(cx).value().to_string();
         if let Some(value) = super::super::uploads::restored(&text, &typed) {

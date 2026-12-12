@@ -1,13 +1,19 @@
 //! The shared terminal API for authenticated agent tools and the app window.
 use super::*;
 use crate::Workbench;
-use crate::harness::harness;
 
 #[cfg(test)]
 #[path = "guarded_tests.rs"]
 mod guarded_tests;
 
 impl Workbench {
+    /// Whether this run can take a notice before its current turn ends.
+    pub(crate) fn live_steering(&self, thread: &str, agent: crate::event::SessionAgent) -> bool {
+        self.live(thread)
+            .and_then(|live| live.protocol().live_steering())
+            .unwrap_or_else(|| crate::harness::harness(agent).session_features().steers_mid_turn)
+    }
+
     /// Native callers pass `human` only after checking the invoking app window. MCP callers always pass false.
     pub async fn terminal(&self, thread: &str, op: &str, args: Value, human: bool) -> Result<Value, String> {
         self.terminal_guarded(thread, op, args, human, &|| true).await
@@ -44,33 +50,11 @@ impl Workbench {
         result
     }
 
-    fn check_terminal_launch(&self, thread: &str, mode: PermissionMode) -> Result<(), String> {
-        use crate::harness::antigravity::ToolStatus;
-
-        match self.live(thread).and_then(|live| self.antigravity_tool_status(&live, mode)) {
-            Some(ToolStatus::Sandboxed) => {
-                Err("terminal_sandboxed: This run uses the agent's sandboxed shell.".into())
-            }
-            Some(ToolStatus::RestartRequired) => {
-                Err("terminal_restart_required: Send a message after this turn to restart the agent with its current settings.".into())
-            }
-            _ => Ok(()),
-        }
-    }
-
     /// Whether a command started here carries the commit trailer hook ([`crate::Host::marks_commits`]). Agents run
-    /// `git commit` in these terminals, not in their own process, so the hook their launch set must be here too.
-    async fn terminal_marks_commits(&self, scope: &str) -> bool {
-        let terminals = &self.inner.terminals;
-        if terminals.marks_commits() {
-            return true;
-        }
-        let identity = self.inner.host.session_choice_identity();
-        let marked = self.inner.host.marks_commits().await;
-        if marked {
-            terminals.keep_marks_commits(scope, &identity);
-        }
-        marked
+    /// `git commit` in these terminals, not in their own process, so the hook their launch set must be here too. Asked
+    /// for each command, so the person's switch applies to the next one.
+    async fn terminal_marks_commits(&self) -> bool {
+        self.inner.host.marks_commits().await
     }
 
     async fn terminal_call(
@@ -93,9 +77,6 @@ impl Workbench {
             return Err("terminal_not_found".into());
         }
         let mode = record.summary.permission_mode;
-        if !human {
-            self.check_terminal_launch(thread, mode)?;
-        }
         let terminals = &self.inner.terminals;
         if op == "list" {
             let entries = terminals.history(&scope, thread)?;
@@ -126,7 +107,7 @@ impl Workbench {
                 if op != "run" {
                     return Err("terminal_invalid_arguments: watch is supported only on terminal_run.".into());
                 }
-                if !human && !harness(record.summary.agent).session_features().steers_mid_turn {
+                if !human && !self.live_steering(thread, record.summary.agent) {
                     return Err(watch::unsupported_error());
                 }
             }
@@ -185,16 +166,14 @@ impl Workbench {
                 entry.persist(&state, "authorized")?;
             }
             if !matches!(op, "request_user" | "stage_shell") && (human || mode.allows_unasked()) {
-                let marked = self.terminal_marks_commits(&scope).await;
+                let marked = self.terminal_marks_commits().await;
                 if !valid() {
                     return Err("terminal_not_found".into());
                 }
-                if !human {
-                    self.check_terminal_launch(thread, self.record(thread)?.summary.permission_mode)?;
-                }
+                let send_token = self.run_send_token(thread);
                 self.settle_failed_start(
                     thread,
-                    process::start(&entry, human, &self.config().shell, None, marked),
+                    process::start(&entry, human, &self.config().shell, None, marked, send_token.as_deref()),
                 )?;
             }
             return Ok(json!(entry.view(human)));
@@ -290,13 +269,22 @@ impl Workbench {
                 entry.state().info.private = true;
             }
             entry.state().info.decision_source = Some("person".into());
-            let marked = self.terminal_marks_commits(&scope).await;
+            let marked = self.terminal_marks_commits().await;
             if !valid() {
                 return Err("terminal_not_found".into());
             }
+            // The person approved the agent's command as it was: it still speaks as the session.
+            let send_token = self.run_send_token(thread);
             self.settle_failed_start(
                 thread,
-                process::start(&entry, true, &self.config().shell, args["command"].as_str(), marked),
+                process::start(
+                    &entry,
+                    true,
+                    &self.config().shell,
+                    args["command"].as_str(),
+                    marked,
+                    send_token.as_deref(),
+                ),
             )?;
             return Ok(json!(entry.info()));
         }

@@ -11,6 +11,7 @@
 //! places: each opens its destination at its own section.
 
 use super::SettingsSection;
+use crate::pages::PageExt as _;
 use crate::pages::PageId;
 use crate::pages::assistant_views::Part as AssistantPart;
 
@@ -652,7 +653,7 @@ impl Dest {
                     ),
                     field(
                         "Activity scope",
-                        "Which activities hold the computer awake: turns, background commands, wake-ups, sub-agents, linked sessions and other machines.",
+                        "Which activities hold the computer awake: turns, background commands, wake-ups, sub-agents, subsessions and other machines.",
                         "keep-awake-scope",
                         &["wake-up", "background command", "sub-agent"],
                         page,
@@ -713,6 +714,20 @@ impl Dest {
                         "Reduce animated effects in the app.",
                         "reduce-motion",
                         &["animations", "movement", "accessibility"],
+                        S::Appearance,
+                    ),
+                    field(
+                        "Agent logos",
+                        "Show which agent runs each session, as Claude's or Codex's mark.",
+                        "agent-logos",
+                        &["icon", "claude", "codex", "provider", "harness", "badge"],
+                        S::Appearance,
+                    ),
+                    field(
+                        "Minimal composer",
+                        "One line to type in, with the project, model and usage under it. Off: the classic box with its toolbar.",
+                        "minimal-composer",
+                        &["composer", "classic", "toolbar", "prompt box", "input", "compact"],
                         S::Appearance,
                     ),
                     field(
@@ -890,6 +905,13 @@ impl Dest {
                             "auto archive",
                             "sidebar",
                         ],
+                        app,
+                    ),
+                    field(
+                        "Credit Nexus as co-author",
+                        "Adds a Co-authored-by: Nexus line to commits made in Nexus sessions.",
+                        "commit-co-author",
+                        &["co-author", "coauthor", "commit", "trailer", "git", "attribution"],
                         app,
                     ),
                     field(
@@ -1495,6 +1517,20 @@ pub(super) fn nav(visibility: &Visibility) -> Vec<(Group, Vec<Dest>)> {
 mod tests {
     use super::*;
 
+    /// Settings › Privacy labels its account links with the same resolver the Settings navigation uses, through the
+    /// hook `main` installs (`pages::install_settings_resolver`).
+    #[test]
+    fn account_link_labels_follow_the_same_native_resolver_as_navigation() {
+        crate::pages::install_settings_resolver(crate::workspace::settings_path_is_native);
+        for path in crate::pages::admin_account_link_paths() {
+            assert!(resolve(path).is_some(), "{path} must open its native settings page");
+            assert!(
+                crate::pages::settings_path_is_native(path),
+                "{path} must use the native navigation row"
+            );
+        }
+    }
+
     /// Rows this build draws that the Nexus app's nav does not list as its own entries.
     fn only_here(dest: Dest) -> bool {
         matches!(
@@ -1597,7 +1633,9 @@ mod tests {
         "language",
         "shared-memory",
         "subsessions",
+        "commit-co-author",
         "watch-notice-limit",
+        "minimal-composer",
     ];
 
     #[test]
