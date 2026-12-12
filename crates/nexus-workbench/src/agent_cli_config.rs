@@ -79,8 +79,12 @@ pub fn apply(env: &mut HashMap<String, String>, args: &[String], agent: SessionA
         }
     }
     // Windows compares names without case: a differently cased copy would still reach the agent.
-    env.retain(|name, _| !(cfg!(windows) && name.eq_ignore_ascii_case(CONFIG_ENV)));
-    env.insert(CONFIG_ENV.into(), dir.join(FILE).to_string_lossy().into_owned());
+    for key in [CONFIG_ENV, "SLUICE_CONFIG"] {
+        if cfg!(windows) {
+            env.retain(|name, _| !name.eq_ignore_ascii_case(key));
+        }
+        env.insert(key.into(), dir.join(FILE).to_string_lossy().into_owned());
+    }
 }
 
 /// `name` in `env`, without case on Windows, as the agent's process would read it.
@@ -162,6 +166,7 @@ mod tests {
         let mut env = HashMap::from([
             ("NEXUS_API_KEY".to_string(), "nxa_session".to_string()),
             ("NEXUS_MCP_TOKEN".to_string(), "nxa_tools".to_string()),
+            ("SLUICE_CONFIG".to_string(), "/home/a/private.json".to_string()),
             (CONFIG_ENV.to_string(), "/home/a/.nexus/factory/config.json".to_string()),
         ]);
         apply(&mut env, &[], SessionAgent::Claude, Some(&dir));
