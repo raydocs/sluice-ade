@@ -49,6 +49,19 @@ async fn plan_advice(cwd: &Path, agent: Agent, input: &str) -> Result<String, St
         .flatten()
         .ok_or("Official CLI not found")?;
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let output = plan_command(&bin, dir.path(), agent)?
+        .args(["-p", input])
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    if !output.status.success() || text.trim().is_empty() {
+        return Err("Consultation failed. Check plan access and CLI version".into());
+    }
+    Ok(text.chars().take(2000).collect())
+}
+
+pub(super) fn plan_command(bin: &Path, dir: &Path, agent: Agent) -> Result<tokio::process::Command, String> {
     let mut env: HashMap<_, _> = std::env::vars()
         .filter(|(key, _)| {
             matches!(
@@ -66,13 +79,13 @@ async fn plan_advice(cwd: &Path, agent: Agent, input: &str) -> Result<String, St
             )
         })
         .collect();
-    let mut cmd = super::command(&bin, dir.path());
+    let mut cmd = super::command(bin, dir);
     if agent == Agent::Grok {
         if let Ok(home) = std::env::var("GROK_HOME") {
             env.insert("GROK_HOME".into(), home);
         }
         grok::subscription_env(&mut env);
-        grok::check_subscription(&bin, dir.path(), &env)?;
+        grok::check_subscription(bin, dir, &env)?;
         cmd.args(["--tools", "", "--disable-web-search", "--no-subagents"]);
     } else {
         let home = Path::new(
@@ -100,21 +113,11 @@ async fn plan_advice(cwd: &Path, agent: Agent, input: &str) -> Result<String, St
             "gemini-3.8-flash-high",
         ]);
     }
-    if !matches!(login_with(agent, &bin, &env, dir.path()), Some((Login::Plan, _, _))) {
+    if !matches!(login_with(agent, bin, &env, dir), Some((Login::Plan, _, _))) {
         return Err("Subscription login required".into());
     }
-    let output = cmd
-        .env_clear()
-        .envs(env)
-        .args(["-p", input])
-        .output()
-        .await
-        .map_err(|e| e.to_string())?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    if !output.status.success() || text.trim().is_empty() {
-        return Err("Consultation failed. Check plan access and CLI version".into());
-    }
-    Ok(text.chars().take(2000).collect())
+    cmd.env_clear().envs(env);
+    Ok(cmd)
 }
 
 fn paid_override(value: &serde_json::Value) -> bool {
@@ -129,14 +132,9 @@ fn paid_override(value: &serde_json::Value) -> bool {
     }
 }
 
-async fn claude(cwd: &Path, input: &str) -> Result<String, String> {
-    let bin = find_agent(Agent::Claude, &std::env::vars().collect(), cfg!(windows), cwd)
-        .ok()
-        .flatten()
-        .ok_or("Claude Code not found. Remove /consult to use Codex alone.")?;
-    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+pub(super) async fn claude_command(bin: &Path, dir: &Path) -> Result<tokio::process::Command, String> {
     let command = || {
-        let mut cmd = super::command(&bin, dir.path());
+        let mut cmd = super::command(bin, dir);
         cmd.arg("--safe-mode");
         cmd
     };
@@ -151,7 +149,17 @@ async fn claude(cwd: &Path, input: &str) -> Result<String, String> {
     if !status.status.success() || login != Login::Plan || !matches!(plan.as_deref(), Some("max" | "pro" | "ultra")) {
         return Err("Claude subscription login required. No API fallback. Remove /consult to use Codex alone.".into());
     }
-    let mut child = command()
+    Ok(command())
+}
+
+async fn claude(cwd: &Path, input: &str) -> Result<String, String> {
+    let bin = find_agent(Agent::Claude, &std::env::vars().collect(), cfg!(windows), cwd)
+        .ok()
+        .flatten()
+        .ok_or("Claude Code not found. Remove /consult to use Codex alone.")?;
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut child = claude_command(&bin, dir.path())
+        .await?
         .args([
             "-p",
             "--tools",

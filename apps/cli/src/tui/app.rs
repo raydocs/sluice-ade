@@ -284,7 +284,8 @@ pub struct App {
     /// Images pasted for the next prompt, `{data, name}`; `[Image #n]` in the composer names each.
     images: Vec<Value>,
     /// Prompts sent while a turn runs: each goes when the one before ends.
-    queued: Vec<(String, Vec<Value>)>,
+    queued: Vec<(u64, String, Vec<Value>)>,
+    last_queued: u64,
     /// Shell mode (`!` on an empty composer): ⏎ runs the composer's text as a command.
     shell: bool,
     /// The terminal's width when it was last given, for lines made without one (a slash command's notice).
@@ -355,6 +356,7 @@ impl App {
             mention_closed: false,
             images: Vec::new(),
             queued: Vec::new(),
+            last_queued: 0,
             shell: false,
             width: 80,
             spent: 0.0,
@@ -580,6 +582,56 @@ impl App {
 
     /// ⏎: a slash command runs; a prompt starts a turn. While an answer streams, the text stays in the composer.
     fn send(&mut self, width: usize, now_ms: u64) -> Option<Command> {
+        if self.wishes
+            && (self.composer.text().contains("[Attachment failed]")
+                || self.images.iter().enumerate().any(|(i, file)| {
+                    super::wish::document(file) && !self.composer.text().contains(&attachment_label(i + 1, file))
+                })
+                || ((self.composer.text().contains("[PDF #") || self.composer.text().contains("[Text #"))
+                    && !self.images.iter().enumerate().any(|(i, file)| {
+                        super::wish::document(file) && self.composer.text().contains(&attachment_label(i + 1, file))
+                    })))
+        {
+            self.history.extend(view::notice(
+                &self.theme,
+                "Attachment missing. Press Ctrl+C to clear the draft, then paste the files again.",
+                width,
+            ));
+            return None;
+        }
+        if self.wishes && self.images.is_empty() {
+            let text = self.composer.text().trim();
+            let (name, arg) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+            if matches!(name, "/next" | "/drop") {
+                let promote = name == "/next";
+                let id = arg.trim().parse::<u64>().ok();
+                self.composer.take();
+                let Some(index) = self.queued.iter().position(|(key, _, _)| Some(*key) == id) else {
+                    self.notice("Use /next N or /drop N with a waiting wish number. Nothing changed.");
+                    return None;
+                };
+                // Never detach follow-ups from the evidence that keeps them offline.
+                let boundary = |(_, _, files): &(u64, String, Vec<Value>)| files.iter().any(super::wish::document);
+                if boundary(&self.queued[index]) || (promote && self.queued[..index].iter().any(boundary)) {
+                    self.notice("Keep documents and their follow-ups in order. Nothing changed.");
+                    return None;
+                }
+                let item = self.queued.remove(index);
+                if promote {
+                    self.queued.insert(0, item);
+                }
+                return None;
+            }
+            if matches!(name, "/plans" | "/btw") && (self.analyze || self.model.starts_with("Offline")) {
+                self.notice("This command requires a coding session. Nothing sent.");
+                return None;
+            }
+            if name == "/btw" {
+                let question = arg.trim().to_owned();
+                self.composer.take();
+                return self.btw(question);
+            }
+        }
         if !self.wishes
             && let Some(parsed) = commands::parse(self.composer.text())
         {
@@ -614,23 +666,6 @@ impl App {
             self.composer.take();
             return Some(self.run_shell(command));
         }
-        if self.wishes
-            && (self.composer.text().contains("[Attachment failed]")
-                || self.images.iter().enumerate().any(|(i, file)| {
-                    super::wish::document(file) && !self.composer.text().contains(&attachment_label(i + 1, file))
-                })
-                || ((self.composer.text().contains("[PDF #") || self.composer.text().contains("[Text #"))
-                    && !self.images.iter().enumerate().any(|(i, file)| {
-                        super::wish::document(file) && self.composer.text().contains(&attachment_label(i + 1, file))
-                    })))
-        {
-            self.history.extend(view::notice(
-                &self.theme,
-                "Attachment missing. Press Ctrl+C to clear the draft, then paste the files again.",
-                width,
-            ));
-            return None;
-        }
         let prompt = self.composer.take()?;
         let images = std::mem::take(&mut self.images);
         if self.wishes && !self.analyze && images.iter().any(super::wish::document) {
@@ -638,7 +673,8 @@ impl App {
         }
         // While a turn runs, a prompt waits its turn.
         if self.running() {
-            self.queued.push((prompt, images));
+            self.last_queued += 1;
+            self.queued.push((self.last_queued, prompt, images));
             return None;
         }
         self.submit(prompt, images, width, now_ms)
@@ -722,7 +758,7 @@ impl App {
         // What was waiting goes back to the composer, to send again or change.
         if !self.queued.is_empty() {
             let mut prompts = Vec::new();
-            for (mut prompt, images) in self.queued.drain(..) {
+            for (_, mut prompt, images) in self.queued.drain(..) {
                 for index in (1..=images.len()).rev() {
                     prompt = prompt.replace(&image_label(index), &image_label(self.images.len() + index));
                 }
@@ -818,7 +854,7 @@ impl App {
         }
         // A turn ended: the next waiting prompt goes.
         if !self.running() && !self.queued.is_empty() {
-            let (next, images) = self.queued.remove(0);
+            let (_, next, images) = self.queued.remove(0);
             return self.submit(next, images, width, now_ms);
         }
         None
@@ -916,10 +952,15 @@ impl App {
                 now_ms.saturating_sub(turn.started_ms),
             ));
         }
-        for (waiting, _) in &self.queued {
+        for (id, waiting, _) in &self.queued {
+            let label = if self.wishes {
+                format!("↳ queued #{id}:")
+            } else {
+                "↳ queued:".into()
+            };
             let line = format!(
                 "  {} {}",
-                self.theme.style.dim("↳ queued:"),
+                self.theme.style.dim(&label),
                 waiting.lines().next().unwrap_or("")
             );
             live.push(crate::style::truncate(
@@ -1280,6 +1321,42 @@ mod tests {
         let next = app.event(1, TurnEvent::Done(Ok(done)), 40, 10);
         assert!(matches!(next, Some(Command::Send { turn: 2, prompt, .. }) if prompt == "two"));
         assert!(app.running());
+    }
+
+    #[test]
+    fn wish_controls_keep_the_worker_and_queue_ids_stable() {
+        let mut app = app();
+        app.wishes = true;
+        for text in ["running", "first", "second", "last", "/next 2", "/drop 1"] {
+            typed(&mut app, text);
+            app.key(Key::Enter, 80, 0);
+        }
+        typed(&mut app, "/btw explain");
+        assert!(matches!(app.key(Key::Enter, 80, 0), Some(Command::Btw { question, .. }) if question == "explain"));
+        app.key(Key::Esc, 80, 0);
+        let next = app.event(1, TurnEvent::Done(Ok(json!({}))), 80, 1);
+        assert!(matches!(next, Some(Command::Send { turn: 2, prompt, .. }) if prompt == "second"));
+        typed(&mut app, "/drop 2");
+        app.key(Key::Enter, 80, 1);
+        let last = app.event(2, TurnEvent::Done(Ok(json!({}))), 80, 2);
+        assert!(matches!(last, Some(Command::Send { turn: 3, prompt, .. }) if prompt == "last"));
+    }
+
+    #[test]
+    fn a_pending_document_keeps_followups_offline() {
+        let mut app = app();
+        app.wishes = true;
+        typed(&mut app, "running");
+        app.key(Key::Enter, 80, 0);
+        app.event(0, TurnEvent::Image(Ok(json!({"pdf":true}))), 80, 1);
+        for text in ["compare", "private", "/next 2", "/drop 1", "/btw private"] {
+            typed(&mut app, text);
+            assert_eq!(app.key(Key::Enter, 80, 1), None);
+        }
+        let next = app.event(1, TurnEvent::Done(Ok(json!({}))), 80, 2);
+        assert!(matches!(next, Some(Command::Send { images, .. }) if images == [json!({"pdf":true})]));
+        assert_eq!(app.queued.len(), 1);
+        assert_eq!(app.queued[0].1, "private");
     }
 
     #[test]

@@ -127,6 +127,12 @@ fn session(
                 }
                 .into(),
                 "  Enter queues a wish. Ctrl+V pastes an image. Ctrl+D exits when idle.".into(),
+                if analyze {
+                    "  /next N moves a waiting wish first. /drop N removes it."
+                } else {
+                    "  /next N · /drop N · coding only: /plans for logins, /btw for a side question"
+                }
+                .into(),
             ],
             wish::MODEL.to_string(),
         )

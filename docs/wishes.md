@@ -7,6 +7,11 @@ For Desktop, put this build's `sluice` on your shell's `PATH`.
 Select a local project in New session. Press Ctrl+K or Cmd+K and choose Sluice Wish.
 The existing terminal opens the composer. Remote and shared sessions cannot launch this command.
 Enter queues a request without interrupting the current wave.
+Use `/next 2` to move waiting wish #2 first or `/drop 2` to remove it.
+Numbers stay fixed. You cannot move or remove documents, or move a request ahead of a document.
+In coding mode, ask `/btw What is a worktree?` without waiting for the current wave.
+Only that question goes to ChatGPT in a separate temporary directory. Esc closes the answer. `/btw` reopens it.
+Use `/plans` to check all four logins without sending a wish. This does not test model access.
 Esc stops the current wave. Ctrl+D exits when idle.
 The queue lives in memory. Existing chat and agent commands keep their own routing and tools.
 

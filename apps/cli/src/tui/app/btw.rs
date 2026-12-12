@@ -23,6 +23,8 @@ impl App {
         if question.is_empty() {
             if self.btw.is_some() {
                 self.btw_open = true;
+            } else if self.wishes {
+                self.notice("Use /btw <question>. Only that question goes to ChatGPT, without project context.");
             } else {
                 self.notice(
                     "Ask a side question with /btw <question>: it answers from this conversation, without tools.",

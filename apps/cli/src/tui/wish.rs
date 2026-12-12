@@ -135,14 +135,15 @@ impl Queue {
                 } else {
                     images
                 };
-                let request = if local || context.previous.is_empty() || prompt.starts_with('/') || new_files {
-                    prompt.clone()
-                } else {
-                    format!(
-                        "Previous request (context only): {}\nCurrent request: {prompt}",
-                        context.previous
-                    )
-                };
+                let request =
+                    if local || context.previous.is_empty() || prompt.trim_start().starts_with('/') || new_files {
+                        prompt.clone()
+                    } else {
+                        format!(
+                            "Previous request (context only): {}\nCurrent request: {prompt}",
+                            context.previous
+                        )
+                    };
                 let cwd = cwd.to_owned();
                 std::thread::spawn(move || {
                     let note = |msg| {
@@ -153,14 +154,27 @@ impl Queue {
                     } else {
                         execute(&cwd, &request, &files, &context.report, analyze, stopped, &note)
                     };
+                    let plans = prompt.trim() == "/plans";
                     let result = outcome.map(|answer| {
                             if local || analyze { context.documents = files; }
-                            if !local { context.previous = prompt.chars().take(2000).collect(); }
+                            if !local && !plans { context.previous = prompt.chars().take(2000).collect(); }
                             let _ = save.send(context);
-                            json!({"content":safe_text(&answer), "model":if local { "Local comparison" } else { MODEL }})
+                            json!({"content":safe_text(&answer), "model":if plans { "Login checks" } else if local { "Local comparison" } else { MODEL }})
                         })
                         .map_err(|msg| CliError::new(format!("Wave {turn}: {}", safe_text(&msg))));
                     let _ = events.send((turn, TurnEvent::Done(result)));
+                });
+            }
+            Command::Btw { question, .. } if !self.offline && !self.analyze => {
+                let cwd = cwd.to_owned();
+                std::thread::spawn(move || {
+                    let result = codex::side_question(&cwd, &question)
+                        .map(|answer| {
+                            let _ = events.send((0, TurnEvent::BtwDelta(safe_text(&answer))));
+                            0.0
+                        })
+                        .map_err(|error| CliError::new(safe_text(&error)));
+                    let _ = events.send((0, TurnEvent::BtwDone(result)));
                 });
             }
             Command::Stop => {
@@ -200,8 +214,18 @@ fn execute(
     stopped: oneshot::Receiver<()>,
     note: &dyn Fn(String),
 ) -> Result<String, String> {
-    if prompt.trim().is_empty() {
+    let prompt = prompt.trim();
+    if prompt.is_empty() {
         return Err("Add a request for the attachments.".into());
+    }
+    match prompt.split_whitespace().next() {
+        Some("/drop" | "/next" | "/btw") => {
+            return Err("Use this command in the coding composer without attachments. Nothing sent.".into());
+        }
+        Some("/plans") if prompt != "/plans" || analyze || !files.is_empty() => {
+            return Err("Use /plans alone in a coding session. Nothing sent.".into());
+        }
+        _ => {}
     }
     if prompt.split_whitespace().next() == Some("/find") && (analyze || !files.iter().any(document)) {
         return Err("Use /find with a document in an offline wish. Nothing sent.".into());
@@ -247,6 +271,9 @@ fn execute(
         .map_err(|e| e.to_string())?;
     runtime.block_on(async {
         let work = async {
+            if prompt == "/plans" {
+                return codex::plans(cwd).await;
+            }
             if analyze || inputs.iter().any(|f| !f.image()) {
                 let evidence = if let Some(saved) = report.get() {
                     note("Reusing extracted evidence".into());

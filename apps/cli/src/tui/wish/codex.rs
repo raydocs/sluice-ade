@@ -139,6 +139,9 @@ pub(super) async fn deliver(cwd: &Path, prompt: &str, files: &[File], note: &dyn
     if prompt.split_whitespace().next() == Some("/swarm") {
         return swarm::wave(&bin, cwd, prompt.trim_start()[6..].trim(), files, note).await;
     }
+    if matches!(prompt.split_whitespace().next(), Some("/consult" | "/grok" | "/gemini")) {
+        check_chatgpt(&bin, cwd).await?;
+    }
     let (prompt, feedback) = consult::prepare(cwd, prompt, note).await?;
     implement(&bin, cwd, prompt, files, note, feedback).await
 }
@@ -180,7 +183,7 @@ async fn review(bin: &Path, cwd: &Path, prompt: &str, files: &[File]) -> Result<
     )))
 }
 
-async fn run(bin: &Path, cwd: &Path, prompt: &str, files: &[File], role: Role) -> Result<(String, Checks), String> {
+async fn check_chatgpt(bin: &Path, cwd: &Path) -> Result<(), String> {
     let login = tokio::time::timeout(
         Duration::from_secs(15),
         command(bin, cwd).args(["login", "status"]).output(),
@@ -192,6 +195,59 @@ async fn run(bin: &Path, cwd: &Path, prompt: &str, files: &[File], role: Role) -
     if !login.status.success() || read_codex_status(&String::from_utf8_lossy(&status)) != Login::Plan {
         return Err("ChatGPT login required. Run `codex login`. No API fallback.".into());
     }
+    Ok(())
+}
+
+pub(super) fn side_question(cwd: &Path, question: &str) -> Result<String, String> {
+    let bin = executable(cwd)?;
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?
+        .block_on(async {
+            let work = run(&bin, dir.path(), question, &[], Role::Analyst);
+            let (answer, _) = tokio::time::timeout(Duration::from_secs(120), work)
+                .await
+                .map_err(|_| "Side question timed out")??;
+            Ok(answer)
+        })
+}
+
+pub(super) async fn plans(cwd: &Path) -> Result<String, String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut lines = vec!["Subscription checks only · no model request or API fallback".to_string()];
+    for (agent, label, login) in [
+        (Agent::Codex, "ChatGPT · writer and reviewer", "codex login"),
+        (Agent::Claude, "Claude · /consult", "claude auth login"),
+        (Agent::Antigravity, "Gemini · /gemini", "agy login"),
+        (Agent::Grok, "Grok · /grok", "grok login"),
+    ] {
+        let Some(bin) = find_agent(agent, &std::env::vars().collect(), cfg!(windows), cwd)
+            .ok()
+            .flatten()
+        else {
+            lines.push(format!(
+                "{label}: CLI missing · install {}",
+                login.split_whitespace().next().unwrap_or_default()
+            ));
+            continue;
+        };
+        let check = match agent {
+            Agent::Codex => check_chatgpt(&bin, dir.path()).await,
+            Agent::Claude => consult::claude_command(&bin, dir.path()).await.map(|_| ()),
+            _ => consult::plan_command(&bin, dir.path(), agent).map(|_| ()),
+        };
+        lines.push(match check {
+            Ok(()) => format!("{label}: plan detected · model access untested"),
+            Err(_) => format!("{label}: unverified · check settings and run {login}"),
+        });
+    }
+    Ok(lines.join("\n"))
+}
+
+async fn run(bin: &Path, cwd: &Path, prompt: &str, files: &[File], role: Role) -> Result<(String, Checks), String> {
+    check_chatgpt(bin, cwd).await?;
     let mut cmd = command(bin, cwd);
     cmd.args([
         "exec",

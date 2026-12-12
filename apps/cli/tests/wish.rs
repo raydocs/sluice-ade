@@ -330,6 +330,16 @@ esac
         cwd.join(".grok/auth.json"),
         r#"{"test":{"auth_mode":"oidc","refresh_token":"fixture"}}"#,
     )?;
+    let plans = run("/plans")?;
+    let text = String::from_utf8_lossy(&plans.stdout);
+    assert!(
+        plans.status.success() && text.matches("plan detected").count() == 3,
+        "{text}"
+    );
+    for prompt in ["/plans secret", "/btw secret", "/next 1", "/drop 1"] {
+        assert!(!run(prompt)?.status.success());
+    }
+    assert!(!cwd.join("sent").exists() && !cwd.join("request").exists());
     for prompt in ["/grok check", "/gemini check"] {
         let out = run(prompt)?;
         assert!(cwd.join("request").exists(), "{}", String::from_utf8_lossy(&out.stderr));
