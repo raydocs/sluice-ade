@@ -243,7 +243,7 @@ async fn end_to_end_gateway_privacy_chat_and_permissions() {
     assert_eq!(models["data"][0]["name"], "Claude Sonnet 4.6");
     assert_eq!(models["data"][1]["default_for"], json!(["codex"]));
     let claude = authed.get("/v1/anthropic/v1/models").await.expect("Claude catalog");
-    assert_eq!(claude["data"].as_array().unwrap().len(), 1);
+    assert_eq!(claude["data"].as_array().expect("Claude models array").len(), 1);
     assert_eq!(claude["data"][0]["id"], "claude-sonnet-4-6");
 
     let providers = authed.get(nexus_client::providers::PROVIDERS).await.expect("providers");
