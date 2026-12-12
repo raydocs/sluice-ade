@@ -1,4 +1,4 @@
-//! Explicit, clone-local decisions. Keep them out of shared notes, exports and startup prompts.
+//! Clone-local decisions. Keep them out of shared notes, exports and startup prompts.
 
 use crate::{Repository, Store, hash, now, write_atomic};
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 #[derive(Default, Serialize, Deserialize)]
 struct Ledger {
     revision: u64,
+    #[serde(default)]
+    automatic: bool,
     topics: BTreeMap<String, Vec<Revision>>,
 }
 
@@ -16,8 +18,21 @@ struct Ledger {
 pub struct Revision {
     pub version: u64,
     pub saved_at: u64,
+    #[serde(default)]
+    pub updated_ms: u64,
     pub decision: Option<String>,
     pub evidence: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<Observation>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Observation {
+    pub at: u64,
+    pub source: String,
+    pub passed: String,
+    pub failure: Option<String>,
+    pub method: Option<String>,
 }
 
 pub struct Decisions {
@@ -54,8 +69,52 @@ impl Decisions {
         }
     }
 
-    pub fn topics(&self) -> io::Result<BTreeMap<String, Vec<Revision>>> {
-        Ok(self.read()?.topics)
+    pub fn snapshot(&self) -> io::Result<(bool, BTreeMap<String, Vec<Revision>>)> {
+        let ledger = self.read()?;
+        Ok((ledger.automatic, ledger.topics))
+    }
+
+    pub fn set_automatic(&self, enabled: bool) -> io::Result<()> {
+        let _lock = self.store.lock()?;
+        let mut ledger = self.read()?;
+        ledger.automatic = enabled;
+        write_atomic(&self.path, &serde_json::to_vec(&ledger)?)
+    }
+
+    /// Append test facts only to the revision seen by the writer. A concurrent edit wins.
+    pub fn observe(&self, key: &str, expected: Option<u64>, mut fact: Observation) -> io::Result<Option<u64>> {
+        let _lock = self.store.lock()?;
+        let mut ledger = self.read()?;
+        let current = ledger.topics.get(key).and_then(|rows| rows.last());
+        if !ledger.automatic || current.map(|r| r.version) != expected || current.is_some_and(|r| r.decision.is_none())
+        {
+            return Ok(None);
+        }
+        fact.at = now().as_millis() as u64;
+        let rows = ledger.topics.entry(key.to_owned()).or_default();
+        if rows.is_empty() {
+            ledger.revision = ledger
+                .revision
+                .checked_add(1)
+                .ok_or_else(|| Error::other("Invalid decision version"))?;
+            rows.push(Revision {
+                version: ledger.revision,
+                saved_at: fact.at / 1000,
+                updated_ms: fact.at,
+                decision: Some(format!("Recheck {key} with {}", fact.passed)),
+                evidence: format!("Verified wave · {} · exit 0", fact.source),
+                checks: Vec::new(),
+            });
+        }
+        let row = rows.last_mut().expect("new or existing revision");
+        let version = row.version;
+        row.updated_ms = fact.at;
+        if row.checks.len() >= 8 {
+            row.checks.remove(0);
+        }
+        row.checks.push(fact);
+        write_atomic(&self.path, &serde_json::to_vec(&ledger)?)?;
+        Ok(Some(version))
     }
 
     /// Check the version under the same lock as the write. Forgetting never reuses a version.
@@ -95,11 +154,14 @@ impl Decisions {
                 .revision
                 .checked_add(1)
                 .ok_or_else(|| Error::other("Invalid decision version"))?;
+            let saved = now();
             ledger.topics.entry(key.into()).or_default().push(Revision {
                 version: ledger.revision,
-                saved_at: now().as_secs(),
+                saved_at: saved.as_secs(),
+                updated_ms: saved.as_millis() as u64,
                 decision: decision.map(str::to_owned),
                 evidence: evidence.into(),
+                checks: Vec::new(),
             });
         } else {
             ledger.topics.remove(key);

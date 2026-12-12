@@ -134,7 +134,7 @@ pub(super) async fn wave(
             .enumerate()
             .map(|(i, (task, tree))| async move {
                 let label = |msg: String| note(format!("Worker {} · {msg}", i + 1));
-                super::implement(bin, &tree.path, task, files, &label, String::new()).await
+                super::implement(bin, &tree.path, task, files, &label, String::new(), None).await
             }),
     )
     .await;
@@ -183,14 +183,14 @@ pub(super) async fn wave(
     }
     patch(&combined.path, &head, &file)?;
     note("Independent review · combined changes".into());
-    let evidence = match super::review(bin, &combined.path, prompt, files).await? {
+    let evidence = match super::review(bin, &combined.path, prompt, files).await?.0 {
         Ok(text) => text,
         Err(reason) => {
-            super::implement(bin, &combined.path, prompt, files, note, reason).await?;
+            super::implement(bin, &combined.path, prompt, files, note, reason, None).await?;
             patch(&combined.path, &head, &file)?;
             let clean = Tree::checkout(cwd, dir.path().join("recheck"), &head)?;
             git(&clean.path, &["apply", "--index", &file.to_string_lossy()])?;
-            super::review(bin, &clean.path, prompt, files).await??
+            super::review(bin, &clean.path, prompt, files).await?.0?
         }
     };
     if base(cwd)? != head {

@@ -35,8 +35,7 @@ A correction replaces the active decision. History retains old versions until yo
 Missing, stale or retired references stop before a model call.
 The CLI does not verify evidence or expire decisions by date.
 
-Wish never captures conversations or loads decisions automatically. Omit `/use` to keep decisions out of the request.
-Only `/use` sends one current decision and its evidence to the ChatGPT writer and reviewer for one coding wave.
+Automatic memory starts off. `/use` sends one current decision and its evidence to both roles for one coding wave.
 The decision and evidence share 512 UTF-8 bytes. The formatted context has a 768-byte limit.
 These commands do not accept attachments or run in offline document mode or analysis mode.
 
@@ -44,6 +43,26 @@ Wish stores decisions separately from shared notes in the local memory directory
 Its key combines the repository identity and main checkout path. Linked worktrees share decisions. Separate clones do not.
 Moving the checkout or changing its origin can hide decisions. Forget them before reusing a checkout path.
 Shared memory settings and exports do not include these records.
+
+### Resume a project without a version number
+
+Run `/memory on` once in a trusted clone. This allows Wish to send matching context to ChatGPT.
+Start a new Wish session and type `继续上次的项目` to resume the most recently updated active topic.
+Use `优化性能` to match a topic named `性能` or `performance`.
+Run `/memory off` to stop automatic recall and new observations. Existing records and manual commands remain available.
+
+Only ordinary single-worker coding requests without attachments use automatic memory.
+Wish matches the current request against topic names and twelve English and Chinese categories.
+It skips ambiguous matches. Unknown categories need a manually saved topic.
+The writer receives the decision and prior test runner within 640 UTF-8 bytes.
+The reviewer receives evidence, prior failures and review guidance within 768 bytes.
+Wish skips oversized context rather than splitting a decision. A repair repeats the context once.
+
+After a passing review with test evidence, Wish records up to eight recent checks per revision.
+For a new category it saves a recommendation to repeat the successful check.
+Use `/memory history rounding` to inspect the runner, base commit when available, time and pre-repair failure class.
+The base commit does not identify uncommitted edits. Reviewer technique labels remain hypotheses.
+The ledger excludes automatic transcripts, command arguments and test output. It never replaces a manual decision during review.
 
 ## Compare a screenshot with a PDF offline
 

@@ -55,9 +55,15 @@ fn once(mut args: &[String], ctx: &Context, analyze: bool) -> Result<String, Str
         return Err(HELP.into());
     }
     let (_stop, stopped) = oneshot::channel();
-    execute(&ctx.cwd, prompt, &files, &OnceLock::new(), analyze, stopped, &|note| {
-        ctx.io.err(&note)
-    })
+    execute(
+        &ctx.cwd,
+        (prompt, prompt),
+        &files,
+        &OnceLock::new(),
+        analyze,
+        stopped,
+        &|note| ctx.io.err(&note),
+    )
 }
 
 pub(super) fn attachment(text: &str) -> Option<Result<Value, String>> {
@@ -153,7 +159,15 @@ impl Queue {
                     let outcome = if local && !files.iter().any(document) {
                         Err("Offline session. Reattach the document after a failed or cancelled request.".into())
                     } else {
-                        execute(&cwd, &request, &files, &context.report, analyze, stopped, &note)
+                        execute(
+                            &cwd,
+                            (&request, &prompt),
+                            &files,
+                            &context.report,
+                            analyze,
+                            stopped,
+                            &note,
+                        )
                     };
                     let command = prompt.split_whitespace().next();
                     let model = match command {
@@ -224,7 +238,7 @@ impl File {
 
 fn execute(
     cwd: &Path,
-    prompt: &str,
+    (prompt, current): (&str, &str),
     files: &[Value],
     report: &OnceLock<documents::Report>,
     analyze: bool,
@@ -323,7 +337,7 @@ fn execute(
                     Ok(evidence.answer(prompt))
                 }
             } else {
-                codex::deliver(cwd, prompt, &inputs, note).await
+                codex::deliver(cwd, prompt, current.trim(), &inputs, note).await
             }
         };
         tokio::select! {

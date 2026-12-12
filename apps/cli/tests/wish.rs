@@ -9,6 +9,13 @@ fn wish_requires_chatgpt_and_rechecks_the_repair() -> std::io::Result<()> {
     let dir = tempfile::tempdir()?;
     let cwd = dir.path();
     let bin = cwd.join("codex");
+    assert!(
+        Command::new("git")
+            .current_dir(cwd)
+            .args(["init", "-q"])
+            .status()?
+            .success()
+    );
     fs::write(cwd.join("check.js"), "require('assert').equal(require('./sum'), 42)")?;
     fs::write(
         &bin,
@@ -21,6 +28,7 @@ cat > request
 case "$*" in
   *workspace-write*)
     echo write >> calls
+    cp request writer
     if grep -q 'exit 1' request; then echo 'module.exports = 42' > sum.js; else echo 'module.exports = 41' > sum.js; fi
     echo '{"type":"item.completed","item":{"type":"agent_message","text":"Changed sum.js"}}';;
   *read-only*)
@@ -30,14 +38,14 @@ case "$*" in
     status=0
     node --test check.js > test.log 2>&1 || status=$?
     printf '{"type":"item.completed","item":{"type":"command_execution","command":"node --test check.js","exit_code":%s,"aggregated_output":"test.log"}}\n' "$status"
-    echo '{"type":"item.completed","item":{"type":"agent_message","text":"PASS"}}';;
+    printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"PASS\nMETHOD: validation\nprivate-output"}}';;
   *) exit 3;;
 esac
 echo '{"type":"turn.completed"}'
 "##,
     )?;
     fs::set_permissions(&bin, fs::Permissions::from_mode(0o700))?;
-    let run = |login| {
+    let run = |login, prompt| {
         Command::new(env!("CARGO_BIN_EXE_sluice"))
             .current_dir(cwd)
             .env_clear()
@@ -47,17 +55,32 @@ echo '{"type":"turn.completed"}'
             .env("LOGIN", login)
             .env("OPENAI_API_KEY", "unused")
             .env("SLUICE_API_KEY", "unused")
-            .args(["wish", "Return 42 from sum.js"])
+            .args(["wish", prompt])
             .output()
     };
-    let denied = run("an API key")?;
+    let task = "Fix rounding: return 42 from sum.js";
+    assert!(run("ChatGPT", "/memory on")?.status.success());
+    let denied = run("an API key", task)?;
     assert!(!denied.status.success());
     assert!(String::from_utf8_lossy(&denied.stderr).contains("No API fallback"));
     assert!(!cwd.join("calls").exists());
-    let result = run("ChatGPT")?;
+    assert!(!run("ChatGPT", "/memory history rounding")?.status.success());
+    let result = run("ChatGPT", task)?;
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     assert!(String::from_utf8_lossy(&result.stdout).contains("exit 0 · node --test check.js"));
     assert_eq!(fs::read_to_string(cwd.join("calls"))?, "write\nreview\nwrite\nreview\n");
+    let history = String::from_utf8_lossy(&run("ChatGPT", "/memory history rounding")?.stdout).into_owned();
+    assert!(
+        history.contains("node --test exit 0") && history.contains("before repair: node --test exit 1"),
+        "{history}"
+    );
+    assert!(history.contains("validation") && !history.contains("private-output") && !history.contains("sum.js"));
+    fs::remove_file(cwd.join("review-started"))?;
+    assert!(run("ChatGPT", "继续上次的项目")?.status.success());
+    let writer = fs::read_to_string(cwd.join("writer"))?;
+    let reviewer = fs::read_to_string(cwd.join("request"))?;
+    assert!(writer.contains("Recheck rounding") && !writer.contains("regression risk"));
+    assert!(reviewer.contains("regression risk: node --test exit 1") && !reviewer.contains("Recheck rounding"));
     Ok(())
 }
 
@@ -415,7 +438,7 @@ esac
 }
 
 #[test]
-fn project_decisions_require_the_current_version_and_an_explicit_request() -> std::io::Result<()> {
+fn project_decisions_require_the_current_version_and_clone_consent() -> std::io::Result<()> {
     let home = tempfile::tempdir()?;
     let bin = home.path().join("codex");
     fs::write(
@@ -474,6 +497,24 @@ fn project_decisions_require_the_current_version_and_an_explicit_request() -> st
     assert!(recalled.contains("Release") && recalled.contains("bench-B"));
     assert!(!recalled.contains("bench-A") && !recalled.contains("secret-sample"));
     assert!(recalled.len() <= baseline.len() + 768);
+    run("a", "/memory on", true);
+    run("b", "/memory on", true);
+    for (project, text) in [
+        ("a", "优化性能"),
+        ("a", "换字体"),
+        ("a", "性能和缓存"),
+        ("a", "unrelatedness"),
+        ("b", "继续上次的项目"),
+    ] {
+        run(project, text, false);
+        let request = fs::read_to_string(&input)?;
+        assert_eq!(request.contains("Release"), text == "优化性能", "{text}");
+        assert!(!request.contains("Debug") && !request.contains("bench-") && !request.contains("secret-sample"));
+    }
+    assert_eq!(run("a", "/memory history 性能", true), history);
+    run("a", "/memory off", true);
+    run("a", "优化性能", false);
+    assert!(!fs::read_to_string(&input)?.contains("Release"));
     fs::remove_file(&input)?;
     run("a", "/memory retire 性能@2 obsolete", true);
     run("a", "/use 性能@4 measure", false);
