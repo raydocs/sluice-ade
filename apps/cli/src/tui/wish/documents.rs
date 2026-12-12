@@ -1,4 +1,4 @@
-//! Offline field comparison. Never pass document text to a shell, agent, or search service.
+//! Local extraction. Only an explicit analysis session shares evidence with ChatGPT.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -70,13 +70,42 @@ fn fields(text: &str) -> impl Iterator<Item = (&str, &str)> {
 #[derive(Default)]
 pub(super) struct Report {
     fields: Vec<(String, String)>,
-    warnings: Vec<String>,
+    pub sources: Vec<(String, String)>,
+    pub warnings: Vec<String>,
 }
 
 impl Report {
     pub fn answer(&self, prompt: &str) -> String {
         let question = normalized(prompt);
         let specific = self.fields.iter().any(|(key, _)| question.contains(key));
+        if self.fields.is_empty() || prompt.starts_with("/find ") {
+            let query = prompt.strip_prefix("/find ").map(normalized);
+            let mut excerpts = Vec::new();
+            for (source, text) in &self.sources {
+                for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+                    if query.as_ref().is_some_and(|q| !normalized(line).contains(q)) {
+                        continue;
+                    }
+                    excerpts.push(format!("{source} · {}", line.chars().take(500).collect::<String>()));
+                    if excerpts.len() == 21 {
+                        break;
+                    }
+                }
+                if excerpts.len() == 21 {
+                    break;
+                }
+            }
+            if excerpts.is_empty() {
+                excerpts.push("No matching passage in readable text.".into());
+            } else if excerpts.len() > 20 {
+                excerpts[20] = "More passages omitted. Narrow the search with /find <phrase>.".into();
+            }
+            excerpts.extend(self.warnings.iter().cloned());
+            return format!(
+                "Local excerpts · /find <phrase> searches the sources\n{}",
+                excerpts.join("\n")
+            );
+        }
         self.fields
             .iter()
             .filter(|(key, _)| !specific || question.contains(key))
@@ -90,20 +119,29 @@ impl Report {
 pub(super) async fn compare(files: &[File]) -> Result<Report, String> {
     let mut warnings = Vec::new();
     let mut claims = Vec::new();
-    for image in files.iter().filter(|f| !f.pdf) {
+    let mut sources = Vec::new();
+    for image in files.iter().filter(|f| f.image()) {
         match ocr(&image.path).await {
             Ok(text) => {
                 for (key, value) in fields(&text).take(100) {
                     claims.push((&image.name, key.to_string(), value.to_string()));
                 }
+                sources.push((format!("{} (OCR)", image.name), text));
             }
             Err(e) => warnings.push(format!("{} unreadable: {e}", image.name)),
         }
     }
     let mut evidence = vec![Vec::new(); claims.len()];
     let mut readable = 0;
-    for pdf in files.iter().filter(|f| f.pdf) {
-        let text = match read("pdftotext", &["-layout", "-enc", "UTF-8", "-l", "101"], &pdf.path).await {
+    for pdf in files.iter().filter(|f| !f.image()) {
+        let extracted = if pdf.pdf {
+            read("pdftotext", &["-layout", "-enc", "UTF-8", "-l", "101"], &pdf.path).await
+        } else {
+            std::fs::read_to_string(&pdf.path)
+                .map(|s| s.replace('\x0c', "\n"))
+                .map_err(|e| e.to_string())
+        };
+        let text = match extracted {
             Ok(text) => text,
             Err(e) => {
                 warnings.push(format!("{} unreadable: {e}", pdf.name));
@@ -115,9 +153,17 @@ pub(super) async fn compare(files: &[File]) -> Result<Report, String> {
                 warnings.push(format!("{}: pages after 100 not checked", pdf.name));
                 break;
             }
-            let source = format!("{} p.{}", pdf.name, index + 1);
+            let source = if pdf.pdf {
+                format!("{} p.{}", pdf.name, index + 1)
+            } else {
+                pdf.name.clone()
+            };
             let scanned;
             let (content, method) = if page.trim().is_empty() {
+                if !pdf.pdf {
+                    warnings.push(format!("{source} unreadable: empty file"));
+                    continue;
+                }
                 match scan(&pdf.path, index + 1).await {
                     Ok(text) => {
                         scanned = text;
@@ -132,6 +178,7 @@ pub(super) async fn compare(files: &[File]) -> Result<Report, String> {
                 (page, "text")
             };
             readable += 1;
+            sources.push((format!("{source} ({method})"), content.to_owned()));
             for (key, value) in fields(content) {
                 let field = normalized(key);
                 for (i, (_, label, expected)) in claims.iter().enumerate() {
@@ -143,12 +190,12 @@ pub(super) async fn compare(files: &[File]) -> Result<Report, String> {
             }
         }
     }
-    if readable == 0 {
-        warnings.push("No readable PDF pages. Cannot verify the screenshot.".into());
+    if readable == 0 && files.iter().any(|f| !f.image()) {
+        warnings.push("No readable document pages. Cannot verify the screenshot.".into());
         return Err(warnings.join("\n"));
     }
     let mut results = Vec::new();
-    for ((name, label, expected), rows) in claims.iter().zip(evidence) {
+    for ((name, label, expected), rows) in claims.iter().zip(evidence).filter(|_| readable > 0) {
         let mut report = Vec::new();
         let verdict = match (rows.iter().any(|r| r.0), rows.iter().any(|r| !r.0)) {
             (true, true) => "Conflicting PDF evidence",
@@ -168,12 +215,9 @@ pub(super) async fn compare(files: &[File]) -> Result<Report, String> {
         }
         results.push((normalized(label), report.join("\n")));
     }
-    if results.is_empty() {
-        warnings.push("Cannot compare. Attach a screenshot with readable Label: value lines.".into());
-        return Err(warnings.join("\n"));
-    }
     Ok(Report {
         fields: results,
+        sources,
         warnings,
     })
 }
