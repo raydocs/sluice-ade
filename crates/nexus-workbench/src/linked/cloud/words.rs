@@ -50,7 +50,7 @@ fn refusal_words(code: CloudStartRefusal) -> &'static str {
         CloudStopped => "New cloud machines are paused. Try again later.",
         CloudTrialBusy => "Every free cloud machine is in use. Try again in a few minutes.",
         CloudTrialLimit => "Your trial is at its cloud machine limit. Archive a cloud session or try later.",
-        CloudUnavailable => "Cloud machines aren't available on this Nexus yet.",
+        CloudUnavailable => "Cloud machines aren't available on this Sluice yet.",
         ConcurrencyLimit => "Your organization has too many requests in progress. Wait and try again.",
         Conflict => "The session or machine changed during the start. Try again.",
         ConnectionExpired => "Your GitHub connection expired. Reconnect it in Nexus and try again.",

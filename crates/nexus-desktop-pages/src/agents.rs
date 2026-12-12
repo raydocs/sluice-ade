@@ -1317,12 +1317,12 @@ mod tests {
         let routes: Vec<Route> = opencode.routes.iter().map(|view| view.route).collect();
         assert_eq!(routes, [Route::Gateway, Route::Subscription]);
         assert!(opencode.routes.iter().all(|view| view.available));
-        assert_eq!(route_button(opencode, Route::Gateway), "Nexus");
+        assert_eq!(route_button(opencode, Route::Gateway), "Sluice");
         assert_eq!(route_button(opencode, Route::Subscription), "configured provider plan");
         assert_eq!(plan_locked(opencode, &access), None);
         assert_eq!(
             pays_line(opencode),
-            "Your organization's own provider key (BYOK) pays. Nexus meters and checks every call."
+            "Your organization's own provider key (BYOK) pays. Sluice meters and checks every call."
         );
         // Its section's steps run on that row without a refusal.
         let steps = agent_setup::setup_steps(

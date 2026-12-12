@@ -181,7 +181,7 @@ pub fn error(error: ClientError) -> Error {
                 (503, "cloud_unavailable") => Error::Api {
                     status,
                     code,
-                    message: "Cloud machines aren't available on this Nexus yet.".into(),
+                    message: "Cloud machines aren't available on this Sluice yet.".into(),
                 },
                 (503, _) => Error::Api {
                     status,
