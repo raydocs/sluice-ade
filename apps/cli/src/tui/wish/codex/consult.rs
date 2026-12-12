@@ -11,6 +11,28 @@ use nexus_client::local_agents::{
 };
 use tokio::io::AsyncWriteExt;
 
+pub(in crate::tui::wish) async fn ask(cwd: &Path, prompt: &str) -> Result<String, String> {
+    const HELP: &str = "Use /ask chatgpt|claude|gemini|grok followed by one question. Nothing sent.";
+    let (name, question) = prompt[4..].trim().split_once(char::is_whitespace).ok_or(HELP)?;
+    let question = question.trim();
+    if question.is_empty() || question.starts_with(['/', '-']) {
+        return Err(HELP.into());
+    }
+    match name {
+        "chatgpt" => {
+            let bin = super::executable(cwd)?;
+            let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+            super::run(&bin, dir.path(), question, &[], super::Role::Analyst)
+                .await
+                .map(|(answer, _)| answer)
+        }
+        "claude" => claude(cwd, question).await,
+        "gemini" => plan_advice(cwd, Agent::Antigravity, question).await,
+        "grok" => plan_advice(cwd, Agent::Grok, question).await,
+        _ => Err(HELP.into()),
+    }
+}
+
 pub(super) async fn prepare<'a>(
     cwd: &Path,
     prompt: &'a str,
@@ -49,7 +71,8 @@ async fn plan_advice(cwd: &Path, agent: Agent, input: &str) -> Result<String, St
         .flatten()
         .ok_or("Official CLI not found")?;
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let output = plan_command(&bin, dir.path(), agent)?
+    let output = plan_command(&bin, dir.path(), agent)
+        .await?
         .args(["-p", input])
         .output()
         .await
@@ -58,10 +81,10 @@ async fn plan_advice(cwd: &Path, agent: Agent, input: &str) -> Result<String, St
     if !output.status.success() || text.trim().is_empty() {
         return Err("Consultation failed. Check plan access and CLI version".into());
     }
-    Ok(text.chars().take(2000).collect())
+    Ok(text.trim_end().chars().take(2000).collect())
 }
 
-pub(super) fn plan_command(bin: &Path, dir: &Path, agent: Agent) -> Result<tokio::process::Command, String> {
+pub(super) async fn plan_command(bin: &Path, dir: &Path, agent: Agent) -> Result<tokio::process::Command, String> {
     let mut env: HashMap<_, _> = std::env::vars()
         .filter(|(key, _)| {
             matches!(
@@ -86,6 +109,28 @@ pub(super) fn plan_command(bin: &Path, dir: &Path, agent: Agent) -> Result<tokio
         }
         grok::subscription_env(&mut env);
         grok::check_subscription(bin, dir, &env)?;
+        // login_with(Grok) reads the credential file. Ask only the vendor's plan endpoint.
+        let usage = tokio::time::timeout(
+            Duration::from_secs(10),
+            super::command(bin, dir)
+                .env_clear()
+                .envs(&env)
+                .args(["usage", "--json"])
+                .output(),
+        )
+        .await
+        .map_err(|_| "Grok usage check timed out")?
+        .map_err(|_| "Grok usage unavailable")?;
+        let data = serde_json::from_slice::<serde_json::Value>(&usage.stdout).unwrap_or_default();
+        let config = data.get("config").unwrap_or(&data);
+        if !usage.status.success()
+            || !config["creditUsagePercent"]
+                .as_f64()
+                .is_some_and(|p| (0.0..100.0).contains(&p))
+            || config.pointer("/currentPeriod/type").and_then(|v| v.as_str()) != Some("USAGE_PERIOD_TYPE_WEEKLY")
+        {
+            return Err("Grok plan quota unverified. Start Grok and check `grok usage --json`. Nothing sent.".into());
+        }
         cmd.args(["--tools", "", "--disable-web-search", "--no-subagents"]);
     } else {
         let home = Path::new(
@@ -105,6 +150,12 @@ pub(super) fn plan_command(bin: &Path, dir: &Path, agent: Agent) -> Result<tokio
                 return Err("Disable custom model providers and Google AI credits first".into());
             }
         }
+        if !matches!(login_with(agent, bin, &env, dir), Some((Login::Plan, _, _))) {
+            return Err("Google subscription login required".into());
+        }
+        if std::env::var("SLUICE_GEMINI_INCLUDED").as_deref() != Ok("confirmed") {
+            return Err("Signed in · Google quota visible, tier unknown. Confirm included Gemini access and disabled AI credits first.".into());
+        }
         cmd.args([
             "--mode",
             "plan",
@@ -112,9 +163,6 @@ pub(super) fn plan_command(bin: &Path, dir: &Path, agent: Agent) -> Result<tokio
             "--model",
             "gemini-3.8-flash-high",
         ]);
-    }
-    if !matches!(login_with(agent, bin, &env, dir), Some((Login::Plan, _, _))) {
-        return Err("Subscription login required".into());
     }
     cmd.env_clear().envs(env);
     Ok(cmd)
@@ -146,8 +194,23 @@ pub(super) async fn claude_command(bin: &Path, dir: &Path) -> Result<tokio::proc
     .map_err(|_| "Claude login check timed out")?
     .map_err(|e| e.to_string())?;
     let (login, plan) = read_claude_status(&String::from_utf8_lossy(&status.stdout));
-    if !status.status.success() || login != Login::Plan || !matches!(plan.as_deref(), Some("max" | "pro" | "ultra")) {
+    let account = serde_json::from_slice::<serde_json::Value>(&status.stdout).unwrap_or_default();
+    if !status.status.success()
+        || login != Login::Plan
+        || !matches!(plan.as_deref(), Some("max" | "pro" | "ultra" | "team"))
+        || account
+            .get("apiProvider")
+            .is_some_and(|provider| provider != "firstParty")
+    {
         return Err("Claude subscription login required. No API fallback. Remove /consult to use Codex alone.".into());
+    }
+    if plan.as_deref() == Some("team") {
+        if account["apiProvider"] != "firstParty" || account["authMethod"] != "claude.ai" {
+            return Err("Claude Team requires first-party claude.ai login.".into());
+        }
+        if std::env::var("SLUICE_CLAUDE_TEAM_INCLUDED").as_deref() != Ok("confirmed") {
+            return Err("Signed in · Claude Team. Confirm that Team extra usage is disabled before consulting.".into());
+        }
     }
     Ok(command())
 }
@@ -187,5 +250,5 @@ async fn claude(cwd: &Path, input: &str) -> Result<String, String> {
     if !output.status.success() || text.trim().is_empty() {
         return Err("Claude consultation failed. Check plan access and CLI version. No API fallback.".into());
     }
-    Ok(text.chars().take(2000).collect())
+    Ok(text.trim_end().chars().take(2000).collect())
 }

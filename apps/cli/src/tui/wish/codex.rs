@@ -14,6 +14,7 @@ mod analysis;
 mod consult;
 mod swarm;
 pub(in crate::tui::wish) use analysis::analyze;
+pub(in crate::tui::wish) use consult::ask;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Role {
@@ -216,7 +217,7 @@ pub(super) fn side_question(cwd: &Path, question: &str) -> Result<String, String
 
 pub(super) async fn plans(cwd: &Path) -> Result<String, String> {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let mut lines = vec!["Subscription checks only · no model request or API fallback".to_string()];
+    let mut lines = vec!["No inference or API fallback. Check account-side overages separately.".to_string()];
     for (agent, label, login) in [
         (Agent::Codex, "ChatGPT · writer and reviewer", "codex login"),
         (Agent::Claude, "Claude · /consult", "claude auth login"),
@@ -236,14 +237,64 @@ pub(super) async fn plans(cwd: &Path) -> Result<String, String> {
         let check = match agent {
             Agent::Codex => check_chatgpt(&bin, dir.path()).await,
             Agent::Claude => consult::claude_command(&bin, dir.path()).await.map(|_| ()),
-            _ => consult::plan_command(&bin, dir.path(), agent).map(|_| ()),
+            _ => consult::plan_command(&bin, dir.path(), agent).await.map(|_| ()),
         };
         lines.push(match check {
-            Ok(()) => format!("{label}: plan detected · model access untested"),
-            Err(_) => format!("{label}: unverified · check settings and run {login}"),
+            Ok(()) => {
+                let billing = match agent {
+                    Agent::Codex => "ChatGPT login route; tier unknown",
+                    Agent::Antigravity => "quota visible; tier unknown; user confirmed inclusion",
+                    Agent::Grok => "plan quota visible; API keys disabled",
+                    _ => "Claude subscription route",
+                };
+                format!("{label}: installed · signed in · plan detected · {billing} · inference untested")
+            }
+            Err(reason) => {
+                format!("{label}: installed · billing unconfirmed · inference untested · {reason} ({login})")
+            }
         });
     }
     Ok(lines.join("\n"))
+}
+
+// Error messages can contain prompt text, account details and request headers. Only emit known categories.
+fn codex_error(event: &Value, explicit: bool) -> String {
+    let text = event.to_string().to_ascii_lowercase();
+    let category = [
+        ("model_not_found", "model_not_found"),
+        ("unsupported_model", "unsupported_model"),
+        ("model_not_supported", "model_not_supported"),
+        ("rate_limit", "rate_limit"),
+        ("usage_limit", "usage_limit"),
+        ("insufficient_quota", "insufficient_quota"),
+        ("unauthorized", "unauthorized"),
+        ("invalid_request", "invalid_request"),
+        ("network", "network"),
+        ("timeout", "timeout"),
+        ("stream disconnected", "stream_disconnected"),
+    ]
+    .into_iter()
+    .find_map(|(needle, category)| text.contains(needle).then_some(category))
+    .unwrap_or_else(|| {
+        if text.contains("model")
+            && (text.contains("not supported") || text.contains("does not exist") || text.contains("not available"))
+        {
+            "model unavailable"
+        } else {
+            "unclassified"
+        }
+    });
+    let kind = match event["type"].as_str() {
+        Some("turn.failed") => "turn.failed",
+        Some("error") => "error",
+        _ => "item.error",
+    };
+    let hint = if explicit {
+        "Check the requested SLUICE_WISH_MODEL or unset it for the Codex default."
+    } else {
+        "Check Codex login, model access and connectivity."
+    };
+    format!("Codex did not complete. {kind} · {category}. {hint} No API fallback.")
 }
 
 async fn run(bin: &Path, cwd: &Path, prompt: &str, files: &[File], role: Role) -> Result<(String, Checks), String> {
@@ -254,8 +305,6 @@ async fn run(bin: &Path, cwd: &Path, prompt: &str, files: &[File], role: Role) -
         "--ignore-user-config",
         "--ephemeral",
         "--json",
-        "--model",
-        MODEL,
         "-c",
         "model_provider=\"openai\"",
         "-c",
@@ -269,6 +318,14 @@ async fn run(bin: &Path, cwd: &Path, prompt: &str, files: &[File], role: Role) -
             "read-only"
         },
     ]);
+    let model = std::env::var("SLUICE_WISH_MODEL").ok();
+    if let Some(id) = &model {
+        if id.is_empty() || id.starts_with('-') || !id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+        {
+            return Err("Invalid SLUICE_WISH_MODEL. Use an official Codex model ID.".into());
+        }
+        cmd.args(["--model", id]);
+    }
     if role == Role::Analyst {
         cmd.args([
             "--skip-git-repo-check",
@@ -310,12 +367,24 @@ async fn run(bin: &Path, cwd: &Path, prompt: &str, files: &[File], role: Role) -
     let mut message = String::new();
     let mut checks = Checks::default();
     let mut complete = false;
+    let mut diagnostic = None;
     while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
         let Ok(event) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
         let item = &event["item"];
         match (event["type"].as_str(), item["type"].as_str()) {
+            (Some("turn.failed"), _) => {
+                let reason = codex_error(&event, model.is_some());
+                return Err(if reason.contains("unclassified") {
+                    diagnostic.unwrap_or(reason)
+                } else {
+                    reason
+                });
+            }
+            (Some("error"), _) | (_, Some("error")) => {
+                diagnostic = Some(codex_error(&event, model.is_some()));
+            }
             (Some("turn.completed"), _) => complete = true,
             (Some("item.completed"), Some("agent_message")) => {
                 message = item["text"].as_str().unwrap_or_default().chars().take(4000).collect()
@@ -324,7 +393,7 @@ async fn run(bin: &Path, cwd: &Path, prompt: &str, files: &[File], role: Role) -
             (Some("item.started" | "item.completed"), Some(kind))
                 if role == Role::Analyst && !matches!(kind, "agent_message" | "reasoning" | "todo_list") =>
             {
-                return Err(format!("Unexpected analysis action: {kind}"));
+                return Err("Unexpected analysis action. No API fallback.".into());
             }
             _ => {}
         }
@@ -332,9 +401,7 @@ async fn run(bin: &Path, cwd: &Path, prompt: &str, files: &[File], role: Role) -
     let status = child.wait().await.map_err(|e| e.to_string())?;
     run.pid = None;
     if !status.success() || !complete || message.trim().is_empty() {
-        return Err(format!(
-            "Codex did not complete. Check {MODEL} access, CLI version and workspace trust. No API fallback."
-        ));
+        return Err(diagnostic.unwrap_or_else(|| codex_error(&serde_json::json!({"type":"error"}), model.is_some())));
     }
     Ok((message, checks))
 }

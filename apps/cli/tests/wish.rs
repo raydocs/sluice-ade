@@ -288,6 +288,7 @@ set -eu
 test -z "${GOOGLE_API_KEY:-}${GEMINI_API_KEY:-}${XAI_API_KEY:-}"
 case "$1" in
   inspect) echo '{"loginPolicy":{"apiKeyAuthDisabled":true},"configSources":{"layers":[]}}';;
+  usage) test "$2" = --json; cat "$HOME/quota";;
   --version) echo 1.5.8;;
   -p) test "$2" = /usage; echo '{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[{"buckets":[{"remaining_fraction":1}]}]}}}';;
   --tools) test "$GROK_DISABLE_API_KEY_AUTH" = true; echo grok >> "$HOME/sent"; echo advice;;
@@ -306,6 +307,7 @@ esac
             .env("NEXUS_CODEX_BIN", &bin)
             .env("NEXUS_GROK_BIN", &bin)
             .env("NEXUS_ANTIGRAVITY_BIN", &bin)
+            .env("SLUICE_GEMINI_INCLUDED", "confirmed")
             .env("GOOGLE_API_KEY", "unused")
             .env("GEMINI_API_KEY", "unused")
             .env("XAI_API_KEY", "unused")
@@ -325,10 +327,14 @@ esac
     assert!(!run("/grok check")?.status.success());
     assert!(!cwd.join("sent").exists() && !cwd.join("request").exists());
     fs::write(settings, "{}")?;
-    fs::create_dir(cwd.join(".grok"))?;
     fs::write(
-        cwd.join(".grok/auth.json"),
-        r#"{"test":{"auth_mode":"oidc","refresh_token":"fixture"}}"#,
+        cwd.join("quota"),
+        r#"{"creditUsagePercent":100,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY"}}"#,
+    )?;
+    assert!(!run("/ask grok check")?.status.success());
+    fs::write(
+        cwd.join("quota"),
+        r#"{"creditUsagePercent":7,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY"}}"#,
     )?;
     let plans = run("/plans")?;
     let text = String::from_utf8_lossy(&plans.stdout);
@@ -347,6 +353,64 @@ esac
         fs::remove_file(cwd.join("request"))?;
     }
     assert_eq!(fs::read_to_string(cwd.join("sent"))?, "grok\ngemini\n");
+    for prompt in ["/ask gemini check", "/ask grok check"] {
+        assert!(run(prompt)?.status.success());
+        assert!(!cwd.join("request").exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn independent_questions_use_vendor_defaults_and_redact_failures() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cwd = dir.path();
+    let bin = cwd.join("agent");
+    fs::write(
+        &bin,
+        r##"#!/bin/sh
+set -eu
+case "$1" in
+  login) echo 'Logged in using ChatGPT';;
+  exec)
+    test "$(cat)" = '1+1'
+    case "$*" in
+      *'--model unavailable'*) echo '{"type":"item.completed","item":{"type":"error","message":"model_not_found private-data"}}'; exit 1;;
+      *'--model '*) exit 3;;
+    esac
+    echo '{"type":"item.completed","item":{"type":"agent_message","text":"2"}}'
+    echo '{"type":"turn.completed"}';;
+  --safe-mode)
+    if test "$2" = auth; then echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"team"}'; exit; fi
+    test "$(cat)" = '1+1'; echo 2;;
+esac
+"##,
+    )?;
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o700))?;
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_sluice"));
+    cmd.current_dir(cwd)
+        .env_clear()
+        .env("HOME", cwd)
+        .env("NEXUS_CLAUDE_BIN", &bin)
+        .args(["wish", "/ask claude 1+1"]);
+    let blocked = cmd.output()?;
+    assert!(!blocked.status.success() && String::from_utf8_lossy(&blocked.stderr).contains("Team extra usage"));
+    assert_eq!(
+        cmd.env("SLUICE_CLAUDE_TEAM_INCLUDED", "confirmed").output()?.stdout,
+        b"2\n"
+    );
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_sluice"));
+    cmd.current_dir(cwd)
+        .env_clear()
+        .env("HOME", cwd)
+        .env("NEXUS_CODEX_BIN", &bin)
+        .args(["wish", "/ask chatgpt 1+1"]);
+    assert_eq!(cmd.output()?.stdout, b"2\n");
+    let error = cmd.env("SLUICE_WISH_MODEL", "unavailable").output()?;
+    let text = String::from_utf8_lossy(&error.stderr);
+    assert!(
+        !error.status.success() && text.contains("item.error · model_not_found") && text.contains("SLUICE_WISH_MODEL")
+    );
+    assert!(!text.contains("private-data"));
     Ok(())
 }
 

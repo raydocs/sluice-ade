@@ -89,16 +89,24 @@ The CLI allows one correction before it rejects an unsupported answer. Check the
 Install the [official CLI](https://developers.openai.com/codex/cli/reference) and run `codex login` with ChatGPT.
 Check your executable path and any `NEXUS_CODEX_BIN` override before use.
 Without a document or `--analyze`, requests and images go to a coding agent. Only use projects you trust.
-The CLI requires [ChatGPT authentication](https://developers.openai.com/codex/auth) and requests `gpt-6.3-astra`.
+The CLI requires [ChatGPT authentication](https://developers.openai.com/codex/auth) and uses the installed Codex default model.
+Set `SLUICE_WISH_MODEL` only to request a specific official model. Unset it to return to the default.
 Missing login, unsupported CLI flags or unavailable model access stop the wave. There is no paid API fallback.
+Use `/ask chatgpt 1+1`, `/ask claude 1+1`, `/ask grok 1+1` or `/ask gemini 1+1` for independent questions.
+Each runs only that provider, without attachments, project context or a coding wave.
+The login probe cannot prove inference access or exclude account-side overages. Check spending settings first.
+Claude Team requires a first-party Claude login. Verify that your organization disabled extra usage.
+Only then set `SLUICE_CLAUDE_TEAM_INCLUDED=confirmed` for that invocation.
 Start a coding request with `/consult` to send only its text to [Claude Code](https://code.claude.com/docs/en/cli-reference) for advice.
 This requires a supported subscription login. Remove the prefix to continue without Claude.
 Use `/grok` for the official Grok CLI or `/gemini` for Gemini through Antigravity (`agy`).
 Each prefix selects one consultant. The consultant runs in a temporary folder before Codex starts.
 Use trusted CLI profiles only. These tools can read local settings. Grok and Gemini receive text as command arguments.
-Grok needs a browser login and an effective configuration that disables API keys.
+Grok needs disabled API keys and a recognized weekly quota from `grok usage --json`.
+Wish does not read Grok credentials. An unavailable service or unknown usage format blocks the call.
 Gemini needs a successful `/usage` check and access to `gemini-3.8-flash-high`.
-Disable custom providers and Google AI credits. A failed check stops the request.
+Quota alone does not identify the tier. Disable custom providers and Google AI credits.
+Verify included access before setting `SLUICE_GEMINI_INCLUDED=confirmed` for that invocation. A failed check stops the request.
 
 One writer runs by default. Do not start separate writers in the same checkout.
 A fresh read-only Codex process reviews each attempt. It must report `PASS` and run a recognized test command with output.

@@ -18,7 +18,7 @@ use crate::Context;
 use crate::error::CliError;
 use crate::safe_text::safe_text;
 
-pub(super) const MODEL: &str = "gpt-6.3-astra";
+pub(super) const MODEL: &str = "Codex";
 const HELP: &str = "sluice wish [--analyze] [--file PATH]... [\"request\"]\nWithout a request, open the composer. PDF, TXT, MD and CSV stay local by default. Otherwise Codex can edit your project. --analyze sends text and images to ChatGPT for read-only analysis without web search.";
 
 pub(crate) fn run(args: &[String], ctx: &Context) -> i32 {
@@ -158,6 +158,7 @@ impl Queue {
                     let command = prompt.split_whitespace().next();
                     let model = match command {
                         Some("/plans") => "Login checks",
+                        Some("/ask") => "Single consultation",
                         Some("/memory") => "Local decisions",
                         _ if local => "Local comparison",
                         _ => MODEL,
@@ -167,7 +168,7 @@ impl Queue {
                             if local || analyze {
                                 context.documents = files;
                             }
-                            if !local && !matches!(command, Some("/plans" | "/memory")) {
+                            if !local && !matches!(command, Some("/plans" | "/memory" | "/ask")) {
                                 context.previous = if command == Some("/use") {
                                     String::new()
                                 } else {
@@ -236,8 +237,8 @@ fn execute(
     }
     let recalled;
     let prompt = match prompt.split_whitespace().next() {
-        Some("/memory" | "/use") if analyze || !files.is_empty() => {
-            return Err("Use project decisions in a coding session without attachments. Nothing sent.".into());
+        Some("/memory" | "/use" | "/ask") if analyze || !files.is_empty() => {
+            return Err("Use this command in a coding session without attachments. Nothing sent.".into());
         }
         Some("/memory") => return memory::local(cwd, prompt).map_err(|e| e.to_string()),
         Some("/use") => {
@@ -302,6 +303,10 @@ fn execute(
         let work = async {
             if prompt == "/plans" {
                 return codex::plans(cwd).await;
+            }
+            if prompt.split_whitespace().next() == Some("/ask") {
+                return tokio::time::timeout(Duration::from_secs(120), codex::ask(cwd, prompt)).await
+                    .map_err(|_| "Consultation timed out. No API fallback.")?;
             }
             if analyze || inputs.iter().any(|f| !f.image()) {
                 let evidence = if let Some(saved) = report.get() {
