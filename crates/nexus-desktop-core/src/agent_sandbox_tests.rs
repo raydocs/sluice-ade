@@ -44,6 +44,27 @@ fn every_plan_closes_the_cli_folder_and_keeps_pages_open() {
 }
 
 #[test]
+fn custom_credentials_hide_only_the_files_in_shared_directories() {
+    let home = Path::new("/home/a");
+    let vars = env(&[
+        ("SLUICE_CONFIG", "/shared/client.json"),
+        ("SLUICE_HOST_DIR", "/shared/host"),
+    ]);
+    let plan = plan(Os::Linux, home, &vars, None, false);
+    assert_eq!(
+        plan.files,
+        [
+            PathBuf::from("/shared/client.json"),
+            PathBuf::from("/shared/host/credentials")
+        ]
+    );
+    assert!(!plan.closed.contains(&PathBuf::from("/shared")));
+    let mut args = Vec::new();
+    with_claude_denies(&mut args, &plan, home, true);
+    assert!(args[1].contains("Read(//shared/client.json)"));
+}
+
+#[test]
 fn linux_closes_the_config_folder_and_the_bus_only_with_the_keyring() {
     let home = Path::new("/home/a");
     let vars = env(&[("XDG_RUNTIME_DIR", "/run/user/1000")]);

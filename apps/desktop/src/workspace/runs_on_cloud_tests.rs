@@ -138,10 +138,10 @@ fn each_unavailable_reason_has_the_settings_line() {
             Some("not_allowed"),
             crate::cloud::words::unavailable_line(Some("not_allowed")),
         ),
-        (Some("signed_out"), "Sign in to Nexus to use a cloud machine."),
+        (Some("signed_out"), "Sign in to Sluice to use a cloud machine."),
         (
             Some("unconfigured"),
-            "Cloud machines aren't available on this Nexus yet.",
+            "Cloud machines aren't available on this Sluice yet.",
         ),
     ] {
         assert_eq!(

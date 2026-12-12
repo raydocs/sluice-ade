@@ -110,6 +110,26 @@ pub fn plan(os: Os, home: &Path, env: &dyn Fn(&str) -> Option<String>, sealed: O
         closed: vec![nexus, home.join(".sluice")],
         files: Vec::new(),
     };
+    // A custom config may share its parent with unrelated files. Hide only the credentials.
+    let config = nexus_client::config::default_config_path(&|name| {
+        if name == "HOME" {
+            Some(home.to_string_lossy().into_owned())
+        } else {
+            env(name)
+        }
+    });
+    let host = nexus_client::machine_key::host_dir(home, env);
+    for file in [config, host.join(nexus_credentials::machine_key::CREDENTIALS_FILE)] {
+        let path = if file.has_root() {
+            file
+        } else {
+            std::path::absolute(&file).unwrap_or(file)
+        };
+        if !plan.closed.iter().any(|dir| path.starts_with(dir)) || plan.open.iter().any(|dir| path.starts_with(dir)) {
+            plan.open.retain(|dir| !path.starts_with(dir));
+            plan.files.push(path);
+        }
+    }
     match os {
         Os::Linux => {
             let config = absolute("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
@@ -247,12 +267,12 @@ fn add_to(settings: &mut serde_json::Value, keys: &[&str], items: Vec<serde_json
 }
 
 /// Claude Code's read rule for `dir`: `~/`-relative under `home`, `//`-absolute elsewhere, with `/` separators.
-fn claude_rule(dir: &Path, home: &Path) -> String {
+fn claude_rule(dir: &Path, home: &Path, suffix: &str) -> String {
     let path = claude_sandbox_path(dir, home);
     if path.starts_with("~/") {
-        format!("Read({path}/**)")
+        format!("Read({path}{suffix})")
     } else {
-        format!("Read(/{path}/**)")
+        format!("Read(/{path}{suffix})")
     }
 }
 
@@ -264,7 +284,12 @@ pub fn with_claude_denies(args: &mut Vec<String>, plan: &Plan, home: &Path, own_
     let rules: Vec<serde_json::Value> = plan
         .closed
         .iter()
-        .map(|dir| serde_json::Value::String(claude_rule(dir, home)))
+        .map(|dir| serde_json::Value::String(claude_rule(dir, home, "/**")))
+        .chain(
+            plan.files
+                .iter()
+                .map(|file| serde_json::Value::String(claude_rule(file, home, ""))),
+        )
         .collect();
     if rules.is_empty() {
         return;

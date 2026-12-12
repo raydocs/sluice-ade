@@ -199,7 +199,7 @@ fn sandboxed(mut spawn: Spawn, plan: &Plan) -> Spawn {
     };
     let mut args = policy::bwrap_args(plan, &|path| path.exists());
     // The bus socket is covered: an address in the environment would still name an abstract one.
-    if !plan.files.is_empty() {
+    if plan.files.iter().any(|file| file.ends_with("bus")) {
         spawn.env.remove("DBUS_SESSION_BUS_ADDRESS");
     }
     args.push("--".into());
@@ -246,9 +246,15 @@ pub fn close_folders(plan: &Plan) {
         .closed
         .iter()
         .map(|dir| (dir, false))
+        .chain(
+            plan.files
+                .iter()
+                .filter(|file| file.is_file())
+                .map(|file| (file, false)),
+        )
         .chain(plan.open.iter().map(|dir| (dir, true)));
     for (dir, open) in dirs {
-        if !dir.is_dir() {
+        if !dir.exists() {
             continue;
         }
         let listing = nexus_workbench::process::command(&icacls)
@@ -256,11 +262,23 @@ pub fn close_folders(plan: &Plan) {
             .stdin(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .output();
-        if listing.is_ok_and(|listing| policy::icacls_has_entry(&String::from_utf8_lossy(&listing.stdout), open)) {
+        let file = dir.is_file();
+        if listing.is_ok_and(|listing| {
+            let text = String::from_utf8_lossy(&listing.stdout);
+            if file {
+                text.lines().any(|line| line.trim_end().ends_with(":(DENY)(R)"))
+            } else {
+                policy::icacls_has_entry(&text, open)
+            }
+        }) {
             continue;
         }
+        let mut args = policy::icacls_args(dir, open);
+        if file {
+            args[2] = "*S-1-5-12:(R)".into();
+        }
         let done = nexus_workbench::process::command(&icacls)
-            .args(policy::icacls_args(dir, open))
+            .args(args)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

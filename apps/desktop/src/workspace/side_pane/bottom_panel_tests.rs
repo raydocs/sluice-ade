@@ -33,6 +33,7 @@ fn screen(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext
         workspace.code_form.project = None;
         workspace.side.terminal_factory = TerminalSet::for_view_test;
         workspace.side.bottom_beta = true;
+        workspace.side.bottom.layouts = Default::default();
         workspace
     });
     cx.update(|_, cx| {
