@@ -26,7 +26,7 @@ fn make(window: &mut Window, cx: &mut Context<Workspace>, backend: &BackendProbe
     workspace.auth = Auth::SignedIn;
     workspace.code_scope = Some(format!("{}|org-a", backend.url));
     workspace.side.open = false;
-    workspace.navigation_place_sink = Some(Rc::new(RefCell::new(vec![])));
+    workspace.journal.place_sink = Some(Rc::new(RefCell::new(vec![])));
     let account = Account::from_json(&json!({"tenant":{"id":"org-a","slug":"org-a","name":"Acme","kind":"company"},"user":{"id":"person-a","personId":"person-a","name":"A","email":"a@example.test"},"role":"member","permissions":[]})).expect("account wire fixture");
     workspace.accept_navigation_identity(&account, cx);
     workspace.org_scope.put_account(Some(account), cx);
@@ -79,19 +79,21 @@ fn last_ask(backend: &BackendProbe) -> String {
         .iter()
         .rev()
         .find_map(|(call, _)| match call {
-            Call::Ask { body } => Some(body.clone()),
+            Call::Ask { body } => Some(plain_ask(body.clone())),
             _ => None,
         })
         .expect("an ask")
 }
 
-fn errand(status: &str, extra: Value) -> Value {
-    let mut row =
-        json!({ "id": "i7", "goal": "Book the dentist", "status": status, "steps": 2, "at": "2026-11-18T09:00:00Z" });
-    if let (Value::Object(row), Value::Object(extra)) = (&mut row, extra) {
-        row.extend(extra);
-    }
-    row
+/// The ask's body without the fields the Mac's thread adds to its asks for its text cards (`pages/agent/text_card.rs`).
+/// They are never there off the Mac.
+fn plain_ask(body: String) -> String {
+    const MAC: &str = r#","surface":"desktop","texts":true"#;
+    assert!(
+        !body.contains(MAC) || nexus_desktop_core::agent_texts::TEXTS,
+        "text cards on the Mac only: {body}"
+    );
+    body.replace(MAC, "")
 }
 
 fn open(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Entity<AgentPage> {
@@ -180,11 +182,10 @@ fn the_step_line_follows_the_stream_and_a_quick_reply_sends(cx: &mut TestAppCont
     assert!(page.read_with(cx, |page, _| page.quick_replies()).is_empty());
 }
 
-/// A1·5: the "I opened an errand" notice draws its card with its state now, by shape: a running one turns, and once
-/// the errands list says it failed, its card says why and stops turning. A click opens its thread. A session card
-/// draws under its answer, and a desktop one opens a New session draft from its `nexus://new?` link.
+/// A1·5: a session card draws under its answer with its state, a running one turns, and a desktop one opens a New
+/// session draft from its `nexus://new?` link. An older "I opened an errand" notice draws as a plain notice, no card.
 #[gpui_kit::test]
-fn the_errand_and_session_cards_show_their_state_and_open(cx: &mut TestAppContext) {
+fn the_session_cards_show_their_state_and_open(cx: &mut TestAppContext) {
     let _agents = crate::code_run::fixture_agents(vec![]);
     let backend = BackendProbe::new();
     let (workspace, cx) = fixture(cx, &backend);
@@ -193,7 +194,8 @@ fn the_errand_and_session_cards_show_their_state_and_open(cx: &mut TestAppContex
         workspace.hand_off("book the dentist and fix the decoder".into(), window, cx)
     });
     cx.run_until_parked();
-    let notice = json!({ "kind": "notice", "topic": "errands", "state": "opened", "text": "I opened an errand.", "errand": errand("running", json!({})) });
+    let older = json!({ "id": "i7", "goal": "Book the dentist", "status": "running", "at": "2026-11-18T09:00:00Z" });
+    let notice = json!({ "kind": "notice", "topic": "errands", "state": "opened", "text": "I opened an errand.", "errand": older });
     let answer = json!({ "kind": "answer", "text": "It's a bigger job, so I set up a session.", "sessions": [
         { "where": "desktop", "state": "ready", "title": "Fix the decoder", "url": "nexus://new?prompt=fix%20the%20decoder", "repo": "acme/sim", "branch": "decoder-gru" },
         { "where": "synced", "state": "running", "title": "Codex session", "url": "https://nexus.test/app/org-a/sessions/t1" },
@@ -208,38 +210,11 @@ fn the_errand_and_session_cards_show_their_state_and_open(cx: &mut TestAppContex
     assert_eq!(
         page.read_with(cx, |page, _| page.link_cards()),
         vec![
-            "errand Book the dentist · Running · 2 steps so far".to_string(),
             "session Fix the decoder · Ready to open · on decoder-gru".to_string(),
             "session Codex session · Running".to_string(),
         ]
     );
-    assert_eq!(
-        page.read_with(cx, |page, _| page.turning()),
-        2,
-        "the running errand and session"
-    );
-
-    // The answer ended, so the window reads the errands again: the errand failed since, with the agent's reason.
-    let list =
-        json!({ "errands": [], "history": [errand("failed", json!({ "detail": "The clinic's site was down" }))] });
-    send(
-        &sender(&backend, |call| matches!(call, Call::Errands)),
-        vec![
-            head(200, "application/json"),
-            Chunk::Data(list.to_string().into_bytes()),
-            Chunk::End,
-        ],
-        cx,
-    );
-    assert_eq!(
-        page.read_with(cx, |page, _| page.link_cards())[0],
-        "errand Book the dentist · Failed · The clinic's site was down"
-    );
-    assert_eq!(
-        page.read_with(cx, |page, _| page.turning()),
-        1,
-        "only the session turns"
-    );
+    assert_eq!(page.read_with(cx, |page, _| page.turning()), 1, "the running session");
 
     // The desktop session card fills a New session draft; nothing is sent.
     let asks = backend.agent_calls.lock().expect("agent calls").len();
@@ -292,7 +267,7 @@ fn the_composer_has_the_chip_the_at_menu_and_the_skills(cx: &mut TestAppContext)
         json!({ "items": [
             { "kind": "connector", "id": "gmail", "label": "Gmail" },
             { "kind": "connector", "id": "linear", "label": "Linear" },
-            { "kind": "errand", "id": "i7", "label": "Book the dentist" }
+            { "kind": "note", "id": "n7", "label": "Book the dentist" }
         ] }),
         cx,
     );

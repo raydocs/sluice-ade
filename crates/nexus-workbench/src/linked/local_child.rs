@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::cloud::CloudRefusal;
+use super::results::turn_result_text;
+use super::{Link, SPAWNED_BY_AGENT};
 use crate::event::{PermissionMode, SessionAgent, TurnStatus, Via, WbEvent};
 use crate::project_lookup::github_repo;
 use crate::{NewThread, NewWorktree, Workbench};
@@ -91,7 +93,7 @@ pub struct Turn {
     pub seq: i64,
     /// `completed`, `interrupted` or `error`.
     pub status: String,
-    /// The agent's last top-level text in the turn, else the turn's error.
+    /// The failure reason or the agent's last top-level text in the turn.
     pub text: String,
 }
 
@@ -172,7 +174,7 @@ impl Pass {
         match (self, live) {
             (Pass::NotOffered, _) => std::time::Duration::from_secs(300),
             (Pass::Offered, true) => crate::session_sync::LIVE_BACKSTOP,
-            (Pass::Offered, false) => std::time::Duration::from_secs(10),
+            (Pass::Offered, false) => std::time::Duration::from_secs(20),
         }
     }
 }
@@ -306,7 +308,8 @@ impl Workbench {
             return None;
         };
         let since = ends.get(1).map_or(0, |previous| previous.seq);
-        let text = reader.last_text(thread, since, end.seq).ok().flatten();
+        let text = turn_result_text(*status, error.as_deref(), || reader.last_text(thread, since, end.seq))
+            .unwrap_or_else(|_| error.clone());
         let status = match status {
             TurnStatus::Completed => "completed",
             TurnStatus::Interrupted => "interrupted",
@@ -316,12 +319,7 @@ impl Workbench {
             fencing_token: 0,
             seq: end.seq,
             status: status.into(),
-            text: text
-                .or_else(|| error.clone())
-                .unwrap_or_default()
-                .chars()
-                .take(MAX_TURN_TEXT)
-                .collect(),
+            text: text.unwrap_or_default().chars().take(MAX_TURN_TEXT).collect(),
         })
     }
 
@@ -420,7 +418,7 @@ impl Workbench {
             text: prompt.to_string(),
             images: Vec::new(),
             worktree: Some(NewWorktree::default()),
-            parent: None,
+            parent: self.parent_link(session),
             orchestration: false,
             name: None,
         };
@@ -429,6 +427,19 @@ impl Workbench {
             log(format_args!("a local child's thread was not recorded: {error}"));
         }
         Ok(summary.id)
+    }
+
+    /// The link to the session that started `session`, when this computer runs that session as a local child. Another
+    /// parent leaves the link to the sidebar (`code::cloud_children::nest`), which files Gateway's own tree. A thread
+    /// that merely lists the session is no link: resume and fork leave two threads listing one session.
+    fn parent_link(&self, session: &LocalSession) -> Option<Link> {
+        let parent = session.parent_session_id.as_deref()?;
+        let thread = self.store().thread_of_local_child(parent).ok().flatten()?;
+        Some(Link {
+            thread_id: thread,
+            spawned_by: SPAWNED_BY_AGENT.into(),
+            group_id: None,
+        })
     }
 
     /// This computer's id, as its presence and its queue name it.

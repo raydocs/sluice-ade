@@ -27,6 +27,8 @@ pub(super) enum BlockKey {
     AgentEnd(String),
     /// Synthetic trailing plan summary (`starts` entry is `i64::MAX`).
     Plan,
+    /// An agent inbox message, stable by its inbox id as it moves from the pinned end to where it was delivered.
+    Inbox(i64),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -40,6 +42,7 @@ pub(super) enum BlockKind {
     Error,
     Omitted,
     Notice,
+    Voice,
     Queued,
 }
 
@@ -106,11 +109,16 @@ pub(super) fn block_key(block: &Block, seq: i64) -> BlockKey {
             seq,
             kind: BlockKind::Notice,
         },
+        Block::Voice(_) => BlockKey::Event {
+            seq,
+            kind: BlockKind::Voice,
+        },
         Block::Queued { .. } => BlockKey::Event {
             seq,
             kind: BlockKind::Queued,
         },
         Block::Plan(_) => BlockKey::Plan,
+        Block::Inbox(message) => BlockKey::Inbox(message.inbox_id),
         Block::Inside { .. } => unreachable!("Block::inner unwraps Block::Inside"),
     }
 }
@@ -124,11 +132,13 @@ pub(super) struct UpdatePlan {
 
 /// Stable GPUI element id for a rendered transcript row so stateful children (such as an in-flight
 /// `motion::reveal` collapse animation) follow their block across mid-list subagent insertions.
+/// The tail (no block: the working line, the crew line) keeps one id as blocks land above it, so its spinners and
+/// tweens keep their state instead of restarting on every new event.
 pub(super) fn row_element_id(block: Option<&Block>, seq: Option<i64>, ix: usize) -> (&'static str, u64) {
-    let Some(seq) = seq else {
-        return ("code-row", ix as u64);
-    };
     let Some(block) = block else {
+        return ("code-row-tail", 0);
+    };
+    let Some(seq) = seq else {
         return ("code-row", ix as u64);
     };
     let seq = seq as u64;
@@ -141,7 +151,9 @@ pub(super) fn row_element_id(block: Option<&Block>, seq: Option<i64>, ix: usize)
         Block::Turn { .. } => ("code-row-turn", seq),
         Block::Error(..) => ("code-row-error", seq),
         Block::Notice(_) => ("code-row-notice", seq),
+        Block::Voice(_) => ("code-row-voice", seq),
         Block::Queued { .. } => ("code-row-queued", seq),
+        Block::Inbox(message) => ("code-row-inbox", message.inbox_id as u64),
         Block::Setup(_)
         | Block::AgentEnd(_)
         | Block::Page { .. }
@@ -777,6 +789,7 @@ mod tests {
             cost_usd: None,
             tokens: 0,
             model: None,
+            agent: None,
             reverted: false,
         });
         let mut with_turn_starts = new_starts.clone();
@@ -800,6 +813,7 @@ mod tests {
                 cost_usd: None,
                 tokens: 0,
                 model: None,
+                agent: None,
                 reverted: false,
             },
             user(10),
@@ -858,6 +872,7 @@ mod tests {
             cost_usd: None,
             tokens: 0,
             model: None,
+            agent: None,
             reverted: false,
         };
         let err = Block::Error("failed".into(), None);
@@ -865,6 +880,17 @@ mod tests {
         assert_ne!(
             row_element_id(Some(&turn), Some(5), 0),
             row_element_id(Some(&err), Some(5), 1)
+        );
+    }
+
+    #[test]
+    fn the_tail_row_keeps_its_id_as_blocks_land_above_it() {
+        // The tail is the row past the last block. A new event moves its index; its id, and so the crew line's
+        // spinners under it, must stay.
+        assert_eq!(row_element_id(None, None, 3), row_element_id(None, None, 4));
+        assert_ne!(
+            row_element_id(None, None, 3),
+            row_element_id(Some(&Block::Omitted), None, 3)
         );
     }
 

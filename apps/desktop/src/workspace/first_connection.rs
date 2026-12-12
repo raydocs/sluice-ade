@@ -306,7 +306,7 @@ impl Workspace {
                         ProviderKind::CliSubscription => ("CLI subscription", Lucide::Terminal),
                         ProviderKind::ApiKey => ("API key", Lucide::Key),
                         ProviderKind::OpenAiCompatible => ("OpenAI-compatible server", Lucide::Server),
-                        ProviderKind::NexusCloud => ("Sluice Cloud", Lucide::Cloud),
+                        ProviderKind::NexusCloud => ("Cloud", Lucide::Cloud),
                     };
                     connection_row(kind.as_str(), title, kind.summary(), icon, palette)
                         .on_click(cx.listener(move |this, _, window, cx| this.choose_connection(kind, window, cx)))
@@ -387,3 +387,8 @@ pub(super) fn focusable_connection_control(control: Stateful<Div>, ring: Hsla) -
 #[cfg(test)]
 #[path = "first_connection_tests.rs"]
 pub(crate) mod tests;
+
+/// The signed-out first turns through the background service too (`nexus-desktop-sessions` service tests).
+#[cfg(all(test, target_os = "linux"))]
+#[path = "first_connection_service_tests.rs"]
+mod service_tests;
