@@ -119,6 +119,48 @@ fn a_sandboxed_command_cannot_read_a_closed_folder() {
     assert_eq!(std::fs::read_to_string(&written).expect("written").trim(), "hi");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn first_login_after_launch_is_hidden() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+
+    let tree = Tree::new("login");
+    ensure_folders(&tree.root);
+    assert!(tree.root.join(".sluice").is_dir());
+    if !can_sandbox() {
+        return;
+    }
+    let plan = policy::plan(Os::Linux, &tree.root, &|_| None, None, false);
+    let file = tree.root.join(".sluice/config.json");
+    let mut shell = cat(&file);
+    shell.program = "/bin/sh".into();
+    shell.args.splice(
+        0..0,
+        [
+            "-c".into(),
+            "echo ready; read go && test ! -e \"$1\"".into(),
+            "sh".into(),
+        ],
+    );
+    let command = sandboxed(shell, &plan);
+    let mut child = nexus_workbench::process::command(&command.program)
+        .args(&command.args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("start sandbox");
+    let mut ready = String::new();
+    BufReader::new(child.stdout.take().expect("stdout"))
+        .read_line(&mut ready)
+        .expect("ready");
+    assert_eq!(ready.trim(), "ready");
+    std::fs::write(&file, "login").expect("first sign-in");
+    child.stdin.take().expect("stdin").write_all(b"go\n").expect("signal");
+    assert!(child.wait().expect("exit").success());
+    assert_eq!(std::fs::read_to_string(file).expect("host config"), "login");
+}
+
 /// Codex and Claude Code start sandboxes of their own (bubblewrap or Landlock on Linux): one must still start inside
 /// this one. macOS cannot start a Seatbelt sandbox inside another, so Codex is left out there
 /// (`nexus_desktop_core::agent_sandbox::left_out`).

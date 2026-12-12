@@ -58,14 +58,12 @@ fn log_once(key: &'static OnceLock<()>, message: impl FnOnce() -> String) {
     }
 }
 
-/// Makes `~/.nexus` and `~/.nexus/pages` when missing, so the sandbox has something to cover (bubblewrap's tmpfs,
+/// Makes both CLI folders and `~/.nexus/pages` when missing, so the sandbox has something to cover (bubblewrap's tmpfs,
 /// the Windows deny entry), a later `nexus auth login` saves into a folder already closed, and the agent's pages
 /// folder is open from its first page on.
-fn ensure_folders() {
-    let Some(nexus) = home().map(|home| home.join(".nexus")) else {
-        return;
-    };
-    for dir in [nexus.clone(), nexus.join("pages")] {
+fn ensure_folders(home: &Path) {
+    let nexus = home.join(".nexus");
+    for dir in [home.join(".sluice"), nexus.clone(), nexus.join("pages")] {
         if !dir.exists() {
             let _ = nexus_client::config::create_private_dir(&dir);
         }
@@ -84,7 +82,7 @@ pub fn wrap(spawn: &Spawn, agent: SessionAgent) -> Option<Spawn> {
         });
         return None;
     }
-    ensure_folders();
+    ensure_folders(&home()?);
     let plan = plan()?;
     let mut spawn = spawn.clone();
     if agent == SessionAgent::Claude
@@ -332,7 +330,9 @@ pub fn serve() -> Option<i32> {
 /// runs [`INNER`] on the restricted token.
 #[cfg(windows)]
 fn outer(command: Vec<String>) -> i32 {
-    ensure_folders();
+    if let Some(home) = home() {
+        ensure_folders(&home);
+    }
     if let Some(plan) = plan() {
         close_folders(&plan);
     }
