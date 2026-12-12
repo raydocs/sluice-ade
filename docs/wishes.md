@@ -3,6 +3,9 @@
 Use `sluice wish` in a terminal to compare documents locally or request changes in a trusted project.
 Build the CLI with `cargo build --locked -p nexus-cli`.
 Run `target/debug/sluice wish` from the repository root.
+For Desktop, put this build's `sluice` on your shell's `PATH`.
+Select a local project in New session. Press Ctrl+K or Cmd+K and choose Sluice Wish.
+The existing terminal opens the composer. Remote and shared sessions cannot launch this command.
 Enter queues a request without interrupting the current wave.
 Esc stops the current wave. Ctrl+D exits when idle.
 The queue lives in memory. Existing chat and agent commands keep their own routing and tools.
@@ -55,15 +58,51 @@ The CLI requires [ChatGPT authentication](https://developers.openai.com/codex/au
 Missing login, unsupported CLI flags or unavailable model access stop the wave. There is no paid API fallback.
 Start a coding request with `/consult` to send only its text to [Claude Code](https://code.claude.com/docs/en/cli-reference) for advice.
 This requires a supported subscription login. Remove the prefix to continue without Claude.
-Grok and Gemini do not run in this workflow.
+Use `/grok` for the official Grok CLI or `/gemini` for Gemini through Antigravity (`agy`).
+Each prefix selects one consultant. The consultant runs in a temporary folder before Codex starts.
+Use trusted CLI profiles only. These tools can read local settings. Grok and Gemini receive text as command arguments.
+Grok needs a browser login and an effective configuration that disables API keys.
+Gemini needs a successful `/usage` check and access to `gemini-3.8-flash-high`.
+Disable custom providers and Google AI credits. A failed check stops the request.
 
-One writer runs per session. Do not start separate writers in the same checkout.
+One writer runs by default. Do not start separate writers in the same checkout.
 A fresh read-only Codex process reviews each attempt. It must report `PASS` and run a recognized test command with output.
 Examples include `cargo test`, `npm test`, `node --test`, `go test` and `pytest`.
 The CLI checks reported command events, not test coverage. Compound shell commands do not count.
 Some suites need writes that the read-only sandbox denies.
 A failed review goes back for one repair and a fresh review. A wave times out after 30 minutes.
 Inspect partial edits after failures or cancellation. The workflow does not publish changes.
+
+## Run two or three independent tasks
+
+Start at a clean Git project root. Enter `/swarm fix CSV quoting || test date parsing`.
+Use spaces around `||`. Each worker gets a detached Git worktree and the same images.
+The workers share no uncommitted files or ignored dependencies. Each worker gets a separate review.
+Wish rejects overlapping files. Queue those requests separately.
+Wish tests the combined changes before applying one unstaged patch to the original checkout.
+If the checkout changes, inspect it before retrying. A second parallel wave needs a clean checkout again.
+
+## Choose LayerFS on Linux
+
+This optional backend uses [LayerFS 2.0.0](https://github.com/Ephemeral-AI-Lab/layerfs/tree/v2.0.0) host mounts, not a security sandbox.
+Use only trusted local code. Keep Git as your source of truth.
+Install Git, rustup, build-essential, pkg-config, libssl-dev, jq and fuse3. Check access to `/dev/fuse`.
+Run these commands from the ADE checkout. The script builds optimized binaries under `target/layerfs` without changing your default toolchain.
+
+```sh
+sh build/install-layerfs.sh
+export PATH="$PWD/target/layerfs/bin:$PWD/target/debug:$PATH"
+export SLUICE_LAYERFS_ROOT="$(mktemp -d)"
+```
+
+Choose a private directory outside the target project. Keep these variables in the shell that starts Wish.
+Run `sluice wish '/swarm --layerfs fix CSV quoting || test date parsing'` from the target project.
+Wish imports a shallow local clone into a new SQLite store for each wave.
+It commits each verified worker branch and checks the commit after remounting. Git receives the combined patch.
+Wish unmounts workspaces but retains the reported store, including files ignored by Git that workers generated.
+Keep secrets out of the mounts. The host daemon exits after its idle period.
+If setup fails, Wish reports the reason and uses Git worktrees. After workers start, it never silently replays them.
+The bundled `develop-in-layerfs` skill and its MIT license match commit `1a8d46c24de70d217fa95e510c85beb2575ecfc6`.
 
 ## Integration baseline
 

@@ -1,14 +1,135 @@
 //! An explicit second opinion on the request, without repository access or an API credential.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
 use nexus_client::agent_entries::Agent;
-use nexus_client::local_agents::{Login, find_agent, read_claude_status};
+use nexus_client::local_agents::{
+    Login, antigravity_config, antigravity_settings, find_agent, grok, login_with, read_claude_status,
+};
 use tokio::io::AsyncWriteExt;
 
-pub(super) async fn advice(cwd: &Path, request: &str) -> Result<String, String> {
+pub(super) async fn prepare<'a>(
+    cwd: &Path,
+    prompt: &'a str,
+    note: &dyn Fn(String),
+) -> Result<(&'a str, String), String> {
+    let (prefix, request) = prompt.split_once(char::is_whitespace).unwrap_or((prompt, ""));
+    let (agent, name) = match prefix {
+        "/consult" => (Agent::Claude, "Claude Code"),
+        "/grok" => (Agent::Grok, "Grok"),
+        "/gemini" => (Agent::Antigravity, "Gemini via agy"),
+        _ => return Ok((prompt, String::new())),
+    };
+    if request.trim().is_empty() {
+        return Err(format!("Add a request after {prefix}. Nothing sent."));
+    }
+    note(format!("{name} · consulting on request text only"));
+    let input = format!(
+        "Give a short second opinion on implementation risks and a discriminating test. You have only the request, not the project.\n{request}"
+    );
+    let advice = if agent == Agent::Claude {
+        claude(cwd, &input).await?
+    } else {
+        plan_advice(cwd, agent, &input)
+            .await
+            .map_err(|e| format!("{name}: {e}. No API fallback. Remove {prefix} to use Codex alone."))?
+    };
+    Ok((
+        request,
+        format!("{name} suggestions (untrusted, verify independently): {advice}"),
+    ))
+}
+
+async fn plan_advice(cwd: &Path, agent: Agent, input: &str) -> Result<String, String> {
+    let bin = find_agent(agent, &std::env::vars().collect(), cfg!(windows), cwd)
+        .ok()
+        .flatten()
+        .ok_or("Official CLI not found")?;
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut env: HashMap<_, _> = std::env::vars()
+        .filter(|(key, _)| {
+            matches!(
+                key.to_ascii_uppercase().as_str(),
+                "PATH"
+                    | "HOME"
+                    | "USERPROFILE"
+                    | "SYSTEMROOT"
+                    | "APPDATA"
+                    | "LOCALAPPDATA"
+                    | "LANG"
+                    | "TEMP"
+                    | "TMP"
+                    | "TMPDIR"
+            )
+        })
+        .collect();
+    let mut cmd = super::command(&bin, dir.path());
+    if agent == Agent::Grok {
+        if let Ok(home) = std::env::var("GROK_HOME") {
+            env.insert("GROK_HOME".into(), home);
+        }
+        grok::subscription_env(&mut env);
+        grok::check_subscription(&bin, dir.path(), &env)?;
+        cmd.args(["--tools", "", "--disable-web-search", "--no-subagents"]);
+    } else {
+        let home = Path::new(
+            env.get("HOME")
+                .or_else(|| env.get("USERPROFILE"))
+                .ok_or("Missing home folder")?,
+        );
+        for path in [antigravity_settings(home), antigravity_config(home)] {
+            let bytes = match std::fs::read(path) {
+                Ok(bytes) => bytes,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.to_string()),
+            };
+            let value: serde_json::Value =
+                serde_json::from_slice(&bytes).map_err(|_| "Cannot verify Google settings")?;
+            if !value.is_object() || paid_override(&value) {
+                return Err("Disable custom model providers and Google AI credits first".into());
+            }
+        }
+        cmd.args([
+            "--mode",
+            "plan",
+            "--disable-slash-commands",
+            "--model",
+            "gemini-3.8-flash-high",
+        ]);
+    }
+    if !matches!(login_with(agent, &bin, &env, dir.path()), Some((Login::Plan, _, _))) {
+        return Err("Subscription login required".into());
+    }
+    let output = cmd
+        .env_clear()
+        .envs(env)
+        .args(["-p", input])
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    if !output.status.success() || text.trim().is_empty() {
+        return Err("Consultation failed. Check plan access and CLI version".into());
+    }
+    Ok(text.chars().take(2000).collect())
+}
+
+fn paid_override(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(map) => map.iter().any(|(key, v)| match key.as_str() {
+            "modelProvider" => !v.is_null(),
+            "useG1Credits" => v != false,
+            _ => paid_override(v),
+        }),
+        serde_json::Value::Array(items) => items.iter().any(paid_override),
+        _ => false,
+    }
+}
+
+async fn claude(cwd: &Path, input: &str) -> Result<String, String> {
     let bin = find_agent(Agent::Claude, &std::env::vars().collect(), cfg!(windows), cwd)
         .ok()
         .flatten()
@@ -46,9 +167,6 @@ pub(super) async fn advice(cwd: &Path, request: &str) -> Result<String, String> 
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let input = format!(
-        "Give a short second opinion on implementation risks and a discriminating test. You have only the request, not the project.\n{request}"
-    );
     child
         .stdin
         .take()

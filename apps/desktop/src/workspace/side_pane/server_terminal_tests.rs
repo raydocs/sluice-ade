@@ -121,6 +121,26 @@ fn new_session_screen(workspace: &mut Workspace, project_id: &str) {
 }
 
 #[gpui_kit::test]
+fn wish_opens_only_a_local_project_terminal(cx: &mut TestAppContext) {
+    let (workspace, cx) = fixture(None, opens, cx);
+    let entry = crate::workspace::search::entries("Workbench")
+        .into_iter()
+        .find(|entry| entry.title == "Sluice Wish")
+        .expect("Wish in the palette");
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.side.bottom_beta = false;
+        workspace.side.open = false;
+        workspace.side.terminals.clear();
+        new_session_screen(workspace, "there");
+        workspace.dispatch(crate::workspace::search::Target::Entry(entry), window, cx);
+        assert!(workspace.side.terminals.is_empty());
+        new_session_screen(workspace, "here");
+        workspace.dispatch(crate::workspace::search::Target::Entry(entry), window, cx);
+        assert!(workspace.side.has_terminal());
+    });
+}
+
+#[gpui_kit::test]
 fn a_server_projects_new_session_screen_opens_its_shell_on_the_server(cx: &mut TestAppContext) {
     let (workspace, cx) = fixture(None, opens, cx);
     workspace.update_in(cx, |workspace, window, cx| {

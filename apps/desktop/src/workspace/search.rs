@@ -235,6 +235,13 @@ pub(super) const ACTIONS: &[Entry] = &[
 /// [`entries`] puts it first.
 const WORKBENCH: &[Entry] = &[
     entry(
+        "Sluice Wish",
+        Some("Local terminal · requires the Sluice CLI"),
+        "wish autopilot document pdf image queue",
+        Lucide::SquareTerminal,
+        Go::Workbench(Command::Wish),
+    ),
+    entry(
         "New terminal",
         None,
         "terminal shell console workbench",

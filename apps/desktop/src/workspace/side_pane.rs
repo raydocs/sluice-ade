@@ -197,6 +197,7 @@ impl Scope {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Command {
     Toggle,
+    Wish,
     NewTerminal,
     Browser,
     Changes,
@@ -2382,6 +2383,22 @@ impl Workspace {
     pub(super) fn run_workbench(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         match command {
             Command::Toggle => self.toggle_side_pane(window, cx),
+            Command::Wish => {
+                let scope = self.side_scope(cx);
+                if !matches!(self.view, View::NewCode)
+                    || !matches!(scope, Scope::Project(_))
+                    || self.scope_machine(&scope).is_some()
+                {
+                    self.show_notice(
+                        "Select a local project in New session to run Wish.",
+                        None,
+                        nexus_desktop_core::notice::NOTICE,
+                        cx,
+                    );
+                    return;
+                }
+                self.run_in_side_terminal("sluice wish", Some("Wish"), window, cx);
+            }
             Command::NewTerminal => self.new_side_terminal(window, cx),
             Command::Browser => self.pick_tool(Tool::Browser, window, cx),
             Command::Changes => self.pick_tool(Tool::Changes, window, cx),

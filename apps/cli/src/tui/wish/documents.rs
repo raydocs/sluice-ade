@@ -83,10 +83,26 @@ impl Report {
             let mut excerpts = Vec::new();
             for (source, text) in &self.sources {
                 for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
-                    if query.as_ref().is_some_and(|q| !normalized(line).contains(q)) {
-                        continue;
+                    let mut start = 0;
+                    if let Some(query) = &query {
+                        let Some(offset) = normalized(line).find(query) else {
+                            continue;
+                        };
+                        let mut bytes = 0;
+                        for (index, ch) in line.chars().enumerate() {
+                            if !ch.is_whitespace() {
+                                bytes += ch.to_lowercase().map(char::len_utf8).sum::<usize>();
+                                if bytes > offset {
+                                    start = index.saturating_sub(100);
+                                    break;
+                                }
+                            }
+                        }
                     }
-                    excerpts.push(format!("{source} · {}", line.chars().take(500).collect::<String>()));
+                    excerpts.push(format!(
+                        "{source} · {}",
+                        line.chars().skip(start).take(500).collect::<String>()
+                    ));
                     if excerpts.len() == 21 {
                         break;
                     }
