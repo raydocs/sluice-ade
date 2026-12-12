@@ -9,7 +9,7 @@ appId: ${APP_ID}
     timeout: 300000
 
 # action: nav.open-settings
-- openLink: nexus://settings
+- openLink: sluice://settings
 - extendedWaitUntil:
     visible: "Sign in to Nexus"
     timeout: 30000

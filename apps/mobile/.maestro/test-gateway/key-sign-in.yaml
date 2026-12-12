@@ -20,13 +20,13 @@ env:
 
 # action: auth.key-sign-in-wrong-key
 # A key the Gateway refuses: shows why, and signs nothing in. This also shows the app's call reached the Gateway.
-- openLink: nexus://dev/key-sign-in?gateway=${GATEWAY_URL}&key=nxk_bbbbbbbbbb
+- openLink: sluice://dev/key-sign-in?gateway=${GATEWAY_URL}&key=nxk_bbbbbbbbbb
 - extendedWaitUntil:
     visible: "The test Gateway refused this API key, or did not answer."
     timeout: 60000
 
 # action: auth.key-sign-in
-- openLink: nexus://dev/key-sign-in?gateway=${GATEWAY_URL}&key=${API_KEY}
+- openLink: sluice://dev/key-sign-in?gateway=${GATEWAY_URL}&key=${API_KEY}
 - extendedWaitUntil:
     notVisible: "Signing in to the test Gateway…"
     timeout: 60000
@@ -35,7 +35,7 @@ env:
 # action: settings.read-back-account
 # Read back: signed out, this link lands on sign-in (settings-needs-sign-in.yaml). Signed in, Settings shows the person
 # the Gateway named for the key.
-- openLink: nexus://settings
+- openLink: sluice://settings
 - extendedWaitUntil:
     visible: "${EXPECT_NAME}.*"
     timeout: 30000

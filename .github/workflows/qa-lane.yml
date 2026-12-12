@@ -62,8 +62,9 @@ jobs:
         run: |
           out="$RUNNER_TEMP/qa"
           mkdir -p "$out"
-          bin=target/debug/nexus-desktop-gpui
+          bin=target/debug/sluice-desktop
           [ "$RUNNER_OS" = Windows ] && bin=$bin.exe
+          test -f "$bin"
           # A closed loopback port as the Gateway: the app starts signed out and reaches no server.
           export NEXUS_URL=http://127.0.0.1:9 NEXUS_DEBUG_DRIVER=$DRIVER_PORT NEXUS_LOG=info
           launch=()
@@ -75,7 +76,7 @@ jobs:
           "${launch[@]}" "$bin" >"$out/app.log" 2>&1 &
           app=$!
           stop() {
-            if [ "$RUNNER_OS" = Windows ]; then taskkill //F //T //IM nexus-desktop-gpui.exe >/dev/null 2>&1 || true
+            if [ "$RUNNER_OS" = Windows ]; then taskkill //F //T //IM sluice-desktop.exe >/dev/null 2>&1 || true
             else kill "$app" 2>/dev/null || true; fi
           }
           trap stop EXIT

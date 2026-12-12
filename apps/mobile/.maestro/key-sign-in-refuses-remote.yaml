@@ -10,7 +10,7 @@ appId: ${APP_ID}
     timeout: 300000
 
 # action: auth.key-sign-in-refused
-- openLink: nexus://dev/key-sign-in?gateway=https%3A%2F%2Fgateway.example.com&key=nxk_cccccccccc
+- openLink: sluice://dev/key-sign-in?gateway=https%3A%2F%2Fgateway.example.com&key=nxk_cccccccccc
 - extendedWaitUntil:
     visible: "Only a test Gateway on this machine.*"
     timeout: 30000

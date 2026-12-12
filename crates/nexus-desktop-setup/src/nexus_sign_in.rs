@@ -25,7 +25,9 @@ pub const WAITS: &str = "Your message waits here.";
 
 /// A start refused because this app has no Nexus sign-in (`code_run.rs`, `nexus-remote`'s local host).
 pub fn start_needs_sign_in(error: &str) -> bool {
-    error.starts_with("Sign in to Nexus to start ") || error == "Sign in to Nexus to run Code sessions."
+    error.starts_with("Sign in to Sluice to start ")
+        || error.starts_with("Sign in to Nexus to start ")
+        || error == "Sign in to Nexus to run Code sessions."
 }
 
 /// The setup line for a Nexus sign-in, with Sign in as the view's one white button.
@@ -53,6 +55,7 @@ mod tests {
 
     #[test]
     fn only_a_missing_nexus_sign_in_reads_as_one() {
+        assert!(start_needs_sign_in("Sign in to Sluice to start Claude Code."));
         assert!(start_needs_sign_in("Sign in to Nexus to start Claude Code."));
         assert!(start_needs_sign_in("Sign in to Nexus to run Code sessions."));
         assert!(!start_needs_sign_in(

@@ -1,10 +1,10 @@
 //! Keep the desktop sign-in out of local coding agents' processes. With [`FLAG`] on, a coding agent and everything it
 //! starts (its shells, its MCP servers) run in a read sandbox that closes the folders holding a Nexus sign-in:
 //!
-//! - `~/.nexus`, where `nexus auth login` saves its key and a Nexus host keeps its machine key. `~/.nexus/pages`
+//! - `~/.sluice` for the CLI sign-in and `~/.nexus` for the legacy host and machine key. `~/.nexus/pages`
 //!   stays open, since the built-in `nexus` MCP server keeps the pages an agent edits there, and so do `bin` and
 //!   `lib`, where the installer puts the `nexus` CLI.
-//! - Linux: the app's config folder (`~/.config/xyz.nexus.desktop`), where `vault.json` keeps the sign-in. With the
+//! - Linux: the app's config folder (`~/.config/dev.sluice.desktop`), where `vault.json` keeps the sign-in. With the
 //!   sign-in in the Secret Service (`NEXUS_DESKTOP_LINUX_KEYRING`), also the session bus socket and the keyring's
 //!   own folder, so the agent cannot ask the Secret Service for it.
 //! - Windows: the folder of the sealed vault, where the app keeps the sign-in in place of Credential Manager while the
@@ -107,7 +107,7 @@ pub fn plan(os: Os, home: &Path, env: &dyn Fn(&str) -> Option<String>, sealed: O
     let nexus = home.join(".nexus");
     let mut plan = Plan {
         open: ["pages", "bin", "lib"].map(|name| nexus.join(name)).to_vec(),
-        closed: vec![nexus],
+        closed: vec![nexus, home.join(".sluice")],
         files: Vec::new(),
     };
     match os {

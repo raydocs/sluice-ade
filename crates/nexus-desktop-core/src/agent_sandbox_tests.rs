@@ -33,6 +33,7 @@ fn every_plan_closes_the_cli_folder_and_keeps_pages_open() {
     for os in [Os::Mac, Os::Linux, Os::Windows] {
         let plan = plan(os, home, &env(&[]), None, false);
         assert_eq!(plan.closed[0], home.join(".nexus"), "{os:?}");
+        assert!(plan.closed.contains(&home.join(".sluice")), "{os:?}");
         let nexus = home.join(".nexus");
         assert_eq!(
             plan.open,
@@ -49,7 +50,11 @@ fn linux_closes_the_config_folder_and_the_bus_only_with_the_keyring() {
     let plan_file = plan(Os::Linux, home, &vars, None, false);
     assert_eq!(
         plan_file.closed,
-        [home.join(".nexus"), home.join(".config").join("xyz.nexus.desktop")]
+        [
+            home.join(".nexus"),
+            home.join(".sluice"),
+            home.join(".config").join("dev.sluice.desktop")
+        ]
     );
     assert!(plan_file.files.is_empty());
 
@@ -58,13 +63,13 @@ fn linux_closes_the_config_folder_and_the_bus_only_with_the_keyring() {
     assert!(with_keyring.closed.contains(&PathBuf::from("/run/user/1000/keyring")));
 
     let moved = plan(Os::Linux, home, &env(&[("XDG_CONFIG_HOME", "/cfg")]), None, false);
-    assert!(moved.closed.contains(&PathBuf::from("/cfg/xyz.nexus.desktop")));
+    assert!(moved.closed.contains(&PathBuf::from("/cfg/dev.sluice.desktop")));
     // A relative XDG_CONFIG_HOME is ignored, as the spec says.
     let relative = plan(Os::Linux, home, &env(&[("XDG_CONFIG_HOME", "cfg")]), None, false);
     assert!(
         relative
             .closed
-            .contains(&home.join(".config").join("xyz.nexus.desktop"))
+            .contains(&home.join(".config").join("dev.sluice.desktop"))
     );
 }
 
@@ -73,9 +78,12 @@ fn windows_closes_the_sealed_vault_and_macos_nothing_more() {
     let home = Path::new("/home/a");
     let sealed = Path::new("/local/nexus-desktop-gpui/sealed");
     let windows = plan(Os::Windows, home, &env(&[]), Some(sealed), false);
-    assert_eq!(windows.closed, [home.join(".nexus"), sealed.to_path_buf()]);
+    assert_eq!(
+        windows.closed,
+        [home.join(".nexus"), home.join(".sluice"), sealed.to_path_buf()]
+    );
     let mac = plan(Os::Mac, home, &env(&[]), Some(sealed), true);
-    assert_eq!(mac.closed, [home.join(".nexus")]);
+    assert_eq!(mac.closed, [home.join(".nexus"), home.join(".sluice")]);
     assert!(mac.files.is_empty());
 }
 

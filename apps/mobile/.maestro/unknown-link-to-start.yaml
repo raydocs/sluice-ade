@@ -9,7 +9,7 @@ appId: ${APP_ID}
     timeout: 300000
 
 # action: nav.open-unknown-link
-- openLink: nexus://no-such-screen
+- openLink: sluice://no-such-screen
 - extendedWaitUntil:
     visible: "Sign in to Nexus"
     timeout: 30000
