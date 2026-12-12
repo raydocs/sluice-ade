@@ -15,6 +15,36 @@ Use `/plans` to check all four logins without sending a wish. This does not test
 Esc stops the current wave. Ctrl+D exits when idle.
 The queue lives in memory. Existing chat and agent commands keep their own routing and tools.
 
+## Reuse one project decision in a new session
+
+In a trusted Git checkout, use `/memory` to see local topics and current versions.
+Save only decisions you approve. Include a reproducible experiment, commit or source in the evidence.
+Never paste secrets. Shell history and terminal scrollback can retain commands.
+
+```text
+/memory save build Compare release builds | bench-A, commit abc123
+/memory history build
+/memory save build@1 Compare warm release builds | bench-B, commit def456
+/use build@2 Check the benchmark script and test it
+/memory retire build@2 The benchmark changed
+/memory forget build@3
+```
+
+Use the versions your project returns. Each change advances the project counter.
+A correction replaces the active decision. History retains old versions until you forget the topic.
+Missing, stale or retired references stop before a model call.
+The CLI does not verify evidence or expire decisions by date.
+
+Wish never captures conversations or loads decisions automatically. Omit `/use` to keep decisions out of the request.
+Only `/use` sends one current decision and its evidence to the ChatGPT writer and reviewer for one coding wave.
+The decision and evidence share 512 UTF-8 bytes. The formatted context has a 768-byte limit.
+These commands do not accept attachments or run in offline document mode or analysis mode.
+
+Wish stores decisions separately from shared notes in the local memory directory.
+Its key combines the repository identity and main checkout path. Linked worktrees share decisions. Separate clones do not.
+Moving the checkout or changing its origin can hide decisions. Forget them before reusing a checkout path.
+Shared memory settings and exports do not include these records.
+
 ## Compare a screenshot with a PDF offline
 
 Install Poppler utilities and Tesseract with English and Simplified Chinese data.

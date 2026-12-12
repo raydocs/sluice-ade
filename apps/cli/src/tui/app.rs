@@ -622,7 +622,9 @@ impl App {
                 }
                 return None;
             }
-            if matches!(name, "/plans" | "/btw") && (self.analyze || self.model.starts_with("Offline")) {
+            if matches!(name, "/plans" | "/btw" | "/memory" | "/use")
+                && (self.analyze || self.model.starts_with("Offline"))
+            {
                 self.notice("This command requires a coding session. Nothing sent.");
                 return None;
             }

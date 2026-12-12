@@ -130,7 +130,7 @@ fn session(
                 if analyze {
                     "  /next N moves a waiting wish first. /drop N removes it."
                 } else {
-                    "  /next N · /drop N · coding only: /plans for logins, /btw for a side question"
+                    "  /next N · /drop N · coding: /plans · /btw question · /memory for decisions"
                 }
                 .into(),
             ],

@@ -2,6 +2,7 @@
 
 mod codex;
 mod documents;
+mod memory;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -154,12 +155,27 @@ impl Queue {
                     } else {
                         execute(&cwd, &request, &files, &context.report, analyze, stopped, &note)
                     };
-                    let plans = prompt.trim() == "/plans";
-                    let result = outcome.map(|answer| {
-                            if local || analyze { context.documents = files; }
-                            if !local && !plans { context.previous = prompt.chars().take(2000).collect(); }
+                    let command = prompt.split_whitespace().next();
+                    let model = match command {
+                        Some("/plans") => "Login checks",
+                        Some("/memory") => "Local decisions",
+                        _ if local => "Local comparison",
+                        _ => MODEL,
+                    };
+                    let result = outcome
+                        .map(|answer| {
+                            if local || analyze {
+                                context.documents = files;
+                            }
+                            if !local && !matches!(command, Some("/plans" | "/memory")) {
+                                context.previous = if command == Some("/use") {
+                                    String::new()
+                                } else {
+                                    prompt.chars().take(2000).collect()
+                                };
+                            }
                             let _ = save.send(context);
-                            json!({"content":safe_text(&answer), "model":if plans { "Login checks" } else if local { "Local comparison" } else { MODEL }})
+                            json!({"content":safe_text(&answer), "model":model})
                         })
                         .map_err(|msg| CliError::new(format!("Wave {turn}: {}", safe_text(&msg))));
                     let _ = events.send((turn, TurnEvent::Done(result)));
@@ -218,15 +234,28 @@ fn execute(
     if prompt.is_empty() {
         return Err("Add a request for the attachments.".into());
     }
-    match prompt.split_whitespace().next() {
+    let recalled;
+    let prompt = match prompt.split_whitespace().next() {
+        Some("/memory" | "/use") if analyze || !files.is_empty() => {
+            return Err("Use project decisions in a coding session without attachments. Nothing sent.".into());
+        }
+        Some("/memory") => return memory::local(cwd, prompt).map_err(|e| e.to_string()),
+        Some("/use") => {
+            recalled = memory::recall(cwd, prompt).map_err(|e| e.to_string())?;
+            note(format!(
+                "Using {} · one wave",
+                prompt.split_whitespace().nth(1).unwrap_or_default()
+            ));
+            recalled.as_str()
+        }
         Some("/drop" | "/next" | "/btw") => {
             return Err("Use this command in the coding composer without attachments. Nothing sent.".into());
         }
         Some("/plans") if prompt != "/plans" || analyze || !files.is_empty() => {
             return Err("Use /plans alone in a coding session. Nothing sent.".into());
         }
-        _ => {}
-    }
+        _ => prompt,
+    };
     if prompt.split_whitespace().next() == Some("/find") && (analyze || !files.iter().any(document)) {
         return Err("Use /find with a document in an offline wish. Nothing sent.".into());
     }

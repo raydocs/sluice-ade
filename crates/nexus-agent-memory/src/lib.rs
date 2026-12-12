@@ -2,6 +2,7 @@
 
 mod catalog;
 mod cloud;
+pub mod decisions;
 mod exchange;
 mod repository;
 mod sharing;

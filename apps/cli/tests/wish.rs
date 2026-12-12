@@ -349,3 +349,72 @@ esac
     assert_eq!(fs::read_to_string(cwd.join("sent"))?, "grok\ngemini\n");
     Ok(())
 }
+
+#[test]
+fn project_decisions_require_the_current_version_and_an_explicit_request() -> std::io::Result<()> {
+    let home = tempfile::tempdir()?;
+    let bin = home.path().join("codex");
+    fs::write(
+        &bin,
+        "#!/bin/sh\nif test \"$1\" = login; then echo 'Logged in using ChatGPT'; exit 0; fi\ncat > \"$HOME/input\"\nexit 1\n",
+    )?;
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o700))?;
+    for project in ["a", "b"] {
+        let dir = home.path().join(project);
+        fs::create_dir(&dir)?;
+        for args in [
+            vec!["init", "-q"],
+            vec!["remote", "add", "origin", "https://example.org/team/project.git"],
+        ] {
+            assert!(Command::new("git").current_dir(&dir).args(args).status()?.success());
+        }
+    }
+    let run = |project: &str, prompt: &str, success: bool| {
+        let output = Command::new(env!("CARGO_BIN_EXE_sluice"))
+            .current_dir(home.path().join(project))
+            .env_clear()
+            .env("HOME", home.path())
+            .env("PATH", std::env::var_os("PATH").expect("PATH must include Git"))
+            .env("NEXUS_CODEX_BIN", &bin)
+            .args(["wish", prompt])
+            .output()
+            .expect("run Wish in a fresh session");
+        assert_eq!(
+            output.status.success(),
+            success,
+            "{prompt}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).expect("Wish returns UTF-8")
+    };
+    let input = home.path().join("input");
+    run("a", "/memory save 性能 Debug | bench-A", true);
+    run("a", "/memory save 性能 duplicate | conflict", false);
+    run("a", "/memory save 性能@1 Release | bench-B", true);
+    run("a", "/memory save unrelated secret-sample | bench-C", true);
+    run("a", "/memory save 性能@1 stale | conflict", false);
+    let history = run("a", "/memory history 性能", true);
+    assert!(history.contains("bench-A") && history.contains("bench-B"));
+    assert!(!run("b", "/memory", true).contains("Release"));
+    run("b", "/use 性能@2 measure", false);
+    run("a", "/use 性能@1 measure", false);
+    run("a", "/use missing@2 measure", false);
+    run("a", &format!("/memory save big {} | test", "x".repeat(513)), false);
+    assert!(!input.exists());
+    run("a", "measure", false);
+    let baseline = fs::read_to_string(&input)?;
+    assert!(!baseline.contains("bench-"));
+    fs::remove_file(&input)?;
+    run("a", "/use 性能@2 measure", false);
+    let recalled = fs::read_to_string(&input)?;
+    assert!(recalled.contains("Release") && recalled.contains("bench-B"));
+    assert!(!recalled.contains("bench-A") && !recalled.contains("secret-sample"));
+    assert!(recalled.len() <= baseline.len() + 768);
+    fs::remove_file(&input)?;
+    run("a", "/memory retire 性能@2 obsolete", true);
+    run("a", "/use 性能@4 measure", false);
+    run("a", "/memory forget 性能@4", true);
+    run("a", "/memory history 性能", false);
+    assert!(!input.exists());
+    Ok(())
+}
