@@ -9,7 +9,7 @@ import Foundation
 /// This file is in the app and in the controls extension (`_shared`). The numbers are the Share inbox's;
 /// `src/system-actions.test.ts` checks that they agree.
 enum NexusIntake {
-  static let appGroup = "group.xyz.nexus.ios"
+  static let appGroup = "group.dev.sluice.ios"
   static let imports = 5
   static let textCharacters = 20_000
   static let urls = 10
