@@ -30,6 +30,7 @@ use serde_json::{Map, Value};
 use super::code_view::CodeView;
 use super::queue_drag::{QueuedDrag, grip};
 use super::{View, Workspace, glyph, transcript};
+use crate::agents::modes::{MODES, mode_words};
 use crate::code::{Block, CodeSession, Todo, TodoStatus};
 use crate::i18n::tr;
 use crate::motion;
@@ -56,37 +57,8 @@ const QUESTIONS: usize = 4;
 /// What a skipped question tells the agent (`question.tsx`).
 const SKIPPED: &str = "The person skipped the question.";
 
-/// The permission modes in the menu's order, Claude Desktop's, with Claude's
-/// own names and words. Bypass permissions sits after a line. Another agent says some in its own words (`mode_words`).
-pub(crate) const MODES: [(PermissionMode, &str, &str); 5] = [
-    (PermissionMode::Default, "Manual", "Asks before each edit and command."),
-    (
-        PermissionMode::AcceptEdits,
-        "Accept edits",
-        "Edits files on its own. Asks before other commands.",
-    ),
-    (
-        PermissionMode::Plan,
-        "Plan",
-        "Reads and plans. Changes nothing until you approve.",
-    ),
-    (
-        PermissionMode::Auto,
-        "Auto",
-        "Runs without asking. A safety check reviews each action first.",
-    ),
-    (
-        PermissionMode::BypassPermissions,
-        "Bypass permissions",
-        "Never asks. Use it only in a sandbox or a virtual machine.",
-    ),
-];
-
 /// A mode's label and hint for permissions UI that still uses the pre-canon copy (side chat, legacy panels).
 pub(crate) fn permission_copy(agent: SessionAgent, mode: PermissionMode) -> (&'static str, &'static str) {
-    if agent == SessionAgent::Cursor && matches!(mode, PermissionMode::AcceptEdits | PermissionMode::Plan) {
-        return mode_words(agent, mode);
-    }
     agent
         .permission_settings()
         .map(|settings| (settings, "The agent decides when to ask"))
@@ -107,33 +79,6 @@ pub(crate) fn unavailable_mode_hint(agent: SessionAgent, mode: PermissionMode) -
     } else {
         None
     }
-}
-
-/// A mode's name and what it does, in the agent's own words where the design gives them
-/// (Codex's and Cursor's), else Claude's (`MODES`).
-pub(crate) fn mode_words(agent: SessionAgent, mode: PermissionMode) -> (&'static str, &'static str) {
-    agent
-        .permission_settings()
-        .map(|settings| (settings, "The agent decides when to ask"))
-        .unwrap_or_else(|| match (agent, mode) {
-            (SessionAgent::Codex, PermissionMode::Default) => (
-                "Ask for approval",
-                "Asks before it edits files outside the project or uses the internet.",
-            ),
-            (SessionAgent::Codex, PermissionMode::Auto) => {
-                ("Approve for me", "Asks only for actions a reviewer flags as unsafe.")
-            }
-            (SessionAgent::Codex, PermissionMode::BypassPermissions) => (
-                "Full access",
-                "Any file on this computer and the internet, without asking.",
-            ),
-            (SessionAgent::Cursor, PermissionMode::AcceptEdits) => ("Agent", "Makes the change directly."),
-            (SessionAgent::Cursor, PermissionMode::Plan) => ("Plan", "Writes a plan you review before any code."),
-            _ => MODES
-                .iter()
-                .find(|(each, ..)| *each == mode)
-                .map_or(("Manual", ""), |&(_, name, hint)| (name, hint)),
-        })
 }
 
 pub(super) fn mode_restart_hint(
@@ -190,13 +135,15 @@ pub(super) struct Dock {
     others: Vec<Entity<InputState>>,
     /// The question request whose fields have been cleared and masked.
     questions_for: Option<String>,
-    /// The rewrite of a queued message.
-    edit: Entity<InputState>,
-    /// The queued message being rewritten: the queue holds while it is (`queue_hold.rs`).
-    editing: Option<super::queue_hold::QueueHold>,
+    /// The queued message being rewritten in the composer: the queue holds while it is (`queued_edit.rs`).
+    pub(super) queued_edit: Option<super::queued_edit::QueuedEdit>,
+    /// The queued message whose rewrite was just saved: its row's new words fade in (`motion::fade_in`).
+    pub(super) fresh: Option<i64>,
     /// Queued messages sent now or taken back whose request has not answered: a second press does nothing. A failed
     /// request clears them (`Workspace::on_code_events`).
     pub(super) acting: HashSet<i64>,
+    /// Nexus commands typed during the turn, in order: they run when it ends (`slash.rs`).
+    pub(super) commands: Vec<super::slash::QueuedCommand>,
     /// The options picked, by question.
     picked: HashMap<String, Vec<String>>,
     /// The questions answered (also) with your own words.
@@ -224,7 +171,7 @@ pub(super) struct Dock {
 impl Dock {
     /// The queued message being rewritten, if one is.
     pub(super) fn rewriting(&self) -> Option<i64> {
-        self.editing.as_ref().map(|hold| hold.seq())
+        self.queued_edit.as_ref().map(|edit| edit.seq())
     }
 
     pub fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Dock {
@@ -232,7 +179,6 @@ impl Dock {
             cx.new(|cx| InputState::new(window, cx).placeholder(tr("Tell the agent what to do instead (optional)")));
         let change =
             cx.new(|cx| InputState::new(window, cx).placeholder(tr("Tell the agent what to change (optional)")));
-        let edit = cx.new(|cx| InputState::new(window, cx));
         let others: Vec<_> = (0..QUESTIONS)
             .map(|_| cx.new(|cx| InputState::new(window, cx).placeholder(tr("Write your answer…"))))
             .collect();
@@ -250,11 +196,6 @@ impl Dock {
                     && !state.read(cx).value().trim().is_empty()
                 {
                     this.keep_planning(window, cx);
-                }
-            }),
-            cx.subscribe_in(&edit, window, |this, _, event: &InputEvent, window, cx| {
-                if let InputEvent::PressEnter { shift: false, .. } = event {
-                    this.save_queued(window, cx);
                 }
             }),
         ];
@@ -279,9 +220,10 @@ impl Dock {
             change,
             others,
             questions_for: None,
-            edit,
-            editing: None,
+            queued_edit: None,
+            fresh: None,
             acting: HashSet::new(),
+            commands: Vec::new(),
             picked: HashMap::new(),
             custom: HashMap::new(),
             draft_for: None,
@@ -733,6 +675,25 @@ fn session_model_label(catalog: &[nexus_workbench::agent_models::Model], id: &st
 }
 
 impl Workspace {
+    /// The dock's request may have changed: a new question's fields are cleared and a card takes the keys, after this
+    /// update. The transcript landing, a request answered or opened, a question's step, the runner arriving and a
+    /// secret request opening or closing call it.
+    pub(super) fn dock_request_changed(&self, cx: &mut Context<Self>) {
+        let this = cx.entity().downgrade();
+        let window = self.window_handle;
+        cx.defer(move |cx| {
+            let settled = window.update(cx, |_, window, cx| {
+                this.update(cx, |this, cx| {
+                    this.prepare_question_fields(window, cx);
+                    this.focus_approval(window, cx);
+                })
+            });
+            if let Err(error) = settled.and_then(|settled| settled) {
+                eprintln!("nexus-desktop-gpui: dock focus: {error}");
+            }
+        });
+    }
+
     /// Clear before unmasking a reused field, so a previous private answer never flashes in another question.
     pub(super) fn prepare_question_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((_, request, tool, input)) = self.pending_request() else {
@@ -953,6 +914,7 @@ impl Workspace {
         };
         dock.step = to.min(count);
         dock.refocus = true;
+        self.dock_request_changed(cx);
         cx.notify();
     }
 
@@ -1166,7 +1128,8 @@ impl Workspace {
                 })
             });
             let org = self.session_pick_org(cx);
-            let pick = self.code_form.start_session_pick(agent, pair, mode);
+            // The mode is this session's alone: only a model pick carries over to New session.
+            let pick = self.code_form.start_session_pick(agent, pair);
             let answer = runs.update(id.clone(), model, effort, mode);
             cx.spawn(async move |this, cx| {
                 let answer = answer.await.unwrap_or_else(|_| {
@@ -1288,49 +1251,6 @@ impl Workspace {
         )
     }
 
-    /// Start rewriting queued message `seq` in place. The queue holds until Save or Cancel (`queue_hold.rs`).
-    fn edit_queued(&mut self, seq: i64, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let View::Code(view) = &self.view else {
-            return;
-        };
-        let Some(runs) = self.runs(&view.id) else {
-            return;
-        };
-        let thread = view.id.clone();
-        let Some(dock) = self.dock_mut() else {
-            return;
-        };
-        dock.editing = Some(super::queue_hold::QueueHold::new(runs, thread, seq));
-        let edit = dock.edit.clone();
-        edit.update(cx, |state, cx| {
-            state.set_value(text, window, cx);
-            state.focus(window, cx);
-        });
-        cx.notify();
-    }
-
-    /// Save the rewrite of the queued message; an empty one is not saved (take it back instead). Either way the queue
-    /// goes on: the save lets it go, and an unchanged or empty rewrite drops its hold.
-    fn save_queued(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let View::Code(view) = &mut self.view else {
-            return;
-        };
-        let Some(hold) = view.dock.editing.take() else {
-            return;
-        };
-        let seq = hold.seq();
-        let text = view.dock.edit.read(cx).value().to_string();
-        let before = view.blocks.iter().find_map(|block| match block {
-            Block::Queued { seq: queued, text } if *queued == seq => Some(text.clone()),
-            _ => None,
-        });
-        if !text.trim().is_empty() && before.is_some_and(|before| before.trim() != text.trim()) {
-            hold.save(text);
-        }
-        self.focus_composer(window, cx);
-        cx.notify();
-    }
-
     /// Under the session while nothing waits for an answer: the composer, with what waits for the agent at its top
     /// ([`Self::render_code_on_queue`]).
     pub(super) fn render_code_composer(&self, view: &CodeView, palette: Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -1351,7 +1271,15 @@ impl Workspace {
             .children(self.render_continue_bar(view, palette, cx))
             .children(self.render_waiting_messages(palette, cx))
             .children(self.render_usage_warning(palette, cx))
-            .child(self.composer.element())
+            // Cached on a frame where it did not change, as in the chat's dock (`composer_cache.rs`): the session's
+            // output draws its transcript and not the composer. Its looping marks paint over it from their own view
+            // (`composer_marks.rs`); the box holds both, so the dock's gap stays one.
+            .child(
+                div()
+                    .w_full()
+                    .child(self.composer.cached_element())
+                    .child(self.composer.marks_element()),
+            )
             .into_any_element()
     }
 
@@ -1432,9 +1360,25 @@ impl Workspace {
                 _ => None,
             })
             .collect();
-        if sent.is_empty() && queued.is_empty() {
+        if sent.is_empty() && queued.is_empty() && view.dock.commands.is_empty() {
             return None;
         }
+        // Nexus commands typed during the turn: they run when it ends, after the messages above. Only X applies.
+        let command_rows = view.dock.commands.iter().map(|command| {
+            let id = command.id;
+            on_queue_row(("queued-command", id), &command.line(), None, palette)
+                .child(
+                    icon_button(("queued-command-take-back", id), Lucide::X, palette)
+                        .tooltip(|window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tr("Take back")).build(window, cx)
+                        })
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.take_back_command(id, cx);
+                            this.focus_composer(window, cx);
+                        })),
+                )
+                .into_any_element()
+        });
         let agent: SharedString = self
             .code_session()
             .map(|session| nexus_workbench::driver::label(session.agent).into())
@@ -1454,52 +1398,31 @@ impl Workspace {
             .into_any_element()
         });
         let thread = view.id.clone();
+        // While one is rewritten in the composer (`queued_edit.rs`), it says so in its place and the others rest: dimmed,
+        // their actions off, until Save or Cancel.
+        let rewriting = view.dock.rewriting();
+        let classic = !crate::paths::minimal_composer();
         let queued_rows = queued.iter().enumerate().map(|(ix, &(seq, text))| {
-            if view.dock.editing.as_ref().is_some_and(|hold| hold.seq() == seq) {
-                return h_flex()
-                    .id(("queued", ix))
-                    .w_full()
-                    .min_h(px(32.))
-                    .gap(px(8.))
-                    .text_size(px(13.5))
-                    // "Paused": nothing in the queue goes while the person rewrites (`queue_hold.rs`).
+            if rewriting == Some(seq) {
+                return super::queued_edit::editing_row(("queued", ix), classic, palette)
                     .child(
-                        div()
-                            .id(("queued-paused", ix))
-                            .child(queue_tag(tr("Paused"), palette))
+                        icon_button(("queued-edit-cancel", ix), Lucide::X, palette)
                             .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(tr(
-                                    "The queue waits while you edit. Save or Cancel lets it go on.",
-                                ))
-                                .build(window, cx)
-                            }),
+                                gpui_kit::component::tooltip::Tooltip::new(tr("Cancel the edit")).build(window, cx)
+                            })
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.cancel_queued_edit(window, cx);
+                            })),
                     )
-                    // The rewrite's field: a hairline box, so the row reads as one being edited.
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .px(px(8.))
-                            .rounded(px(8.))
-                            .border_1()
-                            .border_color(palette.faint)
-                            .child(Input::new(&view.dock.edit).appearance(false)),
-                    )
-                    .child(
-                        text_button(("queued-cancel", ix), tr("Cancel"), false, palette).on_click(cx.listener(
-                            |this, _, window, cx| {
-                                if let Some(dock) = this.dock_mut() {
-                                    dock.editing = None;
-                                }
-                                this.focus_composer(window, cx);
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .child(
-                        text_button(("queued-save", ix), tr("Save"), true, palette)
-                            .on_click(cx.listener(|this, _, window, cx| this.save_queued(window, cx))),
-                    )
+                    .into_any_element();
+            }
+            if rewriting.is_some() {
+                // The row's words, at rest, faded with its neighbours over `motion::HOVER` (`motion::fade_to`).
+                let resting = on_queue_row(("queued", ix), text, None, palette)
+                    .child(text_button(("queued-steer", ix), tr("Send now"), false, palette).cursor_default())
+                    .child(icon_button(("queued-edit", ix), Lucide::Pencil, palette).cursor_default())
+                    .child(icon_button(("queued-take-back", ix), Lucide::X, palette).cursor_default());
+                return motion::fade_to(resting, ("queued-resting", ix), super::queued_edit::RESTING_OPACITY)
                     .into_any_element();
             }
             let (steer, cancel, edit) = (thread.clone(), thread.clone(), text.to_string());
@@ -1515,7 +1438,8 @@ impl Workspace {
                 })
             });
             let target = palette.hover;
-            on_queue_row(("queued", ix), text, drag, palette)
+            let fresh = view.dock.fresh == Some(seq);
+            let row = on_queue_row(("queued", ix), text, drag, palette)
                 .when(acting, |row| row.opacity(0.5))
                 // The row a drop would land on lights up; the dragged row itself does not.
                 .drag_over::<QueuedDrag>(move |style, drag, _, _| {
@@ -1544,9 +1468,7 @@ impl Workspace {
                 .child(
                     icon_button(("queued-edit", ix), Lucide::Pencil, palette)
                         .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(tr("Edit")).build(window, cx))
-                        .on_click(
-                            cx.listener(move |this, _, window, cx| this.edit_queued(seq, edit.clone(), window, cx)),
-                        ),
+                        .on_click(cx.listener(move |this, _, window, cx| this.edit_queued(seq, &edit, window, cx))),
                 )
                 .child(
                     icon_button(("queued-take-back", ix), Lucide::X, palette)
@@ -1563,18 +1485,25 @@ impl Workspace {
                             this.focus_composer(window, cx);
                             cx.notify();
                         })),
-                )
-                .into_any_element()
+                );
+            // A rewrite just saved: the row's new words fade in once (`motion::fade_in`, `motion::UI`).
+            if fresh {
+                motion::fade_in(row, ("queued-fresh", seq as u64)).into_any_element()
+            } else {
+                row.into_any_element()
+            }
         });
-        // A hairline under the rows parts them from the text. A long queue scrolls (about five rows show), as chat's.
+        // In a classic box a hairline under the rows parts them from the text; in the minimal composer's tray nothing
+        // is under them. A long queue scrolls (about five rows show), as chat's. In the tray, a rewrite adds a note that
+        // the queue waits; the classic box says it in the composer's head instead.
+        let held = (rewriting.is_some() && !classic).then(|| super::queued_edit::hold_note(palette));
         Some(
             v_flex()
                 .id("code-on-queue")
                 .mx(px(12.))
                 .pt(px(8.))
                 .pb(px(4.))
-                .border_b_1()
-                .border_color(palette.border)
+                .when(classic, |rows| rows.border_b_1().border_color(palette.border))
                 .child(
                     v_flex()
                         .id("code-on-queue-rows")
@@ -1582,8 +1511,10 @@ impl Workspace {
                         .max_h(px(168.))
                         .overflow_y_scroll()
                         .children(sent_rows)
-                        .children(queued_rows),
+                        .children(queued_rows)
+                        .children(command_rows),
                 )
+                .child(motion::reveal("code-on-queue-held", held.is_some(), held))
                 .into_any_element(),
         )
     }
@@ -1630,12 +1561,6 @@ impl Workspace {
                 .unwrap_or_else(|| nexus_workbench::driver::label(session.agent).to_string())
                 .into(),
         };
-        // The model's maker, else the agent's (Default, or a model id that does not say).
-        let maker = shown
-            .model
-            .as_deref()
-            .and_then(|id| super::answer_footer::maker_of(raw_id(id)))
-            .unwrap_or_else(|| super::new_code::agent_maker(session.agent));
         let efforts = self.session_efforts(session);
         let fast = self.session_has_fast(session);
         let effort_label: SharedString = match shown.effort {
@@ -1667,7 +1592,7 @@ impl Workspace {
                     .child(
                         chip(
                             "code-model-chip",
-                            maker,
+                            Some(super::model_menu::harness_mark(session.agent)),
                             model_label.clone(),
                             open == Some(Menu::Model),
                             palette,
@@ -2673,22 +2598,10 @@ pub(super) fn icon_button(id: impl Into<ElementId>, icon: Lucide, palette: Palet
         .child(Icon::new(icon).size(px(13.)).text_color(palette.muted))
 }
 
-/// The model in the composer's toolbar: the `maker`'s mark, then the name as plain text in the bright ink, no chevron,
-/// as a new session's. The effort follows it, fainter, so the two read as one phrase ("Opus 5.5 Medium").
-pub(super) fn chip(id: &'static str, maker: &str, label: SharedString, open: bool, palette: Palette) -> Stateful<Div> {
-    chip_with_mark(
-        id,
-        super::model_menu::maker_mark(maker, 14., palette),
-        label,
-        open,
-        palette,
-    )
-}
-
-/// [`chip`] with any mark before the name (Auto's sparkle).
-pub(super) fn chip_with_mark(
+/// The model in a session's toolbar, with its mark and name.
+pub(super) fn chip(
     id: &'static str,
-    mark: AnyElement,
+    maker: Option<&str>,
     label: SharedString,
     open: bool,
     palette: Palette,
@@ -2700,7 +2613,9 @@ pub(super) fn chip_with_mark(
         .h(px(26.))
         .px(px(3.))
         .gap(px(5.))
-        .child(div().flex_none().child(mark))
+        .when_some(maker, |chip, maker| {
+            chip.child(super::model_menu::maker_mark(maker, 14., palette))
+        })
         .rounded(px(6.))
         .text_size(px(13.))
         .text_color(palette.foreground)
@@ -2870,92 +2785,9 @@ fn menu_panel(id: &'static str, width: f32, palette: Palette, cx: &mut Context<W
         .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| this.close_dock_menu(cx)))
 }
 
-/// The button that opens and closes a menu: a press on it toggles the menu.
-///
-/// A menu closes itself on a mouse down outside it (`on_mouse_down_out`, in the capture phase). A press on the
-/// trigger of an open menu has closed it before the trigger hears it, so a toggle on click would open it again. So
-/// the trigger acts on mouse down, and only while the menu is as it was drawn (`open`): open and not closed yet, or
-/// closed. `is_open` reads that state when the press comes; `toggle` opens the menu, or closes it.
-pub(crate) trait MenuTrigger: InteractiveElement + Sized {
-    fn menu_trigger<V: 'static>(
-        self,
-        open: bool,
-        cx: &Context<V>,
-        is_open: impl Fn(&V) -> bool + 'static,
-        toggle: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
-    ) -> Self {
-        self.on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                if is_open(this) == open {
-                    toggle(this, window, cx);
-                }
-            }),
-        )
-    }
-}
-
-impl<E: InteractiveElement> MenuTrigger for E {}
-
-/// A menu's box (`.wb-pop`), for its owner to close.
-pub(crate) fn menu_box(id: impl Into<ElementId>, width: f32, palette: Palette) -> Stateful<Div> {
-    // Never narrower than a sidebar row (`tokens::menu::MIN_WIDTH`), so a menu opened from a row lines up with it.
-    // Its owner gives the width its longest row needs; a fixed width keeps a card's wrapping text in its column.
-    v_flex()
-        .id(id)
-        .occlude()
-        .w(px(width.max(crate::tokens::menu::MIN_WIDTH)))
-        .max_h(px(420.))
-        .overflow_y_scroll()
-        .p(px(4.))
-        .gap(px(1.))
-        .rounded(px(crate::tokens::radius::CARD))
-        .floating_scroll_ground(crate::tokens::radius::CARD, palette.menu, &palette)
-        // The outline sits inside the box, so a 240 menu is 240 with it.
-        .border_1()
-        .border_color(palette.menu_ring())
-        .shadow(palette.pop_drop())
-        .text_color(palette.foreground)
-}
-
-/// `menu_box` for a short menu that never scrolls, on the floating ground (`glass::FloatingGround`): on a see-through
-/// window its `menu` fill lies on the glass's blur, so the text under it blurs instead of reading through, at the
-/// Transparency setting's Blur; on an opaque window the fill is solid. The ground is its first child: add the rows
-/// after it. A menu that can outgrow the window keeps `menu_box`, since the glass cannot scroll with its rows.
-pub(crate) fn glass_menu_box(id: impl Into<ElementId>, width: f32, palette: Palette) -> Stateful<Div> {
-    use super::glass::FloatingGround;
-    v_flex()
-        .id(id)
-        .occlude()
-        .relative()
-        .w(px(width.max(crate::tokens::menu::MIN_WIDTH)))
-        .p(px(4.))
-        .gap(px(1.))
-        .rounded(px(crate::tokens::radius::CARD))
-        .border_1()
-        .border_color(palette.menu_ring())
-        .shadow(palette.pop_drop())
-        .text_color(palette.foreground)
-        .floating_ground(crate::tokens::radius::CARD, palette.menu, true, &palette)
-}
-
-/// The hover of an item in a menu (`menu_box`): the `--nx-fill-strong` fill of Nexus UI's menu items. Use it for
-/// every hover on a menu's background. `palette.hover` is the menu's own color in the dark theme, so it shows nothing.
-pub(crate) fn menu_item_hover(style: StyleRefinement, palette: Palette) -> StyleRefinement {
-    style.bg(palette.menu_hover)
-}
-
-pub(crate) fn menu_label(label: &'static str, palette: Palette) -> impl IntoElement {
-    div()
-        .px(px(10.))
-        .pt(px(6.))
-        .pb(px(2.))
-        .text_size(px(11.5))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(palette.faint)
-        .child(label)
-}
+pub(crate) use crate::ui::menu::{
+    MenuTrigger, glass_menu_box, menu_box, menu_item_hover, menu_label, menu_row, menu_row_still,
+};
 
 /// A menu row: its words, a hint under them, and a check when it is the current one.
 /// The Fast row's hint: what it costs, or, when Claude Code reports fast mode is not serving, why (its
@@ -2974,52 +2806,16 @@ pub(super) fn fast_hint(agent: SessionAgent, off: Option<&str>) -> String {
     }
 }
 
-pub(crate) fn menu_row(
+pub(super) fn menu_row_with_mark(
     id: impl Into<ElementId>,
     label: SharedString,
     hint: Option<SharedString>,
     picked: bool,
+    maker: Option<&str>,
     palette: Palette,
 ) -> Stateful<Div> {
-    menu_row_still(id, label, hint, picked, palette)
-        .cursor_pointer()
-        .hover(|style| menu_item_hover(style, palette))
-}
-
-/// [`menu_row`] with no pointer and no hover, for a row that is drawn but unavailable.
-pub(crate) fn menu_row_still(
-    id: impl Into<ElementId>,
-    label: SharedString,
-    hint: Option<SharedString>,
-    picked: bool,
-    palette: Palette,
-) -> Stateful<Div> {
-    h_flex()
-        .id(id)
-        .w_full()
-        .items_start()
-        .px(px(10.))
-        .py(px(6.))
-        .gap(px(8.))
-        .rounded(px(8.))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w(px(0.))
-                .child(div().text_size(px(13.5)).child(label))
-                .when_some(hint, |column, hint| {
-                    column.child(
-                        div()
-                            .text_size(px(12.))
-                            .line_height(px(17.))
-                            .text_color(palette.muted)
-                            .child(hint),
-                    )
-                }),
-        )
-        .when(picked, |row| {
-            row.child(Icon::new(Lucide::Check).size(px(14.)).text_color(palette.foreground))
-        })
+    let mark = maker.map(|maker| super::model_menu::maker_mark(maker, 13., palette));
+    crate::ui::menu::menu_row_marked(id, label, hint, picked, mark, palette)
 }
 
 // A menu over the art has an absolute frosted layer that covers its padding box (`launch_box`). The patched GPUI
@@ -3083,9 +2879,37 @@ mod menu_box_scroll {
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+#[path = "code_dock_focus_tests.rs"]
+mod focus_tests;
+
 /// The agent's plan above the composer: a 28 chip, "2 of 5 done" and, faint,
 /// what it does now; a click opens the whole plan in a box over the chip: done steps checked and muted, the current
 /// one dotted and medium, the rest hollow.
+/// One step of a plan: done steps dim, the step in progress stands out. The dock's plan and a subsession's block
+/// (`subsession_card/view.rs`) draw the same row.
+pub(super) fn todo_row(todo: &Todo, palette: Palette) -> Div {
+    let (icon, color, weight) = match todo.status {
+        TodoStatus::Completed => (Lucide::CircleCheck, palette.muted, FontWeight::NORMAL),
+        TodoStatus::InProgress => (Lucide::CircleDot, palette.foreground, FontWeight::MEDIUM),
+        TodoStatus::Pending => (Lucide::Circle, palette.foreground, FontWeight::NORMAL),
+    };
+    let mark = if todo.status == TodoStatus::InProgress {
+        palette.foreground
+    } else {
+        palette.faint
+    };
+    h_flex()
+        .min_h(px(30.))
+        .px(px(8.))
+        .gap(px(8.))
+        .text_size(px(13.))
+        .text_color(color)
+        .font_weight(weight)
+        .child(Icon::new(icon).size(px(14.)).text_color(mark))
+        .child(div().min_w(px(0.)).child(todo.content.clone()))
+}
+
 fn render_todo_bar(todos: &[Todo], open: bool, palette: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
     let done = todos.iter().filter(|todo| todo.status == TodoStatus::Completed).count();
     let now = todos
@@ -3120,27 +2944,7 @@ fn render_todo_bar(todos: &[Todo], open: bool, palette: Palette, cx: &mut Contex
                 .child(format!("{done} of {} done", todos.len())),
         )
         .children(now.map(|now| div().min_w(px(0.)).truncate().text_color(palette.faint).child(now)));
-    let list = todos.iter().map(|todo| {
-        let (icon, color, weight) = match todo.status {
-            TodoStatus::Completed => (Lucide::CircleCheck, palette.muted, FontWeight::NORMAL),
-            TodoStatus::InProgress => (Lucide::CircleDot, palette.foreground, FontWeight::MEDIUM),
-            TodoStatus::Pending => (Lucide::Circle, palette.foreground, FontWeight::NORMAL),
-        };
-        let mark = if todo.status == TodoStatus::InProgress {
-            palette.foreground
-        } else {
-            palette.faint
-        };
-        h_flex()
-            .min_h(px(30.))
-            .px(px(8.))
-            .gap(px(8.))
-            .text_size(px(13.))
-            .text_color(color)
-            .font_weight(weight)
-            .child(Icon::new(icon).size(px(14.)).text_color(mark))
-            .child(div().min_w(px(0.)).child(todo.content.clone()))
-    });
+    let list = todos.iter().map(|todo| todo_row(todo, palette));
     // The plan opens over its chip in the layout: its height grows from the chip and folds back into it as it fades
     // (`motion::reveal`), so what sits above it slides instead of jumping. The 8px under it is its own, to fold with it.
     v_flex()

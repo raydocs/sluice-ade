@@ -152,7 +152,7 @@ impl Workspace {
         }
         let id = session.id.clone();
         let card = self
-            .session_peek_card(session, mark, now, palette, cx.reduce_motion(), window)
+            .session_peek_card(session, mark, now, palette, window)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if !this.peek.shows(&id) {
                     return;
@@ -203,7 +203,6 @@ impl Workspace {
         mark: Status,
         now: i64,
         palette: Palette,
-        reduce_motion: bool,
         window: &Window,
     ) -> Stateful<Div> {
         let project = self
@@ -259,7 +258,7 @@ impl Workspace {
         // The harness's own logo, as the new-session form and the session view draw it.
         let harness = super::model_menu::maker_mark(super::new_code::agent_maker(session.agent), 14., palette);
         let pull = crate::pr_watch::summary(&session.id)
-            .and_then(|(watch, summary)| super::session_peek_pull::body(&watch, &summary, reduce_motion, palette));
+            .and_then(|(watch, summary)| super::session_peek_pull::body(&watch, &summary, palette));
         let has_pull = pull.is_some();
         let parent = self.cross_project_line(session);
         let content = v_flex()
@@ -360,6 +359,8 @@ pub(super) fn frame(content: Div, has_pull: bool, palette: Palette, window: &Win
         .w(px(width).min((window.viewport_size().width - px(16.)).max(px(0.))))
         .max_h(px(560.).min((window.viewport_size().height - px(16.)).max(px(0.))))
         .overflow_y_scroll()
+        // It floats over the open session: the wheel scrolls the card, never the session under it.
+        .occlude()
         .whitespace_normal()
         .text_size(px(12.))
         .line_height(px(18.))

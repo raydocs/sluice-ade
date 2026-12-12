@@ -22,6 +22,7 @@ mod replies;
 mod replies_view;
 mod retention;
 mod uploads;
+mod voice;
 mod workspace;
 use super::runs::Runs;
 use super::{View, Workspace};
@@ -84,6 +85,8 @@ pub(super) struct SideChat {
     models_loading: bool,
     catalog_problem: Option<String>,
     rewrite: Option<composer::Rewrite>,
+    /// The queued message a rewrite just saved: its new words fade in (`motion::fade_in`).
+    fresh: Option<i64>,
     runs: Runs,
     events: Vec<StoredEvent>,
     blocks: Vec<Block>,
@@ -136,6 +139,8 @@ pub(super) struct SideChat {
     partial_poll: Option<Task<()>>,
     partial_epoch: u64,
     partial_revision: Option<(String, u64)>,
+    /// Its voice call (`voice.rs`).
+    voice: voice::SideVoice,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -164,6 +169,8 @@ impl SideChat {
             }
             match event {
                 // Enter sends into the running turn, Ctrl+Enter (Cmd+Enter) queues it for after.
+                // While a queued message is rewritten in the composer, Enter saves the rewrite (`composer.rs`).
+                InputEvent::PressEnter { shift: false, .. } if this.rewrite.is_some() => this.save_rewrite(window, cx),
                 InputEvent::PressEnter {
                     shift: false,
                     secondary,
@@ -200,6 +207,7 @@ impl SideChat {
             models_loading: false,
             catalog_problem: None,
             rewrite: None,
+            fresh: None,
             summary,
             parent_title,
             menu_open: false,
@@ -244,6 +252,7 @@ impl SideChat {
             partial_poll: None,
             partial_epoch: 0,
             partial_revision: None,
+            voice: Default::default(),
             _subscriptions: subscriptions,
         };
         chat.watch_commands(window, cx);
@@ -254,6 +263,8 @@ impl SideChat {
         if self.retired || !self.pending.valid() || !active {
             self.poll = None;
             self.suspend_partials();
+            // A voice call ends when its side chat stops showing (`voice.rs`).
+            self.end_voice(cx);
             return;
         }
         if self.poll.is_some() {
@@ -399,6 +410,8 @@ impl SideChat {
                 }
             }
             self.follow_request(window, cx);
+            // A spoken turn hears the end of the side agent's turn (`voice.rs`).
+            self.follow_voice(cx);
         }
         if self.loaded && self.shown_title() != shown {
             self.retitled = Some(std::time::Instant::now());
@@ -491,8 +504,16 @@ impl SideChat {
         }
     }
 
-    /// Keep the Markdown parser and measured blocks while a partial answer grows.
+    /// Keep the Markdown parser and measured blocks while a partial answer grows. A spoken turn hears it as it grows.
     fn set_stream(&mut self, text: Option<String>, cx: &mut Context<Self>) -> bool {
+        let changed = self.take_stream(text, cx);
+        if changed {
+            self.follow_voice(cx);
+        }
+        changed
+    }
+
+    fn take_stream(&mut self, text: Option<String>, cx: &mut Context<Self>) -> bool {
         match (text, &mut self.streamed) {
             (Some(text), Some((old, view))) if *old != text => {
                 view.update(cx, |state, cx| state.set_text(&text, cx));

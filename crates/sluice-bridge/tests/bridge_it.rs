@@ -366,6 +366,7 @@ async fn end_to_end_gateway_privacy_chat_and_permissions() {
         .stream_chat_message(
             &chat_id,
             json!({ "content": "Check 10.1.2.3 please", "model": "gpt-5.4" }),
+            None,
             |chunk| {
                 if let Some(delta) = sse::delta(chunk) {
                     streamed.push_str(delta);

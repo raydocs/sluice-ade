@@ -3,13 +3,15 @@
 
 pub mod browser;
 pub mod changes;
+mod changes_filter;
 mod diff_pane;
 pub(crate) mod file_lifetime;
 pub mod file_view;
 pub mod files;
 mod git_identity;
+mod language_server;
 pub mod pdf;
-pub mod server;
+pub use crate::code_media::server;
 pub mod shared_terminals;
 pub mod terminal;
 pub mod terminals;
@@ -49,7 +51,7 @@ pub fn error_note(id: impl Into<ElementId>, text: impl Into<SharedString>, palet
             .debug_selector(|| "error-note".into())
             // Not centred: GPUI hit-tests a text's lines as if they start at its left edge, so a drag over a centred
             // line would select other characters than the ones under the pointer.
-            .child(crate::workspace::message_text::MessageText::new(id, text.into())),
+            .child(crate::ui::message_text::MessageText::new(id, text.into())),
     )
 }
 
