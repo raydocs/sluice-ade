@@ -83,7 +83,7 @@ pub fn run(
     let off = |name: &str| ctx.var(name).is_some_and(|value| !value.is_empty() && value != "0");
     let suggestions =
         !off("NEXUS_NO_SUGGESTIONS") && config.extra.get("suggestions").and_then(Value::as_bool) != Some(false);
-    session(ctx, style, Some(gateway), identity, budget, suggestions).map_err(|error| {
+    session(ctx, style, Some(gateway), identity, budget, suggestions, false).map_err(|error| {
         Error::Cli(CliError::new(format!(
             "The session could not use this terminal: {error}"
         )))
@@ -98,6 +98,7 @@ fn session(
     identity: &[Option<String>],
     budget: Option<String>,
     suggestions: bool,
+    analyze: bool,
 ) -> std::io::Result<()> {
     let raw = terminal::Raw::enter()?;
     let mut theme = Theme::new(style.clone(), terminal::background());
@@ -113,8 +114,18 @@ fn session(
         (
             vec![
                 format!("  {}  v{VERSION}", style.accent("Sluice · Wishes")),
-                "  One writer · independent read-only review · ChatGPT login only".into(),
-                "  Paste PDF and screenshot paths separately for offline comparison.".into(),
+                if analyze {
+                    "  Read-only analysis · text and images go to ChatGPT · no web search"
+                } else {
+                    "  Coding can edit this folder. Use wish --analyze for read-only ChatGPT."
+                }
+                .into(),
+                if analyze {
+                    "  Paste PDF, TXT, MD, CSV or image paths separately."
+                } else {
+                    "  PDF, TXT, MD or CSV keeps this session offline. Use /find <phrase>."
+                }
+                .into(),
                 "  Enter queues a wish. Ctrl+V pastes an image. Ctrl+D exits when idle.".into(),
             ],
             wish::MODEL.to_string(),
@@ -122,6 +133,7 @@ fn session(
     };
     let mut app = App::new(theme, model, budget, header);
     app.wishes = gateway.is_none();
+    app.analyze = analyze;
     app.requested = gateway.as_ref().and_then(|g| g.model.clone());
     app.suggestions = suggestions;
     let unknown = || "unknown".to_string();
@@ -173,6 +185,7 @@ fn session(
         agent::memory::load(agent::prompt::Host::Terminal, &workspace, session_id, &ctx.env_fn())
     };
     let mut wishes = wish::Queue::default();
+    wishes.analyze = analyze;
     let mut handle = |command: Command, steering: &mut Option<(mpsc::Sender<Decision>, Arc<AtomicBool>)>| {
         let Some(gateway) = &gateway else {
             return wishes.handle(command, &workspace, &events);

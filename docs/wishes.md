@@ -18,9 +18,11 @@ Use Ctrl+V for a clipboard image. For a single request, run:
 target/debug/sluice wish --file contract.pdf --file quote.png 'Compare the quote with the contract. Cite the pages.'
 ```
 
-A PDF keeps this session offline, including follow-ups. Reopen the composer to code.
-Ask about a field by name to filter the cached evidence. A new PDF replaces the attachment set.
-A new screenshot alone replaces the screenshots for the same PDFs.
+A PDF or UTF-8 TXT, MD or CSV file keeps the default session offline, including follow-ups.
+Reopen the composer to code. Ask about a field by name to filter the cached evidence.
+Use `/find renewal` to see up to 20 matching lines. The reader treats CSV as text.
+A new document replaces the attachment set. A new screenshot alone replaces the screenshots for the same documents.
+Reattach documents after a failure or cancellation.
 The tools read temporary copies. No model, shell command from the documents, external search, repository edit or PR runs.
 
 The comparison reads `Label: value`, `Label：value` and `Label = value` lines, not arbitrary prose or charts.
@@ -34,14 +36,26 @@ To reproduce the offline test, install Pillow, ReportLab and DejaVu Sans.
 Run `python3 apps/cli/tests/wish_documents.py target/debug/sluice`.
 The generated contract includes a text page, a scan, a blank page and an instruction that must stay inert.
 
+## Send evidence to ChatGPT only with explicit consent
+
+Run `sluice wish --analyze --file terms.md 'When must I give notice?'` for read-only analysis.
+Run `sluice wish --analyze` to keep that mode for the entire session.
+This mode sends requests, extracted text, source names and attached images to ChatGPT, including on follow-ups.
+Keep private material offline unless you have permission to share it.
+The CLI rejects extracted text above 120,000 bytes. It disables web search and runs Codex in a temporary directory.
+It checks each quotation against the extracted source. A separate Codex process reviews the findings.
+The CLI allows one correction before it rejects an unsupported answer. Check the original scans for OCR errors.
+
 ## Coding uses the local Codex CLI
 
 Install the [official CLI](https://developers.openai.com/codex/cli/reference) and run `codex login` with ChatGPT.
 Check your executable path and any `NEXUS_CODEX_BIN` override before use.
-Without a PDF, requests and images go to Codex. Only use this mode for projects you trust.
+Without a document or `--analyze`, requests and images go to a coding agent. Only use projects you trust.
 The CLI requires [ChatGPT authentication](https://developers.openai.com/codex/auth) and requests `gpt-6.3-astra`.
 Missing login, unsupported CLI flags or unavailable model access stop the wave. There is no paid API fallback.
-Claude, Grok and Gemini do not run in this workflow.
+Start a coding request with `/consult` to send only its text to [Claude Code](https://code.claude.com/docs/en/cli-reference) for advice.
+This requires a supported subscription login. Remove the prefix to continue without Claude.
+Grok and Gemini do not run in this workflow.
 
 One writer runs per session. Do not start separate writers in the same checkout.
 A fresh read-only Codex process reviews each attempt. It must report `PASS` and run a recognized test command with output.

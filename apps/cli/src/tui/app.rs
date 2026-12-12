@@ -70,6 +70,8 @@ fn image_label(number: usize) -> String {
 fn attachment_label(number: usize, file: &Value) -> String {
     if file["pdf"] == true {
         format!("[PDF #{number}]")
+    } else if file["textFile"] == true {
+        format!("[Text #{number}]")
     } else {
         image_label(number)
     }
@@ -240,6 +242,7 @@ pub struct App {
     /// Whether answers end with a suggested next prompt (`/suggestions`).
     pub suggestions: bool,
     pub wishes: bool,
+    pub analyze: bool,
     /// Chat or agent.
     pub mode: Mode,
     /// `$4 of $5 left`, after each answer.
@@ -314,6 +317,7 @@ impl App {
             about: Vec::new(),
             suggestions: false,
             wishes: false,
+            analyze: false,
             mode: Mode::Chat,
             budget,
             session: None,
@@ -613,11 +617,11 @@ impl App {
         if self.wishes
             && (self.composer.text().contains("[Attachment failed]")
                 || self.images.iter().enumerate().any(|(i, file)| {
-                    file["pdf"] == true && !self.composer.text().contains(&attachment_label(i + 1, file))
+                    super::wish::document(file) && !self.composer.text().contains(&attachment_label(i + 1, file))
                 })
-                || (self.composer.text().contains("[PDF #")
+                || ((self.composer.text().contains("[PDF #") || self.composer.text().contains("[Text #"))
                     && !self.images.iter().enumerate().any(|(i, file)| {
-                        file["pdf"] == true && self.composer.text().contains(&attachment_label(i + 1, file))
+                        super::wish::document(file) && self.composer.text().contains(&attachment_label(i + 1, file))
                     })))
         {
             self.history.extend(view::notice(
@@ -629,7 +633,7 @@ impl App {
         }
         let prompt = self.composer.take()?;
         let images = std::mem::take(&mut self.images);
-        if self.wishes && images.iter().any(|file| file["pdf"] == true) {
+        if self.wishes && !self.analyze && images.iter().any(super::wish::document) {
             self.model = "Offline · reopen for coding".into();
         }
         // While a turn runs, a prompt waits its turn.
@@ -652,14 +656,22 @@ impl App {
 
     /// Start a turn with `prompt` in the current mode.
     fn submit(&mut self, prompt: String, images: Vec<Value>, width: usize, now_ms: u64) -> Option<Command> {
+        self.history.extend(view::prompt_cell(&self.theme, &prompt, width));
+        let mut prompt = prompt;
         // The images still named in the prompt go with it.
         let images: Vec<Value> = images
             .into_iter()
             .enumerate()
-            .filter(|(index, file)| prompt.contains(&attachment_label(index + 1, file)))
+            .filter(|(index, file)| {
+                let label = attachment_label(index + 1, file);
+                let attached = prompt.contains(&label);
+                if self.wishes && attached {
+                    prompt = prompt.replace(&label, "").trim().to_owned();
+                }
+                attached
+            })
             .map(|(_, image)| image)
             .collect();
-        self.history.extend(view::prompt_cell(&self.theme, &prompt, width));
         self.history.push(String::new());
         self.fresh = false;
         self.turns += 1;
@@ -1287,7 +1299,7 @@ mod tests {
         for id in [1, 2] {
             let next = app.event(id, TurnEvent::Done(Err(CliError::new("failed"))), 80, 2);
             assert!(
-                matches!(next, Some(Command::Send { images, .. }) if images == [json!({"pdf":true,"id":id}), json!({"id":id})])
+                matches!(next, Some(Command::Send { images, prompt, .. }) if prompt == "compare" && images == [json!({"pdf":true,"id":id}), json!({"id":id})])
             );
         }
         assert_eq!(app.composer.text(), "[PDF #1] [Image #2] compare");
