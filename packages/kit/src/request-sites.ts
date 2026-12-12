@@ -7,7 +7,7 @@
  * one it cannot balance.
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import ts from "typescript";
 
 /**
@@ -148,7 +148,10 @@ export function requestSites(source: string, file = "source.tsx"): Site[] {
  */
 export function requestSitesIn(directory: string): Record<string, SiteKind[]> {
   const found: Record<string, SiteKind[]> = {};
-  const files = (readdirSync(directory, { recursive: true }) as string[]).filter((file) => SOURCE.test(file) && !NOT_SOURCE.test(file)).sort();
+  const files = (readdirSync(directory, { recursive: true }) as string[])
+    .map((file) => file.replaceAll(sep, "/"))
+    .filter((file) => SOURCE.test(file) && !NOT_SOURCE.test(file))
+    .sort();
   for (const file of files) {
     const sites = requestSites(readFileSync(join(directory, file), "utf8"), file);
     if (sites.length > 0) found[file] = sites.map((site) => site.kind);
