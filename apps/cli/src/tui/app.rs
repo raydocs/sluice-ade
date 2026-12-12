@@ -67,6 +67,14 @@ fn image_label(number: usize) -> String {
     format!("[Image #{number}]")
 }
 
+fn attachment_label(number: usize, file: &Value) -> String {
+    if file["pdf"] == true {
+        format!("[PDF #{number}]")
+    } else {
+        image_label(number)
+    }
+}
+
 /// The composer's placeholder under the sessions' list.
 const NEW_SESSION: &str = "Type to start a new session";
 
@@ -231,6 +239,7 @@ pub struct App {
     pub about: Vec<(String, String)>,
     /// Whether answers end with a suggested next prompt (`/suggestions`).
     pub suggestions: bool,
+    pub wishes: bool,
     /// Chat or agent.
     pub mode: Mode,
     /// `$4 of $5 left`, after each answer.
@@ -272,7 +281,7 @@ pub struct App {
     /// Images pasted for the next prompt, `{data, name}`; `[Image #n]` in the composer names each.
     images: Vec<Value>,
     /// Prompts sent while a turn runs: each goes when the one before ends.
-    queued: Vec<String>,
+    queued: Vec<(String, Vec<Value>)>,
     /// Shell mode (`!` on an empty composer): ⏎ runs the composer's text as a command.
     shell: bool,
     /// The terminal's width when it was last given, for lines made without one (a slash command's notice).
@@ -304,6 +313,7 @@ impl App {
             requested: None,
             about: Vec::new(),
             suggestions: false,
+            wishes: false,
             mode: Mode::Chat,
             budget,
             session: None,
@@ -396,12 +406,15 @@ impl App {
 
     /// The `/` list under the composer, while a command is being typed.
     fn popup_matches(&self) -> Option<Vec<(commands::Slash, &'static str, &'static str)>> {
+        if self.wishes {
+            return None;
+        }
         commands::matching(self.composer.text()).filter(|_| !self.popup_closed)
     }
 
     /// The `@` mention being typed: where it starts, and what follows the `@`.
     fn mention_query(&self) -> Option<(usize, String)> {
-        if self.mention_closed {
+        if self.wishes || self.mention_closed {
             return None;
         }
         mentions::current(self.composer.text(), self.composer.cursor()).map(|(start, query)| (start, query.to_string()))
@@ -419,7 +432,7 @@ impl App {
             return Some(Command::PasteImage);
         }
         // `!` on an empty composer: shell mode, until esc, or backspace on an empty line.
-        if !self.shell && key == Key::Char('!') && self.composer.is_empty() {
+        if !self.wishes && !self.shell && key == Key::Char('!') && self.composer.is_empty() {
             self.shell = true;
             return None;
         }
@@ -514,8 +527,9 @@ impl App {
             self.quit_armed = false;
         }
         match key {
+            Key::BackTab if self.wishes => {}
             Key::BackTab => self.switch_mode(),
-            Key::Char('?') if self.composer.is_empty() => self.shortcuts = true,
+            Key::Char('?') if !self.wishes && self.composer.is_empty() => self.shortcuts = true,
             Key::Char(c) => self.composer.insert(&c.to_string()),
             Key::Paste(text) => self.composer.insert(&text),
             Key::NewLine => self.composer.insert("\n"),
@@ -523,7 +537,7 @@ impl App {
             Key::Backspace => self.composer.backspace(),
             Key::Delete => self.composer.delete(),
             // On an empty composer, ← opens the chats to switch to (`/resume`'s list), as a sidebar would.
-            Key::Left if self.composer.is_empty() && !self.running() => {
+            Key::Left if !self.wishes && self.composer.is_empty() && !self.running() => {
                 return self.run(commands::Slash::Resume, String::new());
             }
             Key::Left => self.composer.left(),
@@ -538,6 +552,10 @@ impl App {
             Key::CtrlK => self.composer.delete_to_line_end(),
             Key::CtrlW => self.composer.delete_word(),
             Key::Esc => return self.stop(width),
+            Key::CtrlC if self.wishes && (!self.images.is_empty() || !self.composer.is_empty()) => {
+                self.composer.clear();
+                self.images.clear();
+            }
             Key::CtrlC if self.running() => return self.stop(width),
             Key::CtrlC if !self.composer.is_empty() => self.composer.clear(),
             Key::CtrlC if self.quit_armed => self.quit = true,
@@ -558,7 +576,9 @@ impl App {
 
     /// ⏎: a slash command runs; a prompt starts a turn. While an answer streams, the text stays in the composer.
     fn send(&mut self, width: usize, now_ms: u64) -> Option<Command> {
-        if let Some(parsed) = commands::parse(self.composer.text()) {
+        if !self.wishes
+            && let Some(parsed) = commands::parse(self.composer.text())
+        {
             // A side question doesn't wait for the turn: it is asked beside it.
             if self.running() && !matches!(parsed, Ok((commands::Slash::Btw, _))) {
                 return None;
@@ -574,13 +594,14 @@ impl App {
             };
         }
         // `!cmd` typed or pasted whole: the person's own command, in this folder.
-        if let Some(command) = self
-            .composer
-            .text()
-            .trim()
-            .strip_prefix('!')
-            .map(str::trim)
-            .filter(|c| !c.is_empty())
+        if !self.wishes
+            && let Some(command) = self
+                .composer
+                .text()
+                .trim()
+                .strip_prefix('!')
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
         {
             if self.running() {
                 return None;
@@ -589,13 +610,34 @@ impl App {
             self.composer.take();
             return Some(self.run_shell(command));
         }
-        let prompt = self.composer.take()?;
-        // While a turn runs, a prompt waits its turn.
-        if self.running() {
-            self.queued.push(prompt);
+        if self.wishes
+            && (self.composer.text().contains("[Attachment failed]")
+                || self.images.iter().enumerate().any(|(i, file)| {
+                    file["pdf"] == true && !self.composer.text().contains(&attachment_label(i + 1, file))
+                })
+                || (self.composer.text().contains("[PDF #")
+                    && !self.images.iter().enumerate().any(|(i, file)| {
+                        file["pdf"] == true && self.composer.text().contains(&attachment_label(i + 1, file))
+                    })))
+        {
+            self.history.extend(view::notice(
+                &self.theme,
+                "Attachment missing. Press Ctrl+C to clear the draft, then paste the files again.",
+                width,
+            ));
             return None;
         }
-        self.submit(prompt, width, now_ms)
+        let prompt = self.composer.take()?;
+        let images = std::mem::take(&mut self.images);
+        if self.wishes && images.iter().any(|file| file["pdf"] == true) {
+            self.model = "Offline · reopen for coding".into();
+        }
+        // While a turn runs, a prompt waits its turn.
+        if self.running() {
+            self.queued.push((prompt, images));
+            return None;
+        }
+        self.submit(prompt, images, width, now_ms)
     }
 
     /// Run the person's command; in chat its output goes with the next prompt, in agent mode into the agent's
@@ -609,12 +651,12 @@ impl App {
     }
 
     /// Start a turn with `prompt` in the current mode.
-    fn submit(&mut self, prompt: String, width: usize, now_ms: u64) -> Option<Command> {
+    fn submit(&mut self, prompt: String, images: Vec<Value>, width: usize, now_ms: u64) -> Option<Command> {
         // The images still named in the prompt go with it.
-        let images: Vec<Value> = std::mem::take(&mut self.images)
+        let images: Vec<Value> = images
             .into_iter()
             .enumerate()
-            .filter(|(index, _)| prompt.contains(&image_label(index + 1)))
+            .filter(|(index, file)| prompt.contains(&attachment_label(index + 1, file)))
             .map(|(_, image)| image)
             .collect();
         self.history.extend(view::prompt_cell(&self.theme, &prompt, width));
@@ -648,6 +690,14 @@ impl App {
     /// esc: the answer so far stays, marked as stopped; what still arrives for it is dropped. An agent stops at once:
     /// its stream closes and no further tool runs.
     fn stop(&mut self, width: usize) -> Option<Command> {
+        if self.wishes && self.running() {
+            self.history.extend(view::notice(
+                &self.theme,
+                "Stopping this wave. Queued wishes will continue.",
+                width,
+            ));
+            return Some(Command::Stop);
+        }
         let mut turn = self.turn.take()?;
         self.approval = None;
         let (lines, _) = turn.answer.take(&self.theme, width, true);
@@ -659,7 +709,15 @@ impl App {
         self.history.extend(view::stop_cell(&self.theme, note));
         // What was waiting goes back to the composer, to send again or change.
         if !self.queued.is_empty() {
-            let waiting = std::mem::take(&mut self.queued).join("\n");
+            let mut prompts = Vec::new();
+            for (mut prompt, images) in self.queued.drain(..) {
+                for index in (1..=images.len()).rev() {
+                    prompt = prompt.replace(&image_label(index), &image_label(self.images.len() + index));
+                }
+                self.images.extend(images);
+                prompts.push(prompt);
+            }
+            let waiting = prompts.join("\n");
             let draft = self.composer.text().to_string();
             self.composer.clear();
             self.composer.insert(&if draft.is_empty() {
@@ -690,10 +748,14 @@ impl App {
             TurnEvent::Tool(_) | TurnEvent::Task { .. } | TurnEvent::Finished(_) => {}
             TurnEvent::Files(files) => self.files = Some(files),
             TurnEvent::Image(Ok(image)) => {
+                let label = attachment_label(self.images.len() + 1, &image);
                 self.images.push(image);
-                self.composer.insert(&format!("{} ", image_label(self.images.len())));
+                self.composer.insert(&format!("{label} "));
             }
             TurnEvent::Image(Err(error)) => {
+                if self.wishes {
+                    self.composer.insert("[Attachment failed] ");
+                }
                 self.history
                     .extend(view::error_cell(&self.theme, &CliError::new(error), width));
             }
@@ -744,8 +806,8 @@ impl App {
         }
         // A turn ended: the next waiting prompt goes.
         if !self.running() && !self.queued.is_empty() {
-            let next = self.queued.remove(0);
-            return self.submit(next, width, now_ms);
+            let (next, images) = self.queued.remove(0);
+            return self.submit(next, images, width, now_ms);
         }
         None
     }
@@ -782,7 +844,7 @@ impl App {
                     &self.theme,
                     &[
                         s(&message, "model").map(String::from),
-                        Some(usd(n(&message, "costUsd"))),
+                        (!self.wishes).then(|| usd(n(&message, "costUsd"))),
                         Some(view::elapsed(now_ms.saturating_sub(turn.started_ms))),
                     ],
                 ));
@@ -804,7 +866,7 @@ impl App {
 
     /// The mark shows on a fresh session, unless a list takes its place.
     fn mark_shown(&self) -> bool {
-        self.fresh && self.list.is_none() && self.theme.style.unicode
+        !self.wishes && self.fresh && self.list.is_none() && self.theme.style.unicode
     }
 
     /// Whether the mark is turning or fading, so frames should come often.
@@ -829,7 +891,9 @@ impl App {
         if let Some(turn) = &self.turn {
             live.push(String::new());
             // Before the first word the model is thinking; then it is writing.
-            let word = if turn.answer.text.is_empty() {
+            let word = if self.wishes {
+                "Working…"
+            } else if turn.answer.text.is_empty() {
                 "Thinking…"
             } else {
                 "Writing…"
@@ -840,7 +904,7 @@ impl App {
                 now_ms.saturating_sub(turn.started_ms),
             ));
         }
-        for waiting in &self.queued {
+        for (waiting, _) in &self.queued {
             let line = format!(
                 "  {} {}",
                 self.theme.style.dim("↳ queued:"),
@@ -952,6 +1016,8 @@ impl App {
             };
         }
         let placeholder = match (self.suggestion.as_deref(), self.mode) {
+            _ if self.wishes && self.running() => "Queue another wish",
+            _ if self.wishes => "What would you like to do?",
             _ if self.shell => "Run a command in this folder, without asking",
             (Some(suggestion), _) => suggestion,
             (None, Mode::Chat) => "Ask anything",
@@ -976,6 +1042,7 @@ impl App {
         } else {
             let hint = match (self.quit_armed, self.composer.is_empty(), self.suggestion.is_some()) {
                 (true, _, _) => Hint::Quit,
+                _ if self.wishes => Hint::None,
                 _ if self.shell => Hint::Shell,
                 (false, true, true) => Hint::Suggestion,
                 (false, true, false) => Hint::Shortcuts,
@@ -1201,6 +1268,29 @@ mod tests {
         let next = app.event(1, TurnEvent::Done(Ok(done)), 40, 10);
         assert!(matches!(next, Some(Command::Send { turn: 2, prompt, .. }) if prompt == "two"));
         assert!(app.running());
+    }
+
+    #[test]
+    fn each_queued_wish_keeps_its_files_after_failure() {
+        let mut app = app();
+        app.wishes = true;
+        typed(&mut app, "one");
+        app.key(Key::Enter, 80, 0);
+        for id in [1, 2, 3] {
+            app.event(0, TurnEvent::Image(Ok(json!({"pdf":true,"id":id}))), 80, 1);
+            app.event(0, TurnEvent::Image(Ok(json!({"id":id}))), 80, 1);
+            typed(&mut app, "compare");
+            if id != 3 {
+                assert_eq!(app.key(Key::Enter, 80, 1), None);
+            }
+        }
+        for id in [1, 2] {
+            let next = app.event(id, TurnEvent::Done(Err(CliError::new("failed"))), 80, 2);
+            assert!(
+                matches!(next, Some(Command::Send { images, .. }) if images == [json!({"pdf":true,"id":id}), json!({"id":id})])
+            );
+        }
+        assert_eq!(app.composer.text(), "[PDF #1] [Image #2] compare");
     }
 
     #[test]

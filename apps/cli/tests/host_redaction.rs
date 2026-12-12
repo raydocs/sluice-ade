@@ -197,7 +197,7 @@ fn a_write_is_refused_and_not_sent_when_the_host_cannot_redact() {
 
 /// `nexus mcp`'s `writeConnector`, as an agent's MCP client calls it, with and without the field.
 fn connector_write(dir: &Path, config_path: &Path) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_nexus"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sluice"))
         .arg("mcp")
         .current_dir(dir)
         .env("NEXUS_CONFIG", config_path)

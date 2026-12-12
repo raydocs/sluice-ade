@@ -46,6 +46,7 @@ yaml_serde.workspace = true
 sha2.workspace = true
 hex.workspace = true
 uuid.workspace = true
+tempfile = "=3.27.0"
 time.workspace = true
 rand.workspace = true
 crossterm.workspace = true

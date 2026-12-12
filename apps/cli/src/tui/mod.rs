@@ -32,6 +32,7 @@ mod suggest;
 mod terminal;
 mod turn;
 mod view;
+pub(crate) mod wish;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -82,7 +83,7 @@ pub fn run(
     let off = |name: &str| ctx.var(name).is_some_and(|value| !value.is_empty() && value != "0");
     let suggestions =
         !off("NEXUS_NO_SUGGESTIONS") && config.extra.get("suggestions").and_then(Value::as_bool) != Some(false);
-    session(ctx, style, gateway, identity, budget, suggestions).map_err(|error| {
+    session(ctx, style, Some(gateway), identity, budget, suggestions).map_err(|error| {
         Error::Cli(CliError::new(format!(
             "The session could not use this terminal: {error}"
         )))
@@ -93,7 +94,7 @@ pub fn run(
 fn session(
     ctx: &Context,
     style: &Style,
-    gateway: Gateway,
+    gateway: Option<Gateway>,
     identity: &[Option<String>],
     budget: Option<String>,
     suggestions: bool,
@@ -101,14 +102,27 @@ fn session(
     let raw = terminal::Raw::enter()?;
     let mut theme = Theme::new(style.clone(), terminal::background());
     theme.aspect = terminal::aspect();
-    let mut header = view::header(&theme, VERSION, identity);
-    header.extend(view::tip(
-        &theme,
-        "Every answer goes through Nexus Gateway. `nexus models pick` sets the model a new session uses.",
-    ));
-    let model = gateway.model.clone().unwrap_or_else(|| "default model".into());
+    let (header, model) = if let Some(gateway) = &gateway {
+        let mut header = view::header(&theme, VERSION, identity);
+        header.extend(view::tip(
+            &theme,
+            "Every answer goes through Nexus Gateway. `nexus models pick` sets the model a new session uses.",
+        ));
+        (header, gateway.model.clone().unwrap_or_else(|| "default model".into()))
+    } else {
+        (
+            vec![
+                format!("  {}  v{VERSION}", style.accent("Sluice · Wishes")),
+                "  One writer · independent read-only review · ChatGPT login only".into(),
+                "  Paste PDF and screenshot paths separately for offline comparison.".into(),
+                "  Enter queues a wish. Ctrl+V pastes an image. Ctrl+D exits when idle.".into(),
+            ],
+            wish::MODEL.to_string(),
+        )
+    };
     let mut app = App::new(theme, model, budget, header);
-    app.requested = gateway.model.clone();
+    app.wishes = gateway.is_none();
+    app.requested = gateway.as_ref().and_then(|g| g.model.clone());
     app.suggestions = suggestions;
     let unknown = || "unknown".to_string();
     app.about = vec![
@@ -121,7 +135,10 @@ fn session(
             "Signed in as".into(),
             identity.get(1).cloned().flatten().unwrap_or_else(unknown),
         ),
-        ("Gateway".into(), gateway.url.clone()),
+        (
+            "Gateway".into(),
+            gateway.as_ref().map(|g| g.url.clone()).unwrap_or_default(),
+        ),
     ];
     let (events, received) = mpsc::channel();
     let mut screen = terminal::Screen::default();
@@ -137,7 +154,9 @@ fn session(
     // The agent's conversation, and how to steer its running turn (its answers to approvals, and esc).
     let workspace = std::fs::canonicalize(&ctx.cwd).unwrap_or_else(|_| ctx.cwd.clone());
     // `nexus` in the agent's commands, and in the person's own (`!`), is this CLI.
-    if let Some(folder) = ctx.config_path.parent() {
+    if gateway.is_some()
+        && let Some(folder) = ctx.config_path.parent()
+    {
         agent::tools::link_this_cli(folder);
     }
     let history: Arc<Mutex<Vec<Value>>> = Arc::default();
@@ -153,189 +172,195 @@ fn session(
     let terminal_memory = |session_id: Option<&str>| {
         agent::memory::load(agent::prompt::Host::Terminal, &workspace, session_id, &ctx.env_fn())
     };
-    let handle = |command: Command, steering: &mut Option<(mpsc::Sender<Decision>, Arc<AtomicBool>)>| match command {
-        Command::Send {
-            turn,
-            prompt,
-            suggest,
-            model,
-            session,
-            images,
-        } => {
-            // Mentioned files' text after the prompt.
-            let paths = mentions::mentioned(&prompt, &workspace);
-            let (mut content, notes) = mentions::attach(&prompt, &paths, &workspace);
-            // Commands the person ran since their last chat prompt (`!`), after the files.
-            if let Ok(mut carried) = carried.lock() {
-                content.extend(carried.drain(..));
-            }
-            for note in notes {
-                let _ = events.send((0, turn::TurnEvent::Note(note)));
-            }
-            let gateway = Gateway {
+    let mut wishes = wish::Queue::default();
+    let mut handle = |command: Command, steering: &mut Option<(mpsc::Sender<Decision>, Arc<AtomicBool>)>| {
+        let Some(gateway) = &gateway else {
+            return wishes.handle(command, &workspace, &events);
+        };
+        match command {
+            Command::Send {
+                turn,
+                prompt,
+                suggest,
                 model,
-                ..gateway.clone()
-            };
-            turn::spawn(gateway, session, content, images, suggest, turn, events.clone());
-        }
-        Command::Agent {
-            turn,
-            prompt,
-            model,
-            images,
-        } => {
-            let (decide, decisions) = mpsc::channel();
-            let stop = Arc::new(AtomicBool::new(false));
-            *steering = Some((decide, stop.clone()));
-            let model = model.unwrap_or_else(|| "nexus/auto".into());
-            let control = agent::Control { decisions, stop };
-            let id = conversation
-                .borrow_mut()
-                .get_or_insert_with(agent::sessions::new_id)
-                .clone();
-            let work = agent::Work {
-                gateway: gateway.clone(),
-                model,
-                workspace: workspace.clone(),
-                host: agent::prompt::Host::Terminal,
-                memory: terminal_memory(Some(&id)).map(Arc::new),
-                history: history.clone(),
-                mcp: None,
-            };
-            agent::spawn(work, prompt, images, turn, events.clone(), control);
-        }
-        Command::Decide(decision) => {
-            if let Some((decide, _)) = steering {
-                let _ = decide.send(decision);
-            }
-        }
-        Command::Stop => {
-            if let Some((_, stop)) = steering {
-                stop.store(true, Ordering::Relaxed);
-            }
-        }
-        Command::Reset => {
-            if let Ok(mut history) = history.lock() {
-                history.clear();
-            }
-            // The old conversation stays saved, for /resume.
-            conversation.replace(None);
-            subagents.borrow_mut().clear();
-        }
-        Command::Load(turn::Load::Sessions { current, .. }) => {
-            let saved = agent::sessions::list(&ctx.config_path, &workspace);
-            let folder = workspace.file_name().map_or_else(
-                || workspace.display().to_string(),
-                |name| name.to_string_lossy().to_string(),
-            );
-            let saved = turn::saved_items(&saved, conversation.borrow().as_deref(), &folder);
-            turn::load(gateway.clone(), turn::Load::Sessions { current, saved }, events.clone());
-        }
-        Command::Load(load) => turn::load(gateway.clone(), load, events.clone()),
-        Command::ShowMain => {
-            let messages = history.lock().map(|history| history.clone()).unwrap_or_default();
-            let _ = events.send((0, turn::TurnEvent::MainView(messages)));
-        }
-        Command::Btw {
-            question,
-            agent: for_agent,
-            session,
-            model,
-            earlier,
-        } => {
-            let context = if for_agent {
-                let memory = terminal_memory(conversation.borrow().as_deref());
-                let told = agent::system_prompt(&workspace, agent::prompt::Host::Terminal, None, memory.as_ref());
-                let mut messages = vec![serde_json::json!({ "role": "system", "content": told })];
-                messages.extend(history.lock().map(|history| history.clone()).unwrap_or_default());
-                side::Context::Agent {
-                    messages,
-                    tools: agent::specs(None, memory.as_ref()),
+                session,
+                images,
+            } => {
+                // Mentioned files' text after the prompt.
+                let paths = mentions::mentioned(&prompt, &workspace);
+                let (mut content, notes) = mentions::attach(&prompt, &paths, &workspace);
+                // Commands the person ran since their last chat prompt (`!`), after the files.
+                if let Ok(mut carried) = carried.lock() {
+                    content.extend(carried.drain(..));
                 }
-            } else {
-                side::Context::Chat(session)
-            };
-            let model = model.unwrap_or_else(|| "nexus/auto".into());
-            side::ask(gateway.clone(), model, context, earlier, question, events.clone());
-        }
-        // The conversation already open: nothing to switch.
-        Command::OpenAgent(id) if conversation.borrow().as_deref() == Some(id.as_str()) => {}
-        Command::OpenAgent(id) => {
-            let opened = agent::sessions::load(&ctx.config_path, &id).map(|messages| {
-                if let Ok(mut history) = history.lock() {
-                    *history = messages.clone();
+                for note in notes {
+                    let _ = events.send((0, turn::TurnEvent::Note(note)));
                 }
-                conversation.replace(Some(id.clone()));
-                let agents = agent::sessions::load_agents(&ctx.config_path, &id);
-                subagents.replace(agents.clone());
-                (agent::sessions::title(&messages), messages, agents)
-            });
-            let _ = events.send((0, turn::TurnEvent::AgentOpened(opened)));
-        }
-        Command::Diff => {
-            let (workspace, events) = (workspace.clone(), events.clone());
-            std::thread::spawn(move || {
-                let _ = events.send((0, turn::TurnEvent::Diff(git_diff(&workspace))));
-            });
-        }
-        Command::Shell { command, for_agent } => {
-            let (workspace, events) = (workspace.clone(), events.clone());
-            let (history, carried) = (history.clone(), carried.clone());
-            std::thread::spawn(move || {
-                let action = match agent::tools::run_command(&workspace, &command, agent::tools::COMMAND_TIMEOUT) {
-                    Ok((exit, output)) => agent::tools::Action::Ran {
-                        command: command.clone(),
-                        exit,
-                        output,
-                    },
-                    Err(error) => agent::tools::Action::Failed {
-                        what: format!("run {command}"),
-                        error,
-                    },
+                let gateway = Gateway {
+                    model,
+                    ..gateway.clone()
                 };
-                // What the person ran joins the conversation: the agent's now, or the next chat prompt.
-                if let agent::tools::Action::Ran { exit, output, .. } = &action {
-                    let block = mentions::terminal_block(&command, *exit, output);
-                    if for_agent {
-                        if let Ok(mut history) = history.lock() {
-                            let content = format!("I ran this in my terminal:{block}");
-                            history.push(serde_json::json!({ "role": "user", "content": content }));
-                        }
-                    } else if let Ok(mut carried) = carried.lock() {
-                        carried.push(block);
-                    }
+                turn::spawn(gateway, session, content, images, suggest, turn, events.clone());
+            }
+            Command::Agent {
+                turn,
+                prompt,
+                model,
+                images,
+            } => {
+                let (decide, decisions) = mpsc::channel();
+                let stop = Arc::new(AtomicBool::new(false));
+                *steering = Some((decide, stop.clone()));
+                let model = model.unwrap_or_else(|| "nexus/auto".into());
+                let control = agent::Control { decisions, stop };
+                let id = conversation
+                    .borrow_mut()
+                    .get_or_insert_with(agent::sessions::new_id)
+                    .clone();
+                let work = agent::Work {
+                    gateway: gateway.clone(),
+                    model,
+                    workspace: workspace.clone(),
+                    host: agent::prompt::Host::Terminal,
+                    memory: terminal_memory(Some(&id)).map(Arc::new),
+                    history: history.clone(),
+                    mcp: None,
+                };
+                agent::spawn(work, prompt, images, turn, events.clone(), control);
+            }
+            Command::Decide(decision) => {
+                if let Some((decide, _)) = steering {
+                    let _ = decide.send(decision);
                 }
-                let _ = events.send((0, turn::TurnEvent::Shell(action)));
-            });
+            }
+            Command::Stop => {
+                if let Some((_, stop)) = steering {
+                    stop.store(true, Ordering::Relaxed);
+                }
+            }
+            Command::Reset => {
+                if let Ok(mut history) = history.lock() {
+                    history.clear();
+                }
+                // The old conversation stays saved, for /resume.
+                conversation.replace(None);
+                subagents.borrow_mut().clear();
+            }
+            Command::Load(turn::Load::Sessions { current, .. }) => {
+                let saved = agent::sessions::list(&ctx.config_path, &workspace);
+                let folder = workspace.file_name().map_or_else(
+                    || workspace.display().to_string(),
+                    |name| name.to_string_lossy().to_string(),
+                );
+                let saved = turn::saved_items(&saved, conversation.borrow().as_deref(), &folder);
+                turn::load(gateway.clone(), turn::Load::Sessions { current, saved }, events.clone());
+            }
+            Command::Load(load) => turn::load(gateway.clone(), load, events.clone()),
+            Command::ShowMain => {
+                let messages = history.lock().map(|history| history.clone()).unwrap_or_default();
+                let _ = events.send((0, turn::TurnEvent::MainView(messages)));
+            }
+            Command::Btw {
+                question,
+                agent: for_agent,
+                session,
+                model,
+                earlier,
+            } => {
+                let context = if for_agent {
+                    let memory = terminal_memory(conversation.borrow().as_deref());
+                    let told = agent::system_prompt(&workspace, agent::prompt::Host::Terminal, None, memory.as_ref());
+                    let mut messages = vec![serde_json::json!({ "role": "system", "content": told })];
+                    messages.extend(history.lock().map(|history| history.clone()).unwrap_or_default());
+                    side::Context::Agent {
+                        messages,
+                        tools: agent::specs(None, memory.as_ref()),
+                    }
+                } else {
+                    side::Context::Chat(session)
+                };
+                let model = model.unwrap_or_else(|| "nexus/auto".into());
+                side::ask(gateway.clone(), model, context, earlier, question, events.clone());
+            }
+            // The conversation already open: nothing to switch.
+            Command::OpenAgent(id) if conversation.borrow().as_deref() == Some(id.as_str()) => {}
+            Command::OpenAgent(id) => {
+                let opened = agent::sessions::load(&ctx.config_path, &id).map(|messages| {
+                    if let Ok(mut history) = history.lock() {
+                        *history = messages.clone();
+                    }
+                    conversation.replace(Some(id.clone()));
+                    let agents = agent::sessions::load_agents(&ctx.config_path, &id);
+                    subagents.replace(agents.clone());
+                    (agent::sessions::title(&messages), messages, agents)
+                });
+                let _ = events.send((0, turn::TurnEvent::AgentOpened(opened)));
+            }
+            Command::Diff => {
+                let (workspace, events) = (workspace.clone(), events.clone());
+                std::thread::spawn(move || {
+                    let _ = events.send((0, turn::TurnEvent::Diff(git_diff(&workspace))));
+                });
+            }
+            Command::Shell { command, for_agent } => {
+                let (workspace, events) = (workspace.clone(), events.clone());
+                let (history, carried) = (history.clone(), carried.clone());
+                std::thread::spawn(move || {
+                    let action = match agent::tools::run_command(&workspace, &command, agent::tools::COMMAND_TIMEOUT) {
+                        Ok((exit, output)) => agent::tools::Action::Ran {
+                            command: command.clone(),
+                            exit,
+                            output,
+                        },
+                        Err(error) => agent::tools::Action::Failed {
+                            what: format!("run {command}"),
+                            error,
+                        },
+                    };
+                    // What the person ran joins the conversation: the agent's now, or the next chat prompt.
+                    if let agent::tools::Action::Ran { exit, output, .. } = &action {
+                        let block = mentions::terminal_block(&command, *exit, output);
+                        if for_agent {
+                            if let Ok(mut history) = history.lock() {
+                                let content = format!("I ran this in my terminal:{block}");
+                                history.push(serde_json::json!({ "role": "user", "content": content }));
+                            }
+                        } else if let Ok(mut carried) = carried.lock() {
+                            carried.push(block);
+                        }
+                    }
+                    let _ = events.send((0, turn::TurnEvent::Shell(action)));
+                });
+            }
+            Command::Compact { model } => {
+                let work = agent::Work {
+                    gateway: gateway.clone(),
+                    model: model.unwrap_or_else(|| "nexus/auto".into()),
+                    workspace: workspace.clone(),
+                    host: agent::prompt::Host::Terminal,
+                    memory: terminal_memory(conversation.borrow().as_deref()).map(Arc::new),
+                    history: history.clone(),
+                    mcp: None,
+                };
+                let events = events.clone();
+                std::thread::spawn(move || {
+                    let _ = events.send((0, turn::TurnEvent::Compacted(agent::compact(&work))));
+                });
+            }
+            Command::ListFiles => {
+                let (workspace, events) = (workspace.clone(), events.clone());
+                std::thread::spawn(move || {
+                    let _ = events.send((0, turn::TurnEvent::Files(mentions::list(&workspace))));
+                });
+            }
+            Command::PasteImage => {
+                let events = events.clone();
+                std::thread::spawn(move || {
+                    let _ = events.send((0, turn::TurnEvent::Image(clipboard::image())));
+                });
+            }
+            Command::SaveSuggestions(on) => save_suggestions(ctx, on),
         }
-        Command::Compact { model } => {
-            let work = agent::Work {
-                gateway: gateway.clone(),
-                model: model.unwrap_or_else(|| "nexus/auto".into()),
-                workspace: workspace.clone(),
-                host: agent::prompt::Host::Terminal,
-                memory: terminal_memory(conversation.borrow().as_deref()).map(Arc::new),
-                history: history.clone(),
-                mcp: None,
-            };
-            let events = events.clone();
-            std::thread::spawn(move || {
-                let _ = events.send((0, turn::TurnEvent::Compacted(agent::compact(&work))));
-            });
-        }
-        Command::ListFiles => {
-            let (workspace, events) = (workspace.clone(), events.clone());
-            std::thread::spawn(move || {
-                let _ = events.send((0, turn::TurnEvent::Files(mentions::list(&workspace))));
-            });
-        }
-        Command::PasteImage => {
-            let events = events.clone();
-            std::thread::spawn(move || {
-                let _ = events.send((0, turn::TurnEvent::Image(clipboard::image())));
-            });
-        }
-        Command::SaveSuggestions(on) => save_suggestions(ctx, on),
     };
 
     let mut dirty = true;
@@ -418,7 +443,11 @@ fn session(
         let key = match crossterm::event::read()? {
             Event::Key(event) => key_of(&event),
             // A pasted path to an image is that image.
-            Event::Paste(text) => match clipboard::image_file(&text) {
+            Event::Paste(text) => match if app.wishes {
+                wish::attachment(&text)
+            } else {
+                clipboard::image_file(&text)
+            } {
                 Some(image) => {
                     app.event(0, turn::TurnEvent::Image(image), width(), now());
                     dirty = true;

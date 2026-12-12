@@ -25,8 +25,8 @@ async fn mock_models() -> Response {
     Json(json!({
         "object": "list",
         "data": [
-            { "id": "claude-sonnet-4-6", "owned_by": "anthropic", "name": "Claude Sonnet 4.6" },
-            { "id": "gpt-5.4", "owned_by": "openai", "name": "GPT-5.4" }
+            { "id": "claude-sonnet-4-6", "owned_by": "relay", "display_name": "Claude Sonnet 4.6" },
+            { "id": "gpt-5.4", "owned_by": "relay", "name": "GPT-5.4" }
         ]
     }))
     .into_response()
@@ -240,6 +240,11 @@ async fn end_to_end_gateway_privacy_chat_and_permissions() {
     // 2. Models, Providers, Agent Access + ETag PUT, Agent Sessions
     let models = authed.get(nexus_client::models::ALL).await.expect("models");
     assert!(models["data"].as_array().expect("models array").len() >= 2);
+    assert_eq!(models["data"][0]["name"], "Claude Sonnet 4.6");
+    assert_eq!(models["data"][1]["default_for"], json!(["codex"]));
+    let claude = authed.get("/v1/anthropic/v1/models").await.expect("Claude catalog");
+    assert_eq!(claude["data"].as_array().unwrap().len(), 1);
+    assert_eq!(claude["data"][0]["id"], "claude-sonnet-4-6");
 
     let providers = authed.get(nexus_client::providers::PROVIDERS).await.expect("providers");
     assert_eq!(providers["data"][0]["id"], "anthropic");

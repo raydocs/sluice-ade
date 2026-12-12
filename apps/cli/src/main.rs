@@ -43,6 +43,10 @@ fn main() {
             .filter(|columns| *columns > 0),
         picker: stdin_tty && stdout_tty,
     };
+    // Local wishes never read Gateway credentials or send notices, even on failure.
+    if argv.first().is_some_and(|arg| arg == "wish") {
+        std::process::exit(run_cli(&argv, &context));
+    }
     // The usage signals go from the binary only, each on its own thread; no command waits for one.
     nexus_cli::usage_signals::enable();
     // Completion, the agent protocol and flags alone stay local and instant: they read no config and send nothing.

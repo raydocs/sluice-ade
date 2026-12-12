@@ -96,6 +96,9 @@ impl Cmd<'_> {
 }
 
 pub fn run_cli(argv: &[String], ctx: &Context) -> i32 {
+    if argv.first().is_some_and(|arg| arg == "wish") {
+        return crate::tui::wish::run(&argv[1..], ctx);
+    }
     // Hidden: the shell-completion helper `nexus completion <shell>` installs the glue that calls this.
     // It walks the local command catalog only — no config, no Gateway, no sign-in — so it runs first.
     // Hidden: the agent with no screen, for programs (the desktop's Code workbench): JSON lines on stdin and stdout.

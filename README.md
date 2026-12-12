@@ -35,6 +35,8 @@ This repository holds the native desktop app (`sluice-desktop` / `Sluice.app` / 
 
 ## Quick Start
 
+Use [the wish composer](docs/wishes.md) for offline PDF comparisons or a coding request with independent review.
+
 Build the fast binaries (`sluice`, `sluice-desktop`, `sluice-desktop-helper`, and `sluice-bridge`) from the repository root:
 
 ```sh

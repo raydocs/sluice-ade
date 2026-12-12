@@ -709,7 +709,7 @@ mod tests {
 
     #[test]
     fn the_update_check_and_the_download_send_the_version_and_the_platform() {
-        let expected = format!("nexus-cli/{} ({})", env!("NEXUS_CLI_VERSION"), target());
+        let expected = format!("sluice-cli/{} ({})", env!("NEXUS_CLI_VERSION"), target());
         assert_eq!(user_agent(), expected);
         let (base, served) = answer_once(404, "{}");
         let _ = fetch_published(&base, Duration::from_secs(5));
