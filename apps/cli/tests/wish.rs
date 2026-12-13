@@ -5,6 +5,124 @@ use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
 #[test]
+fn interrupted_wish_never_replays_and_continues_only_the_named_writer() -> std::io::Result<()> {
+    let home = tempfile::tempdir()?;
+    let root = home.path();
+    let a = root.join("first");
+    let b = root.join("second");
+    fs::create_dir(&a)?;
+    fs::create_dir(&b)?;
+    let bin = root.join("codex");
+    fs::write(
+        &bin,
+        r##"#!/bin/sh
+set -eu
+if test "$1" = login; then echo 'Logged in using ChatGPT'; exit; fi
+cat > input
+case "$*" in
+  *read-only*)
+    case "$*" in *--ephemeral*) ;; *) exit 9;; esac
+    node --test check.js >/dev/null
+    echo '{"type":"item.completed","item":{"type":"command_execution","command":"node --test check.js","exit_code":0,"aggregated_output":"passed"}}';;
+  *workspace-write*)
+    echo '{"type":"thread.started","thread_id":"11111111-1111-4111-8111-111111111111"}'
+    case "$*" in
+      *'resume 11111111-1111-4111-8111-111111111111 -')
+        grep -q 'check existing edits' input
+        ! grep -q 'first request' input
+        echo continued >> calls;;
+      *) echo sent >> calls; echo 'require("assert").ok(true)' > check.js; sleep 10;;
+    esac;;
+  *) exit 8;;
+esac
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"PASS"}}'
+echo '{"type":"turn.completed"}'
+"##,
+    )?;
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o700))?;
+    let command = |dir: &std::path::Path| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_sluice"));
+        cmd.current_dir(dir)
+            .env_clear()
+            .env("HOME", root)
+            .env("PATH", std::env::var_os("PATH").expect("PATH"))
+            .env("NEXUS_CODEX_BIN", &bin)
+            .arg("wish");
+        cmd
+    };
+    let enabled = command(&a).arg("/persist on").output()?;
+    assert!(enabled.status.success());
+    let list = command(&b).arg("--sessions").output()?;
+    let listing = String::from_utf8_lossy(&list.stdout);
+    let id = listing.split_whitespace().next().expect("local session");
+    let mut child = command(&a)
+        .arg("first request")
+        .stdout(std::process::Stdio::null())
+        .spawn()?;
+    let checkpoint = fs::read_dir(root.join(".sluice/agent-sessions/wishes"))?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|s| s == "json"))
+        .expect("checkpoint");
+    for _ in 0..500 {
+        if a.join("check.js").exists() && fs::read_to_string(&checkpoint)?.contains("11111111-") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(a.join("check.js").exists());
+    let busy = command(&a).arg("duplicate").output()?;
+    assert!(!busy.status.success() && String::from_utf8_lossy(&busy.stderr).contains("already open"));
+    child.kill()?;
+    child.wait()?;
+    let status = command(&b).args(["--resume", id, "/status"]).output()?;
+    let text = String::from_utf8_lossy(&status.stdout);
+    assert!(
+        text.contains("Outcome unknown") && text.contains("11111111-") && !text.contains("first request"),
+        "{text}"
+    );
+    for prompt in [
+        "/resume",
+        "/resolve 2",
+        "first request",
+        "/continue check existing edits",
+    ] {
+        assert!(!command(&a).arg(prompt).output()?.status.success());
+    }
+    assert!(
+        !command(&b)
+            .arg("/continue check existing edits")
+            .output()?
+            .status
+            .success()
+    );
+    assert!(!b.join("input").exists());
+    assert!(command(&a).arg("/resolve 1").output()?.status.success());
+    assert_eq!(fs::read_to_string(a.join("calls"))?, "sent\n");
+    assert!(command(&a).arg("/verify existing changes").output()?.status.success());
+    assert_eq!(fs::read_to_string(a.join("calls"))?, "sent\n");
+    let result = command(&b)
+        .args(["--resume", id, "/continue check existing edits"])
+        .output()?;
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert_eq!(fs::read_to_string(a.join("calls"))?, "sent\ncontinued\n");
+    let done = command(&a).arg("/status").output()?;
+    assert!(String::from_utf8_lossy(&done.stdout).contains("Wave 3 · completed"));
+    assert!(!command(&a).arg("/resume").output()?.status.success());
+    fs::write(a.join("data.txt"), "from first")?;
+    fs::write(b.join("data.txt"), "from second")?;
+    let doc = command(&b)
+        .args(["--resume", id, "--file", "data.txt", "/find first"])
+        .output()?;
+    assert!(String::from_utf8_lossy(&doc.stdout).contains("from first"));
+    fs::rename(&a, root.join("original"))?;
+    fs::create_dir(&a)?;
+    let replaced = command(&b).args(["--resume", id, "/status"]).output()?;
+    assert!(!replaced.status.success() && String::from_utf8_lossy(&replaced.stderr).contains("identity changed"));
+    Ok(())
+}
+
+#[test]
 fn wish_requires_chatgpt_and_rechecks_the_repair() -> std::io::Result<()> {
     let dir = tempfile::tempdir()?;
     let cwd = dir.path();
@@ -131,7 +249,11 @@ exit 1
     assert!(!cwd.join("consulted").exists() && !cwd.join("received").exists());
     let failure = run("claude.ai")?;
     assert!(!failure.status.success());
+    assert!(String::from_utf8_lossy(&failure.stderr).contains("Outcome unknown"));
     assert!(fs::read_to_string(cwd.join("consulted"))?.ends_with("Fix rounding"));
+    fs::remove_file(cwd.join("consulted"))?;
+    assert!(!run("claude.ai")?.status.success());
+    assert!(!cwd.join("consulted").exists());
     assert!(fs::read_to_string(cwd.join("received"))?.contains("try the boundary"));
     Ok(())
 }
@@ -252,7 +374,7 @@ echo '{"type":"turn.completed"}'
         .status
         .success()
     );
-    let run = |prompt| {
+    let run = |prompt: &str| {
         Command::new(env!("CARGO_BIN_EXE_sluice"))
             .current_dir(&root)
             .env_clear()
@@ -273,6 +395,16 @@ echo '{"type":"turn.completed"}'
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success() && stderr.contains(error), "{prompt}: {stderr}");
         assert!(git(&["status", "--porcelain"])?.stdout.is_empty());
+        if stderr.contains("Outcome unknown") {
+            let status = run("/status")?;
+            let summary = String::from_utf8_lossy(&status.stdout);
+            let wave = summary
+                .split("/resolve ")
+                .nth(1)
+                .and_then(|s| s.split_whitespace().next())
+                .expect("blocked wave");
+            assert!(run(&format!("/resolve {wave}"))?.status.success());
+        }
     }
     let redirected = Command::new(env!("CARGO_BIN_EXE_sluice"))
         .current_dir(&root)
@@ -317,7 +449,14 @@ case "$1" in
   --tools) test "$GROK_DISABLE_API_KEY_AUTH" = true; echo grok >> "$HOME/sent"; echo advice;;
   --mode) test "$2" = plan; echo gemini >> "$HOME/sent"; echo advice;;
   login) echo 'Logged in using ChatGPT';;
-  exec) cat > "$HOME/request"; exit 1;;
+  app-server)
+    while read -r line; do
+      case "$line" in
+        *account/read*) echo '{"id":2,"result":{"account":{"type":"chatgpt","planType":"pro","email":"private@example.org"}}}';;
+        *account/rateLimits/read*) echo '{"id":3,"result":{}}'; exit;;
+      esac
+    done;;
+  exec) cat > "$HOME/request"; echo '{"type":"turn.failed"}'; exit 1;;
 esac
 "##,
     )?;
@@ -361,6 +500,10 @@ esac
     )?;
     let plans = run("/plans")?;
     let text = String::from_utf8_lossy(&plans.stdout);
+    assert!(
+        text.contains("plan detected · pro") && !text.contains("private@example.org"),
+        "{text}"
+    );
     assert!(
         plans.status.success() && text.matches("plan detected").count() == 3,
         "{text}"
@@ -443,7 +586,7 @@ fn project_decisions_require_the_current_version_and_clone_consent() -> std::io:
     let bin = home.path().join("codex");
     fs::write(
         &bin,
-        "#!/bin/sh\nif test \"$1\" = login; then echo 'Logged in using ChatGPT'; exit 0; fi\ncat > \"$HOME/input\"\nexit 1\n",
+        "#!/bin/sh\nif test \"$1\" = login; then echo 'Logged in using ChatGPT'; exit 0; fi\ncat > \"$HOME/input\"\necho '{\"type\":\"turn.failed\"}'\nexit 1\n",
     )?;
     fs::set_permissions(&bin, fs::Permissions::from_mode(0o700))?;
     for project in ["a", "b"] {

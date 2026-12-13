@@ -3,6 +3,9 @@
 mod codex;
 mod documents;
 mod memory;
+pub(super) mod session;
+
+use session::Journal;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -19,21 +22,14 @@ use crate::error::CliError;
 use crate::safe_text::safe_text;
 
 pub(super) const MODEL: &str = "Codex";
-const HELP: &str = "sluice wish [--analyze] [--file PATH]... [\"request\"]\nWithout a request, open the composer. PDF, TXT, MD and CSV stay local by default. Otherwise Codex can edit your project. --analyze sends text and images to ChatGPT for read-only analysis without web search.";
+const HELP: &str = "sluice wish [--analyze] [--file PATH]... [\"request\"]\nsluice wish --sessions | --resume ID\n/status · /resolve N · /resume · /persist on enables official Codex history · /continue NEW REQUEST\nWithout a request, open the composer. PDF, TXT, MD and CSV stay local by default. Otherwise Codex can edit your project. --analyze sends text and images to ChatGPT for read-only analysis without web search.";
 
 pub(crate) fn run(args: &[String], ctx: &Context) -> i32 {
     if args == ["--help"] {
         ctx.io.out(HELP);
         return 0;
     }
-    let analyze = args.first().is_some_and(|arg| arg == "--analyze");
-    let args = &args[usize::from(analyze)..];
-    let result = if args.is_empty() && ctx.picker {
-        super::session(ctx, &Style::new(ctx.color), None, &[], None, false, analyze).map_err(|e| e.to_string())
-    } else {
-        once(args, ctx, analyze).map(|answer| ctx.io.out(&safe_text(&answer)))
-    };
-    match result {
+    match launch(args, ctx) {
         Ok(()) => 0,
         Err(error) => {
             ctx.io.err(&safe_text(&error));
@@ -42,36 +38,137 @@ pub(crate) fn run(args: &[String], ctx: &Context) -> i32 {
     }
 }
 
-fn once(mut args: &[String], ctx: &Context, analyze: bool) -> Result<String, String> {
+fn launch(args: &[String], ctx: &Context) -> Result<(), String> {
+    let analyze = args.first().is_some_and(|arg| arg == "--analyze");
+    let mut args = &args[usize::from(analyze)..];
+    let mut cwd = ctx.cwd.clone();
+    let mut expected = None;
+    if !analyze
+        && args
+            .first()
+            .is_some_and(|s| matches!(s.as_str(), "--sessions" | "--resume"))
+    {
+        if !crate::session_log::allow_local_cache() {
+            return Err("Local sessions disabled by policy".into());
+        }
+        let projects = session::projects(&ctx.config_path).map_err(|e| e.to_string())?;
+        if args == ["--sessions"] {
+            for (id, path) in projects {
+                ctx.io.out(&safe_text(&format!("{id} · {}", path.display())));
+            }
+            return Ok(());
+        }
+        let [flag, id, rest @ ..] = args else {
+            return Err(HELP.into());
+        };
+        if flag != "--resume" {
+            return Err(HELP.into());
+        }
+        cwd = projects
+            .into_iter()
+            .find(|(key, _)| key == id)
+            .ok_or("Unknown Wish session")?
+            .1;
+        expected = Some(id);
+        args = rest;
+    }
+    let journal = if !analyze
+        && crate::session_log::allow_local_cache()
+        && !matches!(args, [text] if matches!(text.split_whitespace().next(), Some("/plans" | "/memory")))
+    {
+        let journal = Journal::open(&ctx.config_path, &cwd).map_err(|e| e.to_string())?;
+        if expected.is_some_and(|id| !journal.matches(id)) {
+            return Err("Session identity changed. Nothing sent.".into());
+        }
+        Some(journal)
+    } else {
+        None
+    };
+    if args.is_empty() && ctx.picker {
+        return super::session(
+            ctx,
+            &Style::new(ctx.color),
+            None,
+            &[],
+            None,
+            false,
+            (analyze, &cwd, journal),
+        )
+        .map_err(|e| e.to_string());
+    }
+    if args.is_empty()
+        && expected.is_some()
+        && let Some(journal) = journal
+    {
+        ctx.io.out(&safe_text(&journal.status()));
+        return Ok(());
+    }
+    once(args, ctx, &cwd, analyze, journal.as_ref()).map(|answer| ctx.io.out(&safe_text(&answer)))
+}
+
+fn once(
+    mut args: &[String],
+    ctx: &Context,
+    cwd: &Path,
+    analyze: bool,
+    journal: Option<&Journal>,
+) -> Result<String, String> {
     let mut files = Vec::new();
     while let [flag, path, rest @ ..] = args
         && flag == "--file"
     {
-        files.push(attachment(path).ok_or("Expected a document or image path.")??);
+        files.push(attachment(cwd, path).ok_or("Expected a document or image path.")??);
         args = rest;
     }
     let [prompt] = args else { return Err(HELP.into()) };
     if prompt.trim().is_empty() || prompt.starts_with('-') {
         return Err(HELP.into());
     }
+    let recovered;
+    let mut prompt = prompt.as_str();
+    if let Some(journal) = journal {
+        let (wave, serial, mut waiting, active) = journal.restore();
+        if files.is_empty()
+            && (session::is_control(prompt) || matches!(prompt.split_whitespace().next(), Some("/next" | "/drop")))
+        {
+            return journal.control(prompt.trim()).map_err(|e| e.to_string());
+        }
+        if active {
+            return Err(journal.status());
+        }
+        if prompt.trim() == "/resume" && files.is_empty() {
+            if waiting.is_empty() || waiting[0].1 == session::OMITTED {
+                return Err(journal.status());
+            }
+            recovered = waiting.remove(0).1;
+            prompt = &recovered;
+        } else if !waiting.is_empty() && !matches!(prompt.split_whitespace().next(), Some("/verify" | "/continue")) {
+            return Err(journal.status());
+        }
+        journal
+            .update(serial, &waiting, false, Some(wave + 1))
+            .map_err(|e| e.to_string())?;
+    }
     let (_stop, stopped) = oneshot::channel();
-    execute(
-        &ctx.cwd,
-        (prompt, prompt),
-        &files,
-        &OnceLock::new(),
-        analyze,
-        stopped,
-        &|note| ctx.io.err(&note),
-    )
+    session::tracked(journal, || {
+        execute(
+            cwd,
+            (prompt, prompt),
+            &files,
+            &OnceLock::new(),
+            (analyze, journal),
+            stopped,
+            &|note| ctx.io.err(&note),
+        )
+    })
 }
 
-pub(super) fn attachment(text: &str) -> Option<Result<Value, String>> {
+pub(super) fn attachment(cwd: &Path, text: &str) -> Option<Result<Value, String>> {
     let text = text.trim().trim_matches(['\'', '"']);
-    let path = Path::new(text.strip_prefix("file://").unwrap_or(text));
+    let path = cwd.join(text.strip_prefix("file://").unwrap_or(text));
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     if !matches!(extension.as_str(), "pdf" | "txt" | "md" | "csv") {
-        return clipboard::image_file(text).map(|image| {
+        return clipboard::image_file(path.to_str()?).map(|image| {
             image.map(|mut file| {
                 if file["data"].as_str().is_some_and(|s| s.starts_with("JVBERi0")) {
                     file["pdf"] = true.into();
@@ -84,7 +181,7 @@ pub(super) fn attachment(text: &str) -> Option<Result<Value, String>> {
         if !path.is_file() || path.metadata().map_err(|e| e.to_string())?.len() > 32 * 1024 * 1024 {
             return Err("Cannot read document. Select a local file up to 32 MiB.".into());
         }
-        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
         Ok(
             json!({"name":path.file_name().unwrap_or_default().to_string_lossy(), "pdf":extension == "pdf", "textFile":extension != "pdf",
             "data":base64::engine::general_purpose::STANDARD.encode(bytes)}),
@@ -99,6 +196,7 @@ pub(super) fn document(file: &Value) -> bool {
 #[derive(Default)]
 pub(super) struct Queue {
     pub analyze: bool,
+    pub journal: Option<Journal>,
     stop: Option<oneshot::Sender<()>>,
     offline: bool,
     completed: Option<oneshot::Receiver<ContextSnapshot>>,
@@ -142,33 +240,40 @@ impl Queue {
                 } else {
                     images
                 };
-                let request =
-                    if local || context.previous.is_empty() || prompt.trim_start().starts_with('/') || new_files {
-                        prompt.clone()
-                    } else {
-                        format!(
-                            "Previous request (context only): {}\nCurrent request: {prompt}",
-                            context.previous
-                        )
-                    };
+                let request = if local
+                    || self.journal.as_ref().is_some_and(Journal::native)
+                    || context.previous.is_empty()
+                    || prompt.trim_start().starts_with('/')
+                    || new_files
+                {
+                    prompt.clone()
+                } else {
+                    format!(
+                        "Previous request (context only): {}\nCurrent request: {prompt}",
+                        context.previous
+                    )
+                };
                 let cwd = cwd.to_owned();
+                let journal = self.journal.clone();
                 std::thread::spawn(move || {
                     let note = |msg| {
                         let _ = events.send((turn, TurnEvent::Note(format!("Wave {turn} · {msg}"))));
                     };
-                    let outcome = if local && !files.iter().any(document) {
-                        Err("Offline session. Reattach the document after a failed or cancelled request.".into())
-                    } else {
-                        execute(
-                            &cwd,
-                            (&request, &prompt),
-                            &files,
-                            &context.report,
-                            analyze,
-                            stopped,
-                            &note,
-                        )
-                    };
+                    let outcome = session::tracked(journal.as_ref(), || {
+                        if local && !files.iter().any(document) {
+                            Err("Offline session. Reattach the document after a failed or cancelled request.".into())
+                        } else {
+                            execute(
+                                &cwd,
+                                (&request, &prompt),
+                                &files,
+                                &context.report,
+                                (analyze, journal.as_ref()),
+                                stopped,
+                                &note,
+                            )
+                        }
+                    });
                     let command = prompt.split_whitespace().next();
                     let model = match command {
                         Some("/plans") => "Login checks",
@@ -241,7 +346,7 @@ fn execute(
     (prompt, current): (&str, &str),
     files: &[Value],
     report: &OnceLock<documents::Report>,
-    analyze: bool,
+    (analyze, journal): (bool, Option<&Journal>),
     stopped: oneshot::Receiver<()>,
     note: &dyn Fn(String),
 ) -> Result<String, String> {
@@ -251,6 +356,9 @@ fn execute(
     }
     let recalled;
     let prompt = match prompt.split_whitespace().next() {
+        Some("/continue" | "/verify") if analyze || !files.is_empty() || journal.is_none() => {
+            return Err("Use /continue or /verify in a persistent coding session without attachments.".into());
+        }
         Some("/memory" | "/use" | "/ask") if analyze || !files.is_empty() => {
             return Err("Use this command in a coding session without attachments. Nothing sent.".into());
         }
@@ -263,7 +371,7 @@ fn execute(
             ));
             recalled.as_str()
         }
-        Some("/drop" | "/next" | "/btw") => {
+        Some("/drop" | "/next" | "/btw" | "/persist" | "/resume" | "/resolve" | "/status") => {
             return Err("Use this command in the coding composer without attachments. Nothing sent.".into());
         }
         Some("/plans") if prompt != "/plans" || analyze || !files.is_empty() => {
@@ -337,7 +445,7 @@ fn execute(
                     Ok(evidence.answer(prompt))
                 }
             } else {
-                codex::deliver(cwd, prompt, current.trim(), &inputs, note).await
+                codex::deliver(cwd, prompt, current.trim(), &inputs, note, journal).await
             }
         };
         tokio::select! {

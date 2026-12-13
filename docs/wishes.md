@@ -13,7 +13,38 @@ In coding mode, ask `/btw What is a worktree?` without waiting for the current w
 Only that question goes to ChatGPT in a separate temporary directory. Esc closes the answer. `/btw` reopens it.
 Use `/plans` to check all four logins without sending a wish. This does not test model access.
 Esc stops the current wave. Ctrl+D exits when idle.
-The queue lives in memory. Existing chat and agent commands keep their own routing and tools.
+Existing chat and agent commands keep their own routing and tools.
+
+## Recover a local coding session
+
+Open Sluice Wish in the same folder. From elsewhere, run `sluice wish --sessions` and `sluice wish --resume ID`.
+Use `/status` to check the folder, wave, last checkpoint and waiting numbers. Opening a session starts no inference.
+Use one terminal per checkout. A second coding session cannot take the lock in the same CLI profile.
+
+By default, Wish saves queue numbers, order and progress without request text.
+Enter `/persist on` before starting work to save eligible waiting requests and allow official Codex writer history.
+This setting applies to the current checkout. Never paste credentials. Detection cannot recognize every secret.
+Wish saves eligible one-line waiting requests as local plaintext, up to 4,096 bytes each.
+It omits suspected credentials, commands, attachments and offline follow-ups. Use `/drop N` and re-enter omitted requests.
+Wish removes a waiting request from disk before starting it. The checkpoint never includes model replies or test output.
+
+After an interruption, inspect the working tree, running processes and subscription usage.
+Wish cannot determine whether a provider charged for an interrupted request.
+Use these commands in order as needed:
+
+1. Enter `/resolve 3` for unknown wave 3 after checking its effects. This acknowledges the interruption without replaying it.
+2. Enter `/verify expected result` for a new read-only review and test without another writer.
+3. Enter `/continue new request` to send new instructions to the saved Codex writer by ID.
+4. Check `/next N` and `/drop N` before `/resume`. The composer runs waiting requests in order.
+
+Each review, continuation or resumed task can consume subscription quota. The one-shot `sluice wish /resume` starts one waiting request.
+Wish never uses the most recent global Codex session. Only the initial eligible writer reports a reusable ID.
+Ordinary requests start fresh writers. Reviews, repairs, swarm workers, attachments and side questions use temporary Codex sessions.
+Codex manages its own history. `/persist off` forgets the reference without deleting Codex history. Empty the queue first.
+
+Checkpoints live under `agent-sessions/wishes` beside CLI configuration. Managed cache restrictions disable them. Analysis stays temporary.
+Git checkpoints record HEAD and a digest of tracked changes and status. They exclude untracked file contents.
+Keep the original checkout. A digest detects changes but cannot restore lost files or reverse external operations.
 
 ## Reuse one project decision in a new session
 
@@ -109,6 +140,7 @@ Install the [official CLI](https://developers.openai.com/codex/cli/reference) an
 Check your executable path and any `NEXUS_CODEX_BIN` override before use.
 Without a document or `--analyze`, requests and images go to a coding agent. Only use projects you trust.
 The CLI requires [ChatGPT authentication](https://developers.openai.com/codex/auth) and uses the installed Codex default model.
+`/plans` reads the ChatGPT tier through the Codex app server. Missing plan data leaves the tier unknown.
 Set `SLUICE_WISH_MODEL` only to request a specific official model. Unset it to return to the default.
 Missing login, unsupported CLI flags or unavailable model access stop the wave. There is no paid API fallback.
 Use `/ask chatgpt 1+1`, `/ask claude 1+1`, `/ask grok 1+1` or `/ask gemini 1+1` for independent questions.

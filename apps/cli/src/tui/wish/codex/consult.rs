@@ -71,16 +71,14 @@ async fn plan_advice(cwd: &Path, agent: Agent, input: &str) -> Result<String, St
         .flatten()
         .ok_or("Official CLI not found")?;
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let output = plan_command(&bin, dir.path(), agent)
-        .await?
-        .args(["-p", input])
-        .output()
-        .await
-        .map_err(|e| e.to_string())?;
+    let mut command = plan_command(&bin, dir.path(), agent).await?;
+    super::super::session::dispatched();
+    let output = command.args(["-p", input]).output().await.map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&output.stdout);
     if !output.status.success() || text.trim().is_empty() {
         return Err("Consultation failed. Check plan access and CLI version".into());
     }
+    super::super::session::terminal();
     Ok(text.trim_end().chars().take(2000).collect())
 }
 
@@ -238,6 +236,7 @@ async fn claude(cwd: &Path, input: &str) -> Result<String, String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| e.to_string())?;
+    super::super::session::dispatched();
     child
         .stdin
         .take()
@@ -250,5 +249,6 @@ async fn claude(cwd: &Path, input: &str) -> Result<String, String> {
     if !output.status.success() || text.trim().is_empty() {
         return Err("Claude consultation failed. Check plan access and CLI version. No API fallback.".into());
     }
+    super::super::session::terminal();
     Ok(text.trim_end().chars().take(2000).collect())
 }

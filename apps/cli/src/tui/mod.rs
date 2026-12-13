@@ -83,7 +83,16 @@ pub fn run(
     let off = |name: &str| ctx.var(name).is_some_and(|value| !value.is_empty() && value != "0");
     let suggestions =
         !off("NEXUS_NO_SUGGESTIONS") && config.extra.get("suggestions").and_then(Value::as_bool) != Some(false);
-    session(ctx, style, Some(gateway), identity, budget, suggestions, false).map_err(|error| {
+    session(
+        ctx,
+        style,
+        Some(gateway),
+        identity,
+        budget,
+        suggestions,
+        (false, &ctx.cwd, None),
+    )
+    .map_err(|error| {
         Error::Cli(CliError::new(format!(
             "The session could not use this terminal: {error}"
         )))
@@ -98,7 +107,7 @@ fn session(
     identity: &[Option<String>],
     budget: Option<String>,
     suggestions: bool,
-    analyze: bool,
+    (analyze, cwd, journal): (bool, &std::path::Path, Option<wish::session::Journal>),
 ) -> std::io::Result<()> {
     let raw = terminal::Raw::enter()?;
     let mut theme = Theme::new(style.clone(), terminal::background());
@@ -170,7 +179,7 @@ fn session(
     let width = || size().0;
 
     // The agent's conversation, and how to steer its running turn (its answers to approvals, and esc).
-    let workspace = std::fs::canonicalize(&ctx.cwd).unwrap_or_else(|_| ctx.cwd.clone());
+    let workspace = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_owned());
     // `nexus` in the agent's commands, and in the person's own (`!`), is this CLI.
     if gateway.is_some()
         && let Some(folder) = ctx.config_path.parent()
@@ -192,6 +201,10 @@ fn session(
     };
     let mut wishes = wish::Queue::default();
     wishes.analyze = analyze;
+    if let Some(journal) = journal {
+        app.restore_wishes(journal.clone(), width());
+        wishes.journal = Some(journal);
+    }
     let mut handle = |command: Command, steering: &mut Option<(mpsc::Sender<Decision>, Arc<AtomicBool>)>| {
         let Some(gateway) = &gateway else {
             return wishes.handle(command, &workspace, &events);
@@ -463,7 +476,7 @@ fn session(
             Event::Key(event) => key_of(&event),
             // A pasted path to an image is that image.
             Event::Paste(text) => match if app.wishes {
-                wish::attachment(&text)
+                wish::attachment(&workspace, &text)
             } else {
                 clipboard::image_file(&text)
             } {

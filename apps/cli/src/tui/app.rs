@@ -19,6 +19,7 @@ use super::markdown::Markdown;
 use super::mentions;
 use super::turn::{Load, TurnEvent};
 use super::view::{self, Hint, Theme};
+use super::wish::session::{self, Journal, OMITTED};
 
 mod agent;
 use agent::ApprovalLevel;
@@ -286,6 +287,8 @@ pub struct App {
     /// Prompts sent while a turn runs: each goes when the one before ends.
     queued: Vec<(u64, String, Vec<Value>)>,
     last_queued: u64,
+    journal: Option<Journal>,
+    paused: bool,
     /// Shell mode (`!` on an empty composer): ⏎ runs the composer's text as a command.
     shell: bool,
     /// The terminal's width when it was last given, for lines made without one (a slash command's notice).
@@ -357,6 +360,8 @@ impl App {
             images: Vec::new(),
             queued: Vec::new(),
             last_queued: 0,
+            journal: None,
+            paused: false,
             shell: false,
             width: 80,
             spent: 0.0,
@@ -366,6 +371,36 @@ impl App {
 
     pub fn running(&self) -> bool {
         self.turn.is_some()
+    }
+
+    pub fn restore_wishes(&mut self, journal: Journal, width: usize) {
+        self.width = width;
+        let (wave, serial, waiting, active) = journal.restore();
+        self.turns = wave;
+        self.last_queued = serial;
+        self.paused = active || !waiting.is_empty();
+        self.queued = waiting;
+        self.notice("/status · /persist on saves waiting text locally and enables Codex writer history");
+        if wave > 0 || journal.native() {
+            for line in crate::safe_text::safe_text(&journal.status()).lines() {
+                self.notice(line);
+            }
+        }
+        self.journal = Some(journal);
+    }
+
+    fn checkpoint(&mut self, start: Option<u64>) -> bool {
+        if let Some(journal) = &self.journal
+            && let Err(error) = journal.update(self.last_queued, &self.queued, self.model.starts_with("Offline"), start)
+        {
+            self.notice(&format!(
+                "Cannot checkpoint: {error}. Closing Wish without starting further work."
+            ));
+            self.quit = true;
+            self.paused = true;
+            return false;
+        }
+        true
     }
 
     pub fn key(&mut self, key: Key, width: usize, now_ms: u64) -> Option<Command> {
@@ -620,6 +655,50 @@ impl App {
                 if promote {
                     self.queued.insert(0, item);
                 }
+                self.checkpoint(None);
+                if self.queued.is_empty() && self.journal.as_ref().is_some_and(|j| !j.active()) {
+                    self.paused = false;
+                }
+                return None;
+            }
+            if session::is_control(text) || name == "/resume" {
+                let text = text.to_owned();
+                self.composer.take();
+                let Some(journal) = &self.journal else {
+                    self.notice("Local checkpoints disabled.");
+                    return None;
+                };
+                if self.running() {
+                    self.notice("Wait for this wave to finish.");
+                    return None;
+                }
+                if text == "/resume" && !journal.active() && !self.queued.is_empty() {
+                    if self.queued.iter().any(|(_, text, _)| text == OMITTED) {
+                        self.notice("Use /drop N for omitted requests and re-enter them with their attachments.");
+                        return None;
+                    }
+                    self.paused = false;
+                    let (_, next, images) = self.queued.remove(0);
+                    return self.submit(next, images, width, now_ms);
+                }
+                let status = journal.control(&text).unwrap_or_else(|e| e.to_string());
+                self.paused = journal.active() || !self.queued.is_empty();
+                for line in crate::safe_text::safe_text(&status).lines() {
+                    self.notice(line);
+                }
+                return None;
+            }
+            if self.paused
+                && !self.running()
+                && matches!(name, "/verify" | "/continue")
+                && self.journal.as_ref().is_some_and(|j| !j.active())
+            {
+                let request = self.composer.take()?;
+                return self.submit(request, vec![], width, now_ms);
+            }
+            if self.paused {
+                self.notice("Paused. Use /status before sending new work.");
+                self.composer.take();
                 return None;
             }
             if matches!(name, "/plans" | "/btw" | "/memory" | "/use" | "/ask")
@@ -668,6 +747,10 @@ impl App {
             self.composer.take();
             return Some(self.run_shell(command));
         }
+        if self.paused {
+            self.notice("Paused. Use /status before sending new work.");
+            return None;
+        }
         let prompt = self.composer.take()?;
         let images = std::mem::take(&mut self.images);
         if self.wishes && !self.analyze && images.iter().any(super::wish::document) {
@@ -677,6 +760,7 @@ impl App {
         if self.running() {
             self.last_queued += 1;
             self.queued.push((self.last_queued, prompt, images));
+            self.checkpoint(None);
             return None;
         }
         self.submit(prompt, images, width, now_ms)
@@ -713,6 +797,9 @@ impl App {
         self.history.push(String::new());
         self.fresh = false;
         self.turns += 1;
+        if !self.checkpoint(Some(self.turns)) {
+            return None;
+        }
         self.turn = Some(Turn {
             id: self.turns,
             started_ms: now_ms,
@@ -743,7 +830,7 @@ impl App {
         if self.wishes && self.running() {
             self.history.extend(view::notice(
                 &self.theme,
-                "Stopping this wave. Queued wishes will continue.",
+                "Stopping this wave. If the outcome is unknown, check /status before resuming.",
                 width,
             ));
             return Some(Command::Stop);
@@ -844,6 +931,12 @@ impl App {
             TurnEvent::Done(result) if current => {
                 if let Some(turn) = self.turn.take() {
                     self.finish(turn, result, width, now_ms);
+                    if self.journal.as_ref().is_some_and(Journal::active) {
+                        self.paused = true;
+                        self.notice("Outcome unknown. Use /status. Waiting work is paused.");
+                    } else if self.paused {
+                        self.notice("Waiting work stays paused. Use /resume when ready.");
+                    }
                 }
             }
             TurnEvent::Delta(_) | TurnEvent::Done(_) => {}
@@ -855,7 +948,7 @@ impl App {
             | TurnEvent::Spend(_) => {}
         }
         // A turn ended: the next waiting prompt goes.
-        if !self.running() && !self.queued.is_empty() {
+        if !self.paused && !self.running() && !self.queued.is_empty() {
             let (_, next, images) = self.queued.remove(0);
             return self.submit(next, images, width, now_ms);
         }
@@ -1323,6 +1416,59 @@ mod tests {
         let next = app.event(1, TurnEvent::Done(Ok(done)), 40, 10);
         assert!(matches!(next, Some(Command::Send { turn: 2, prompt, .. }) if prompt == "two"));
         assert!(app.running());
+    }
+
+    #[test]
+    fn wish_recovery_holds_unknown_work_and_preserves_queue_order() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let open = || {
+            let mut state = app();
+            state.wishes = true;
+            state.restore_wishes(
+                Journal::open(&dir.path().join("config.json"), dir.path()).expect("open"),
+                80,
+            );
+            state
+        };
+        let enter = |state: &mut App, text: &str| {
+            typed(state, text);
+            state.key(Key::Enter, 80, 0)
+        };
+        let mut state = open();
+        for text in [
+            "/persist on",
+            "running",
+            "first",
+            "second",
+            "third",
+            "使用口令 abc123!",
+            "/next 3",
+            "/drop 1",
+        ] {
+            enter(&mut state, text);
+        }
+        drop(state);
+        let mut state = open();
+        assert_eq!(
+            state.queued,
+            [
+                (3, "third".into(), vec![]),
+                (2, "second".into(), vec![]),
+                (4, OMITTED.into(), vec![])
+            ]
+        );
+        assert!(state.event(0, TurnEvent::Note("idle".into()), 80, 0).is_none());
+        for text in ["/resume", "/resolve 1", "/resume", "/drop 4"] {
+            assert!(enter(&mut state, text).is_none());
+        }
+        drop(state);
+        let mut state = open();
+        assert!(matches!(enter(&mut state, "/resume"), Some(Command::Send {turn:2, prompt, ..}) if prompt == "third"));
+        drop(state);
+        let mut state = open();
+        assert_eq!(state.queued, [(2, "second".into(), vec![])]);
+        assert!(enter(&mut state, "/resume").is_none());
+        Ok(())
     }
 
     #[test]
