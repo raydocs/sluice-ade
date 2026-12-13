@@ -5773,6 +5773,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "nexus-desktop-composer"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "gpui-pre",
+ "log",
+ "nexus-desktop-agents",
+ "nexus-desktop-core",
+ "nexus-desktop-models",
+ "nexus-desktop-services",
+ "nexus-desktop-sessions",
+ "nexus-desktop-ui",
+ "nexus-workbench",
+ "serde_json",
+]
+
+[[package]]
 name = "nexus-desktop-core"
 version = "0.1.0"
 dependencies = [
@@ -5826,9 +5843,8 @@ dependencies = [
 
 [[package]]
 name = "nexus-desktop-gpui"
-version = "0.15.1"
+version = "0.15.2"
 dependencies = [
- "alacritty_terminal",
  "alsa",
  "anyhow",
  "base64 0.22.1",
@@ -5843,13 +5859,11 @@ dependencies = [
  "gpui-pre-apple",
  "gpui-pre-linux",
  "gtk",
- "hayro",
  "image",
  "interprocess",
  "keyring",
  "libc",
  "log",
- "lsp-types",
  "nexus-agent-memory",
  "nexus-browser",
  "nexus-client",
@@ -5858,17 +5872,22 @@ dependencies = [
  "nexus-desktop-agents",
  "nexus-desktop-chat-bar",
  "nexus-desktop-command-tray",
+ "nexus-desktop-composer",
  "nexus-desktop-core",
  "nexus-desktop-gateway",
  "nexus-desktop-keep-awake",
  "nexus-desktop-mcp",
  "nexus-desktop-models",
+ "nexus-desktop-new-session",
  "nexus-desktop-pages",
  "nexus-desktop-record",
  "nexus-desktop-rich-text",
  "nexus-desktop-services",
  "nexus-desktop-sessions",
  "nexus-desktop-setup",
+ "nexus-desktop-side",
+ "nexus-desktop-side-chat",
+ "nexus-desktop-sidebar",
  "nexus-desktop-ui",
  "nexus-desktop-updates",
  "nexus-desktop-voice",
@@ -5886,7 +5905,6 @@ dependencies = [
  "objc2-local-authentication",
  "objc2-quartz-core 0.3.2",
  "percent-encoding",
- "portable-pty",
  "qrcodegen",
  "raw-window-handle",
  "regex",
@@ -5895,14 +5913,11 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
- "similar",
  "smallvec",
  "tempfile",
  "tokio",
  "tokio-tungstenite 0.28.0",
  "tray-icon",
- "tree-sitter-c-sharp",
- "tree-sitter-swift",
  "unicode-normalization",
  "url",
  "uuid",
@@ -5944,6 +5959,7 @@ dependencies = [
 name = "nexus-desktop-models"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "futures",
  "gpui-kit",
@@ -5957,6 +5973,23 @@ dependencies = [
  "serde_json",
  "tempfile",
  "uuid",
+]
+
+[[package]]
+name = "nexus-desktop-new-session"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "gpui-pre",
+ "nexus-desktop-agents",
+ "nexus-desktop-core",
+ "nexus-desktop-models",
+ "nexus-desktop-services",
+ "nexus-desktop-sessions",
+ "nexus-desktop-ui",
+ "nexus-providers",
+ "nexus-workbench",
+ "serde_json",
 ]
 
 [[package]]
@@ -6121,6 +6154,7 @@ dependencies = [
  "nexus-pull-requests",
  "nexus-remote",
  "nexus-workbench",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
@@ -6151,6 +6185,98 @@ dependencies = [
 ]
 
 [[package]]
+name = "nexus-desktop-side"
+version = "0.1.0"
+dependencies = [
+ "alacritty_terminal",
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "dirs 6.0.0",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "hayro",
+ "image",
+ "log",
+ "lsp-types",
+ "nexus-browser",
+ "nexus-client",
+ "nexus-desktop-command-tray",
+ "nexus-desktop-core",
+ "nexus-desktop-gateway",
+ "nexus-desktop-mcp",
+ "nexus-desktop-pages",
+ "nexus-desktop-services",
+ "nexus-desktop-sessions",
+ "nexus-desktop-setup",
+ "nexus-desktop-ui",
+ "nexus-desktop-web",
+ "nexus-remote",
+ "nexus-workbench",
+ "notify",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "portable-pty",
+ "raw-window-handle",
+ "regex",
+ "serde",
+ "serde_json",
+ "similar",
+ "tempfile",
+ "tokio",
+ "tree-sitter-c-sharp",
+ "tree-sitter-swift",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "nexus-desktop-side-chat"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "image",
+ "log",
+ "nexus-desktop-agents",
+ "nexus-desktop-command-tray",
+ "nexus-desktop-composer",
+ "nexus-desktop-gateway",
+ "nexus-desktop-models",
+ "nexus-desktop-pages",
+ "nexus-desktop-services",
+ "nexus-desktop-sessions",
+ "nexus-desktop-side",
+ "nexus-desktop-ui",
+ "nexus-desktop-voice",
+ "nexus-workbench",
+ "serde_json",
+]
+
+[[package]]
+name = "nexus-desktop-sidebar"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "gpui-kit",
+ "gpui-pre",
+ "log",
+ "nexus-desktop-agents",
+ "nexus-desktop-composer",
+ "nexus-desktop-core",
+ "nexus-desktop-models",
+ "nexus-desktop-services",
+ "nexus-desktop-sessions",
+ "nexus-desktop-ui",
+ "nexus-workbench",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "nexus-desktop-ui"
 version = "0.1.0"
 dependencies = [
@@ -6159,6 +6285,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-linux",
  "gtk",
+ "image",
  "log",
  "nexus-desktop-core",
  "nexus-remote",
@@ -6171,6 +6298,7 @@ dependencies = [
  "rust-i18n",
  "serde_json",
  "sha2 0.11.1",
+ "smallvec",
  "sys-locale",
  "unicode-normalization",
  "url",

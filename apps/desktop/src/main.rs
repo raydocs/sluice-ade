@@ -7,7 +7,6 @@
 // Tests write the store as a running session does.
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 
-mod activity;
 pub(crate) use nexus_desktop_agents as agents;
 // Voice mode (`crates/nexus-desktop-voice`), at its old `crate::voice` path.
 pub(crate) use nexus_desktop_voice as voice;
@@ -43,7 +42,8 @@ mod selection;
 pub(crate) use nexus_desktop_sessions::service;
 // Setup lines (`crates/nexus-desktop-setup`), at their old `crate::setup` path.
 pub(crate) use nexus_desktop_setup as setup;
-mod side;
+// The side pane tools: Changes, Files, Terminal and Browser (`crates/nexus-desktop-side`).
+pub(crate) use nexus_desktop_side as side;
 mod tray;
 #[cfg(test)]
 mod vendor_names_tests;

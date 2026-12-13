@@ -233,8 +233,8 @@ fn offline_the_saved_list_shows_with_its_line_and_writes_are_off(cx: &mut TestAp
         workspace.open_overlay(Overlay::ProjectMenu("gw:web".into()));
         cx.notify();
     });
-    assert!(drawn(cx, "project-members"));
-    assert!(!drawn(cx, "projects:off"), "no note: the rows open the page");
+    assert!(drawn(cx, "project-settings"));
+    assert!(!drawn(cx, "projects:off"), "no note: the row opens the page");
     // It tries again (`refresh_after`, soon offline), and the line goes when the Gateway answers.
     workspace.update_in(cx, |workspace, _, cx| workspace.projects_refresh(cx));
     answer(&backend, Ok(seeded()), cx);
@@ -266,7 +266,7 @@ fn an_offline_start_with_no_account_read_draws_the_last_account_s_list(cx: &mut 
         workspace.open_overlay(Overlay::ProjectMenu("gw:web".into()));
         cx.notify();
     });
-    assert!(drawn(cx, "project-members"));
+    assert!(drawn(cx, "project-settings"));
     workspace.update_in(cx, |workspace, _, cx| {
         workspace.overlay.close_project_menu();
         cx.notify();
@@ -440,6 +440,57 @@ fn folders_link_by_remote_and_the_rest_stay_on_this_computer(cx: &mut TestAppCon
     assert!(drawn(cx, "projects-on-this-computer"));
     assert!(drawn(cx, "project-l-notes"));
     assert!(!drawn(cx, "project-l-web"), "a linked folder is in its project's group");
+}
+
+#[gpui_kit::test]
+fn a_clone_that_only_shares_a_repository_is_not_the_project_s_copy(cx: &mut TestAppContext) {
+    let (workspace, backend, cx) = fixture(cx);
+    crate::projects_mode::save(&scope("own", "p1"), Mode::Gateway).unwrap();
+    read(&workspace, account("own", "p1"), cx);
+    answer(&backend, Ok(seeded()), cx);
+    // A clone of acme/web made for something else: its sessions show in Web App's group.
+    workspace.update_in(cx, |workspace, _, cx| {
+        workspace.projects = vec![folder("l-web", Some("https://github.com/acme/web"), false)];
+        cx.notify();
+    });
+    workspace.read_with(cx, |workspace, cx| {
+        let view = workspace.gateway_view(cx).unwrap();
+        assert_eq!(view.owner(&workspace.projects[0]).as_deref(), Some("web"));
+        assert!(
+            !view.own_copy(&workspace.projects[0], "web"),
+            "but it isn't Web App's own copy"
+        );
+    });
+    // The "+" asks to set the project up, with every repository, not the first one.
+    workspace.update_in(cx, |workspace, window, cx| {
+        let lead = workspace.gateway_view(cx).unwrap().leads().remove(0);
+        workspace.open_new_in_gateway(&lead, None, window, cx);
+    });
+    workspace.read_with(cx, |workspace, cx| {
+        let here = workspace.groups.clone_here.as_ref().expect("the set-up dialog");
+        let repos: Vec<_> = here
+            .dialog
+            .read(cx)
+            .repos
+            .iter()
+            .map(|(_, name)| name.clone())
+            .collect();
+        assert_eq!(repos, ["acme/web", "acme/web-e2e"]);
+    });
+    assert!(drawn(cx, "clone-here"));
+    // A folder the dialog made, once added, is the project's copy.
+    workspace.update_in(cx, |workspace, _, cx| {
+        workspace.groups.clone_here = None;
+        workspace.groups.link_next_added = Some("web".into());
+        crate::workspace::project_clone_here::CloneHere::link(workspace, "l-made", cx);
+        workspace.projects.push(folder("l-made", None, false));
+        cx.notify();
+    });
+    workspace.read_with(cx, |workspace, cx| {
+        let view = workspace.gateway_view(cx).unwrap();
+        assert!(view.own_copy(&workspace.projects[1], "web"));
+        assert_eq!(view.owner(&workspace.projects[1]).as_deref(), Some("web"));
+    });
 }
 
 #[gpui_kit::test]

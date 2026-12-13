@@ -63,6 +63,10 @@ pub(super) struct GroupsState {
     pub agent_create: Option<super::agent_project_create::AgentCreate>,
     /// The Import local projects sheet, while open (`project_import_run.rs`).
     pub import_sheet: Option<(Entity<ImportSheet>, Subscription)>,
+    /// A Gateway project's set-up dialog, while open (`project_clone_here.rs`).
+    pub clone_here: Option<super::project_clone_here::CloneHere>,
+    /// The Gateway project the next project added here goes in: the folder the set-up dialog made.
+    pub link_next_added: Option<String>,
     /// The Gateway project delete being asked about, while its dialog is open (`gateway_project_delete.rs`).
     pub gateway_delete: Option<super::gateway_project_delete::AskDelete>,
     /// The organization's groups didn't read, so they show empty. No save runs until a read succeeds: a save would
@@ -100,6 +104,8 @@ impl Default for GroupsState {
             new_project: None,
             agent_create: None,
             import_sheet: None,
+            clone_here: None,
+            link_next_added: None,
             gateway_delete: None,
             unread: false,
         };
@@ -658,7 +664,7 @@ impl Workspace {
         self.groups.new_project = None;
     }
 
-    /// Show a made project: its group unfolds, is the one picked, and the list scrolls to it (`sidebar_reveal.rs`).
+    /// Show a made project: its group unfolds, is the one picked, and the list scrolls to it (sidebar crate, `reveal.rs`).
     pub(super) fn open_made_project(&mut self, id: &str, cx: &mut Context<Self>) {
         let lead = format!("{GATEWAY_KEY}{id}");
         self.org_scope
@@ -1000,7 +1006,7 @@ impl Workspace {
                     .w(px(action_width))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
             )
-            // A project just made scrolls the list to its head (`sidebar_reveal.rs`).
+            // A project just made scrolls the list to its head (sidebar crate, `reveal.rs`).
             .children(sb.reveal.marker(|key| key == project.id, &sb.filter.scroll))
             .child(glyph(
                 if folded { Lucide::Folder } else { Lucide::FolderOpen },
