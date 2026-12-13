@@ -380,7 +380,7 @@ impl App {
         self.last_queued = serial;
         self.paused = active || !waiting.is_empty();
         self.queued = waiting;
-        self.notice("/status · /persist on saves waiting text locally and enables Codex writer history");
+        self.notice("/status · /persist on saves waiting text locally and enables Codex history · /chat QUESTION for read-only chat");
         if wave > 0 || journal.native() {
             for line in crate::safe_text::safe_text(&journal.status()).lines() {
                 self.notice(line);
@@ -691,7 +691,7 @@ impl App {
             if self.paused
                 && !self.running()
                 && matches!(name, "/verify" | "/continue")
-                && self.journal.as_ref().is_some_and(|j| !j.active())
+                && self.journal.as_ref().is_some_and(|j| !j.active() || j.can_verify(text))
             {
                 let request = self.composer.take()?;
                 return self.submit(request, vec![], width, now_ms);
@@ -933,9 +933,12 @@ impl App {
                     self.finish(turn, result, width, now_ms);
                     if self.journal.as_ref().is_some_and(Journal::active) {
                         self.paused = true;
-                        self.notice("Outcome unknown. Use /status. Waiting work is paused.");
+                        self.notice("Use /status. Waiting work is paused.");
                     } else if self.paused {
-                        self.notice("Waiting work stays paused. Use /resume when ready.");
+                        self.paused = !self.queued.is_empty();
+                        if self.paused {
+                            self.notice("Waiting work stays paused. Use /resume when ready.");
+                        }
                     }
                 }
             }

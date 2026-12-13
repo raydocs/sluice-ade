@@ -22,11 +22,21 @@ Use `/status` to check the folder, wave, last checkpoint and waiting numbers. Op
 Use one terminal per checkout. A second coding session cannot take the lock in the same CLI profile.
 
 By default, Wish saves queue numbers, order and progress without request text.
-Enter `/persist on` before starting work to save eligible waiting requests and allow official Codex writer history.
+Enter `/persist on` to save eligible waiting requests and allow official Codex history.
 This setting applies to the current checkout. Never paste credentials. Detection cannot recognize every secret.
 Wish saves eligible one-line waiting requests as local plaintext, up to 4,096 bytes each.
 It omits suspected credentials, commands, attachments and offline follow-ups. Use `/drop N` and re-enter omitted requests.
 Wish removes a waiting request from disk before starting it. The checkpoint never includes model replies or test output.
+
+For persistent read-only questions, enter `/chat Remember blue` and reopen Wish in the same folder.
+Enter `/chat Which color?` to continue by the saved chat ID. Prefix every question with `/chat`.
+Each question starts one Codex turn in a temporary directory without a writer, reviewer, shell or web search.
+Use short plain text without attachments. Chat and coding use separate IDs. Ordinary text still requests coding.
+
+If `/status` says `Writer completed`, enter `/verify expected result` directly. This starts only a new independent review.
+Wish pauses the queue if review cannot start, fails after repairs, or loses its result.
+A guard can exit before Codex reports any events. Wish then reports `review start unconfirmed`.
+Check usage before retrying. `/resolve N` releases the pause without marking the changes verified.
 
 After an interruption, inspect the working tree, running processes and subscription usage.
 Wish cannot determine whether a provider charged for an interrupted request.
@@ -40,7 +50,7 @@ Use these commands in order as needed:
 Each review, continuation or resumed task can consume subscription quota. The one-shot `sluice wish /resume` starts one waiting request.
 Wish never uses the most recent global Codex session. Only the initial eligible writer reports a reusable ID.
 Ordinary requests start fresh writers. Reviews, repairs, swarm workers, attachments and side questions use temporary Codex sessions.
-Codex manages its own history. `/persist off` forgets the reference without deleting Codex history. Empty the queue first.
+Codex manages its own history. `/persist off` forgets both references without deleting Codex history. Empty the queue first.
 
 Checkpoints live under `agent-sessions/wishes` beside CLI configuration. Managed cache restrictions disable them. Analysis stays temporary.
 Git checkpoints record HEAD and a digest of tracked changes and status. They exclude untracked file contents.

@@ -5,6 +5,132 @@ use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
 #[test]
+fn persistent_chat_and_review_recovery_never_replay_the_writer() -> std::io::Result<()> {
+    let home = tempfile::tempdir()?;
+    let root = home.path();
+    let bin = root.join("codex");
+    fs::write(
+        &bin,
+        r##"#!/bin/sh
+set -eu
+if test "$1" = login; then
+    if test "$MODE" = denied; then exit 1; fi
+    echo 'Logged in using ChatGPT'; exit
+fi
+echo "$*" >> "$HOME/calls"
+cat >/dev/null
+case "$*" in
+  *workspace-write*)
+    echo '{"type":"thread.started","thread_id":"11111111-1111-4111-8111-111111111111"}'
+    echo 'require("assert").ok(true)' > check.js;;
+  *read-only*--ephemeral*)
+    case "$MODE" in
+      guard) exit 90;;
+      blocked) echo '{"type":"item.completed","item":{"type":"agent_message","text":"FAIL: cannot run tests"}}'
+        echo '{"type":"turn.completed"}'; exit 0;;
+      failed) echo '{"type":"turn.failed"}'; exit 1;;
+      lost) echo '{"type":"turn.started"}'; exit 1;;
+    esac
+    node --test --test-reporter=tap check.js > result
+    printf '{"type":"item.completed","item":{"type":"command_execution","command":"node --test --test-reporter=tap check.js","exit_code":0,"aggregated_output":"%s"}}\n' "$(grep '^# pass' result)";;
+  *read-only*features.shell_tool=false*)
+    test "$PWD" != "$HOME"
+    echo '{"type":"thread.started","thread_id":"22222222-2222-4222-8222-222222222222"}';;
+  *) exit 99;;
+esac
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"PASS"}}'
+echo '{"type":"turn.completed"}'
+"##,
+    )?;
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o700))?;
+    let run = |prompt: &str, mode: &str, code| {
+        let out = Command::new(env!("CARGO_BIN_EXE_sluice"))
+            .current_dir(root)
+            .env_clear()
+            .env("HOME", root)
+            .env("PATH", std::env::var_os("PATH").expect("PATH must include Node"))
+            .env("MODE", mode)
+            .env("NEXUS_CODEX_BIN", &bin)
+            .args(["wish", prompt])
+            .output()
+            .expect("launch Wish");
+        let text = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned();
+        assert_eq!(out.status.code(), Some(code), "{prompt}: {text}");
+        text
+    };
+    run("/chat hello", "guard", 1);
+    run("/persist on", "guard", 0);
+    run("/chat password here", "guard", 1);
+    for question in ["/chat remember blue", "/chat which color?"] {
+        assert!(run(question, "guard", 0).contains("PASS"));
+        assert!(!run("/status", "guard", 0).contains("Outcome unknown"));
+    }
+    run("/continue edit", "guard", 1);
+    let calls = fs::read_to_string(root.join("calls"))?;
+    assert_eq!(calls.lines().count(), 2);
+    assert!(!calls.lines().next().expect("first chat").contains("resume"));
+    assert!(
+        calls
+            .lines()
+            .last()
+            .expect("second chat")
+            .contains("resume 22222222-2222-4222-8222-222222222222")
+    );
+    for (prompt, mode, reason) in [
+        ("add test", "guard", "start unconfirmed"),
+        ("/verify test", "denied", "review not started"),
+        ("/verify test", "failed", "review failed"),
+        ("/verify test", "lost", "review outcome unknown"),
+    ] {
+        let error = run(prompt, mode, 1);
+        let status = run("/status", mode, 0);
+        for text in [error, status] {
+            assert!(
+                text.contains("Writer completed") && text.contains(reason) && !text.contains("Outcome unknown"),
+                "{text}"
+            );
+        }
+        run("/continue edit", mode, 1);
+        run("/verify", mode, 1);
+    }
+    assert!(run("/verify test", "pass", 0).contains("PASS"));
+    let status = run("/status", "guard", 0);
+    assert!(status.contains("11111111-") && status.contains("22222222-") && !status.contains("/resolve"));
+    let calls = fs::read_to_string(root.join("calls"))?;
+    assert_eq!(calls.lines().count(), 7);
+    assert_eq!(calls.matches("workspace-write").count(), 1);
+    assert_eq!(calls.matches("--ephemeral").count(), 4);
+    let path = fs::read_dir(root.join(".sluice/agent-sessions/wishes"))?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|s| s == "json"))
+        .expect("checkpoint");
+    let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+    let fields = old.as_object_mut().expect("checkpoint fields");
+    fields.remove("chat");
+    fields.remove("review");
+    old["active"] = true.into();
+    old["progress"] = "independent review 1".into();
+    fs::write(path, serde_json::to_vec(&old)?)?;
+    assert!(run("/status", "guard", 0).contains("Writer completed"));
+    run("/verify test", "pass", 0);
+    assert_eq!(
+        fs::read_to_string(root.join("calls"))?
+            .matches("workspace-write")
+            .count(),
+        1
+    );
+    assert!(run("new change", "blocked", 1).contains("review failed"));
+    assert_eq!(
+        fs::read_to_string(root.join("calls"))?
+            .matches("workspace-write")
+            .count(),
+        2
+    );
+    Ok(())
+}
+
+#[test]
 fn interrupted_wish_never_replays_and_continues_only_the_named_writer() -> std::io::Result<()> {
     let home = tempfile::tempdir()?;
     let root = home.path();

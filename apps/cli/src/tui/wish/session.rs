@@ -27,7 +27,28 @@ struct State {
     artifact: Option<String>,
     native: bool,
     writer: Option<String>,
+    chat: Option<String>,
+    review: Option<Review>,
     marks: Vec<String>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub(super) enum Review {
+    NotStarted,
+    Unconfirmed,
+    Interrupted,
+    Failed,
+}
+
+impl Review {
+    fn description(self) -> &'static str {
+        match self {
+            Self::NotStarted => "review not started",
+            Self::Unconfirmed => "review start unconfirmed",
+            Self::Interrupted => "review outcome unknown",
+            Self::Failed => "review failed",
+        }
+    }
 }
 
 struct FileState {
@@ -168,12 +189,28 @@ pub(super) fn terminal() {
     let _ = OUTSTANDING.try_with(|count| count.set(count.get() - 1));
 }
 
+pub(super) fn review_stage(stage: Review) -> Result<(), String> {
+    CURRENT
+        .try_with(|journal| {
+            if let Some(journal) = journal.as_ref().filter(|j| j.pending_review()) {
+                journal.edit(|s| s.review = Some(stage)).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
+}
+
 pub(super) fn tracked(
     journal: Option<&Journal>,
     work: impl FnOnce() -> Result<String, String>,
 ) -> Result<String, String> {
     OUTSTANDING.sync_scope(std::cell::Cell::new(0), || {
         let result = CURRENT.sync_scope(journal.cloned(), work);
+        if let Err(error) = &result
+            && let Some(journal) = journal.filter(|j| j.pending_review())
+        {
+            return Err(format!("{error}\n{}", journal.status()));
+        }
         if OUTSTANDING.with(std::cell::Cell::get) != 0 {
             return Err(format!(
                 "{} Outcome unknown. Check /status before continuing.",
@@ -241,7 +278,11 @@ impl Journal {
         let path = dir.join(format!("{key}.json"));
         let repository = Repository::discover(&folder).map(|r| r.fingerprint());
         let data = if path.try_exists()? {
-            let saved: State = serde_json::from_slice(&fs::read(&path)?)?;
+            let mut saved: State = serde_json::from_slice(&fs::read(&path)?)?;
+            // Older checkpoints entered this stage only after a successful writer turn.
+            if saved.active && saved.progress.starts_with("independent review ") && saved.review.is_none() {
+                saved.review = Some(Review::Interrupted);
+            }
             if saved.repository != repository || saved.folder != folder || saved.instance != instance {
                 return Err(Error::other(format!(
                     "Project identity changed. Inspect {} before continuing.",
@@ -319,13 +360,18 @@ impl Journal {
         if let Some(id) = &s.writer {
             lines.push(format!("Codex {id} · /continue NEW REQUEST"));
         }
+        if let Some(id) = &s.chat {
+            lines.push(format!("Read-only Codex {id} · /chat QUESTION"));
+        }
         if let Some(check) = &s.artifact {
             lines.push(format!("Checkpoint: {check}"));
             if artifact(&s.folder).as_ref() != Some(check) {
                 lines.push("Workspace changed since checkpoint. Inspect git status and git diff.".into());
             }
         }
-        if s.active {
+        if let Some(stage) = s.review {
+            lines.push(format!("Writer completed · {}. /verify EXPECTED RESULT retries only review. /resolve {} skips it without approval.", stage.description(), s.wave));
+        } else if s.active {
             lines.push(format!(
                 "Outcome unknown. Check workers, edits and billing. /resolve {} acknowledges it without replay.",
                 s.wave
@@ -364,13 +410,19 @@ impl Journal {
                     s.native = text == "/persist on";
                     if !s.native {
                         s.writer = None;
+                        s.chat = None;
                     }
                 })?;
             }
             _ if active && text == format!("/resolve {wave}") => {
                 self.edit(|s| {
                     s.active = false;
-                    s.progress = "acknowledged · not retried".into();
+                    s.progress = if s.review.take().is_some() {
+                        "Writer completed · unverified · not retried"
+                    } else {
+                        "acknowledged · not retried"
+                    }
+                    .into();
                 })?;
             }
             _ => {
@@ -398,7 +450,7 @@ impl Journal {
                 s.wave = wave;
                 s.marks.clear();
                 s.active = true;
-                s.progress = "started".into();
+                s.progress = if s.review.is_some() { "review retry" } else { "started" }.into();
             }
         })
     }
@@ -415,14 +467,34 @@ impl Journal {
     pub fn writer(&self) -> Option<String> {
         self.0.lock().expect("checkpoint").data.writer.clone()
     }
-    pub fn thread(&self, id: Option<String>) -> io::Result<()> {
-        self.edit(|s| s.writer = id)
+    pub fn chat(&self) -> Option<String> {
+        self.0.lock().expect("checkpoint").data.chat.clone()
+    }
+    pub fn thread(&self, chat: bool, id: Option<String>) -> io::Result<()> {
+        self.edit(|s| if chat { s.chat = id } else { s.writer = id })
+    }
+    pub fn pending_review(&self) -> bool {
+        self.0.lock().expect("checkpoint").data.review.is_some()
+    }
+    pub fn can_verify(&self, prompt: &str) -> bool {
+        self.pending_review()
+            && prompt.split_whitespace().next() == Some("/verify")
+            && !prompt.trim()[7..].trim().is_empty()
+    }
+    pub fn writer_completed(&self) -> io::Result<()> {
+        self.edit(|s| {
+            s.review = Some(Review::NotStarted);
+            s.progress = "independent review".into();
+        })?;
+        let snapshot = artifact(&self.0.lock().expect("checkpoint").data.folder);
+        self.edit(|s| s.artifact = snapshot)
     }
 
     pub fn progress(&self, stage: &str, finished: bool, check: bool) -> io::Result<()> {
         let snapshot = check.then(|| artifact(&self.0.lock().expect("checkpoint").data.folder));
         self.edit(|s| {
             s.active = !finished;
+            s.review = None;
             if finished {
                 s.marks.clear();
             }

@@ -22,7 +22,7 @@ use crate::error::CliError;
 use crate::safe_text::safe_text;
 
 pub(super) const MODEL: &str = "Codex";
-const HELP: &str = "sluice wish [--analyze] [--file PATH]... [\"request\"]\nsluice wish --sessions | --resume ID\n/status · /resolve N · /resume · /persist on enables official Codex history · /continue NEW REQUEST\nWithout a request, open the composer. PDF, TXT, MD and CSV stay local by default. Otherwise Codex can edit your project. --analyze sends text and images to ChatGPT for read-only analysis without web search.";
+const HELP: &str = "sluice wish [--analyze] [--file PATH]... [\"request\"]\nsluice wish --sessions | --resume ID\n/status · /resolve N · /resume · /verify EXPECTED RESULT for review only\n/persist on enables official Codex history · /chat QUESTION for read-only chat · /continue NEW REQUEST for coding\nWithout a request, open the composer. PDF, TXT, MD and CSV stay local by default. Otherwise Codex can edit your project. --analyze sends text and images to ChatGPT for read-only analysis without web search.";
 
 pub(crate) fn run(args: &[String], ctx: &Context) -> i32 {
     if args == ["--help"] {
@@ -133,7 +133,7 @@ fn once(
         {
             return journal.control(prompt.trim()).map_err(|e| e.to_string());
         }
-        if active {
+        if active && (!files.is_empty() || !journal.can_verify(prompt)) {
             return Err(journal.status());
         }
         if prompt.trim() == "/resume" && files.is_empty() {
@@ -287,7 +287,7 @@ impl Queue {
                             if local || analyze {
                                 context.documents = files;
                             }
-                            if !local && !matches!(command, Some("/plans" | "/memory" | "/ask")) {
+                            if !local && !matches!(command, Some("/plans" | "/memory" | "/ask" | "/chat")) {
                                 context.previous = if command == Some("/use") {
                                     String::new()
                                 } else {
@@ -356,8 +356,8 @@ fn execute(
     }
     let recalled;
     let prompt = match prompt.split_whitespace().next() {
-        Some("/continue" | "/verify") if analyze || !files.is_empty() || journal.is_none() => {
-            return Err("Use /continue or /verify in a persistent coding session without attachments.".into());
+        Some("/continue" | "/verify" | "/chat") if analyze || !files.is_empty() || journal.is_none() => {
+            return Err("Use /chat, /continue or /verify in a persistent coding session without attachments.".into());
         }
         Some("/memory" | "/use" | "/ask") if analyze || !files.is_empty() => {
             return Err("Use this command in a coding session without attachments. Nothing sent.".into());
