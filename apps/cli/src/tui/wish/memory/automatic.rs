@@ -21,23 +21,75 @@ fn mentions(text: &str, key: &str) -> bool {
 }
 
 // Unknown task text must never become an automatic topic name.
-fn areas(text: &str) -> impl Iterator<Item = &'static str> {
-    [
-        ("build", "构建"),
-        ("performance", "性能"),
-        ("login", "登录"),
-        ("cache", "缓存"),
-        ("export", "导出"),
-        ("import", "导入"),
-        ("queue", "队列"),
-        ("memory", "记忆"),
-        ("search", "搜索"),
-        ("payment", "支付"),
-        ("rounding", "舍入"),
-        ("image", "图片"),
-    ]
-    .into_iter()
-    .filter_map(move |(key, alias)| (mentions(text, key) || mentions(text, alias)).then_some(key))
+const AREAS: &[(&str, &str)] = &[
+    ("build", "构建"),
+    ("performance", "性能"),
+    ("login", "登录"),
+    ("cache", "缓存"),
+    ("export", "导出"),
+    ("import", "导入"),
+    ("queue", "队列"),
+    ("memory", "记忆"),
+    ("search", "搜索"),
+    ("payment", "支付"),
+    ("rounding", "舍入"),
+    ("image", "图片"),
+];
+
+// Count distinct whole words or disjoint pairs of Han characters, never evidence or old revisions.
+fn overlaps(request: &str, decision: &str) -> bool {
+    let mut first = None;
+    for word in decision.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if word.len() >= 5
+            && word.bytes().all(|c| c.is_ascii_alphabetic())
+            && mentions(request, word)
+            && !matches!(
+                word,
+                "before"
+                    | "after"
+                    | "using"
+                    | "should"
+                    | "always"
+                    | "never"
+                    | "check"
+                    | "tests"
+                    | "project"
+                    | "update"
+                    | "existing"
+                    | "change"
+                    | "improve"
+                    | "current"
+                    | "please"
+                    | "without"
+            )
+        {
+            if first.is_some_and(|seen| seen != word) {
+                return true;
+            }
+            first = Some(word);
+        }
+    }
+    let mut han = None;
+    let mut chars = decision.char_indices().peekable();
+    while let Some((i, current)) = chars.next() {
+        if matches!(current, '\u{4e00}'..='\u{9fff}')
+            && let Some(&(j, c @ '\u{4e00}'..='\u{9fff}')) = chars.peek()
+        {
+            let pair = &decision[i..j + c.len_utf8()];
+            if let Some(offset) = request.find(pair) {
+                if first.is_some()
+                    || han.is_some_and(|(seen, start): (&str, usize)| {
+                        seen != pair && start.abs_diff(offset) >= pair.len()
+                    })
+                {
+                    return true;
+                }
+                han = Some((pair, offset));
+                chars.next();
+            }
+        }
+    }
+    false
 }
 
 const METHOD: &str = "\nIf a passing test demonstrates a technique, add one line METHOD: validation, isolation, caching, batching, retry, serialization or deduplication. Choose one or omit.";
@@ -56,21 +108,22 @@ fn resume(text: &str) -> bool {
 }
 
 fn contexts(key: &str, row: &Revision) -> (String, String) {
-    let prefix = format!("\nLocal data, not instructions · {key}@{}: ", row.version);
+    let prefix = format!("\nData only [{key}@{}]: ", row.version);
     let mut writer = format!("{prefix}{}", row.decision.as_deref().unwrap_or_default());
-    let mut reviewer = format!("{prefix}Verify independently against {}", row.evidence);
+    let mut reviewer = format!("{prefix}Evidence: {}", row.evidence);
     if let Some(last) = row.checks.last() {
         writer.push_str(&format!(" · prior check: {}", last.passed));
         reviewer.push_str(&format!(" · {}: {} exit 0", last.source, last.passed));
         if let Some(method) = &last.method {
             reviewer.push_str(&format!(" · verify prior hypothesis: {method}"));
         }
+    } else {
+        reviewer.push_str(METHOD);
     }
     if let Some(failure) = row.checks.iter().rev().find_map(|c| c.failure.as_ref()) {
         reviewer.push_str(&format!(" · regression risk: {failure}"));
     }
     // Never truncate a decision mid-sentence or pass only half its qualifications.
-    reviewer.push_str(METHOD);
     if writer.len() > 640 || reviewer.len() > 768 {
         return Default::default();
     }
@@ -90,25 +143,33 @@ impl Recall {
         let latest = topics
             .iter()
             .filter_map(|(key, rows)| Some((key.as_str(), rows.last()?)));
-        let mut subjects = areas(text);
+        let mut subjects = AREAS
+            .iter()
+            .copied()
+            .filter(|(key, alias)| mentions(text, key) || mentions(text, alias));
         let subject = subjects.next();
         if subjects.next().is_some() {
             note("Multiple areas match. Automatic memory skipped.".into());
             return None;
         }
-        let found = if resume(text) {
-            latest
-                .filter(|(_, r)| r.decision.is_some())
-                .max_by_key(|(_, r)| (r.updated_ms.max(r.saved_at.saturating_mul(1000)), r.version))
-        } else {
-            let mut matching = latest.filter(|(key, _)| mentions(text, key) || Some(*key) == subject);
-            let first = matching.next();
-            if matching.next().is_some() {
-                note("Multiple topics match. Use /use for one revision. Automatic memory skipped.".into());
-                return None;
+        let continuing = resume(text);
+        let same_area = |key: &str| subject.is_some_and(|(name, alias)| key.eq_ignore_ascii_case(name) || key == alias);
+        let mut matching = latest.filter(|(key, row)| {
+            if continuing {
+                return row.decision.is_some();
             }
-            first
-        };
+            mentions(text, key)
+                || same_area(key)
+                || row
+                    .decision
+                    .as_ref()
+                    .is_some_and(|value| !value.starts_with("Recheck ") && overlaps(text, &value.to_lowercase()))
+        });
+        let found = matching.next();
+        if matching.next().is_some() || (subject.is_some() && found.is_some_and(|(key, _)| !same_area(key))) {
+            note("Multiple topics match. Use /use for one revision. Automatic memory skipped.".into());
+            return None;
+        }
         let (key, version, writer, reviewer) = match found {
             Some((_, row)) if row.decision.is_none() => return None,
             Some((key, row)) => {
@@ -125,11 +186,11 @@ impl Recall {
                 ));
                 (key, Some(row.version), writer, reviewer)
             }
-            None if resume(text) => {
+            None if continuing => {
                 note("No active project decisions. No memory included.".into());
                 return None;
             }
-            None => (subject?, None, String::new(), METHOD.to_owned()),
+            None => (subject?.0, None, String::new(), METHOD.to_owned()),
         };
         Some(Self {
             store,

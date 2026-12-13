@@ -88,13 +88,16 @@ Shared memory settings and exports do not include these records.
 ### Resume a project without a version number
 
 Run `/memory on` once in a trusted clone. This allows Wish to send matching context to ChatGPT.
-Start a new Wish session and type `继续上次的项目` to resume the most recently updated active topic.
+Type `继续上次的项目` to resume a single active topic. With several topics, name one or use `/use TOPIC@N request`.
 Use `优化性能` to match a topic named `性能` or `performance`.
 Run `/memory off` to stop automatic recall and new observations. Existing records and manual commands remain available.
 
 Only ordinary single-worker coding requests without attachments use automatic memory.
-Wish matches the current request against topic names and twelve English and Chinese categories.
-It skips ambiguous matches. Unknown categories need a manually saved topic.
+Wish matches topic names and twelve categories in either English or Chinese.
+It also checks the current decision for two distinct matching terms, including Chinese character pairs.
+This local comparison ignores evidence, earlier versions and model choices. It cannot infer unrelated synonyms.
+Wish skips conflicting matches. Unknown categories need a manually saved topic.
+Run `cargo test --locked -p nexus-cli recall_across_models_and_revisions -- --nocapture` to inspect synthetic turns and context bytes.
 The writer receives the decision and prior test runner within 640 UTF-8 bytes.
 The reviewer receives evidence, prior failures and review guidance within 768 bytes.
 Wish skips oversized context rather than splitting a decision. A repair repeats the context once.

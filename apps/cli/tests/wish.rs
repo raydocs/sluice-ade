@@ -4,6 +4,8 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
+mod recall;
+
 #[test]
 fn persistent_chat_and_review_recovery_never_replay_the_writer() -> std::io::Result<()> {
     let home = tempfile::tempdir()?;
