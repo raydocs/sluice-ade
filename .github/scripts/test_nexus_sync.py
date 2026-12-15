@@ -6,7 +6,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import event_nexus_sync as event
 import nexus_sync as sync
+import recheck_nexus_sync as recheck
 from nexus_sync import BASE, Manual, candidate, git, reconcile
 
 
@@ -75,20 +77,79 @@ class Sync(unittest.TestCase):
         self.assertIn(self.branch, remote)
         git('switch', '-q', 'upstream')
         later = commit('docs/later.md', 'defer')
-        with patch.object(sync, 'api', side_effect=[[], main, [], {'html_url': 'PR'}]) as api:
+        head = remote.split()[0]
+        pr = self.pull(head)
+        queue = {'locked': True, 'state': 'open', 'comments': 0}
+        with patch.object(sync, 'api', side_effect=[[], main, [], pr, queue, [], {}]) as api:
             reconcile(self.main, self.base, later, True)
-            self.assertEqual(api.call_args.kwargs['head'], self.branch)
+            self.assertEqual(api.call_args_list[3].kwargs['head'], self.branch)
+            self.assertEqual(api.call_args.args, ('issues/29/comments', 'POST'))
+            body = api.call_args.kwargs['body']
+            self.assertEqual(body, f'Nexus batch 7 {self.main} {head} {self.tip}')
+        # A lost POST response must not open another PR or wake the reviewer twice.
+        sent = {'user': {'login': sync.BOT}, 'body': body}
+        with patch.object(sync, 'api', side_effect=[[pr], main, queue, [sent], [], pr]) as api:
+            with self.assertRaisesRegex(Manual, 'Check PR'):
+                reconcile(self.main, self.base, later, True)
+            self.assertTrue(all(len(c.args) == 1 for c in api.call_args_list))
         self.assertEqual(git('ls-remote', 'origin'), remote)
         self.assertEqual(git('show', f'main:{BASE}'), self.base)
 
-    def test_merge_requires_current_review_and_complete_green_checks(self):
+    def pull(self, head):
+        return {'number': 7, 'state': 'open', 'draft': False, 'mergeable_state': 'clean', 'html_url': 'PR',
+                'user': {'login': sync.BOT}, 'comments': 0, 'review_comments': 0,
+                'base': {'ref': 'main', 'sha': self.main},
+                'head': {'ref': self.branch, 'sha': head, 'repo': {'full_name': sync.REPO}}}
+
+    def test_claim_only_a_reproduced_live_batch_and_matching_failure(self):
+        head, _ = candidate(self.main, self.base, self.tip)
+        git('push', '-q', 'origin', 'upstream:main')
+        pr = self.pull(head)
+        comment = {'body': f'Nexus batch 7 {self.main} {head} {self.tip}', 'user': {'login': sync.BOT},
+                   'created_at': 'now', 'updated_at': 'now',
+                   'issue_url': 'https://api.github.com/repos/raydocs/sluice-ade/issues/29'}
+        failure = {'id': 42, 'event': 'pull_request', 'path': '.github/workflows/cli.yml',
+                   'head_branch': self.branch, 'head_sha': head, 'conclusion': 'failure', 'pull_requests': [pr]}
+        responses = [comment, {'locked': True}, {'object': {'sha': self.main}}, pr]
+        with patch.object(event, 'UPSTREAM', 'origin'):
+            with patch.object(event, 'api', side_effect=responses):
+                self.assertEqual(event.validate(5, 'review'), (7, self.main, head, []))
+            for bad in [comment | {'updated_at': 'later'}, comment | {'user': {'login': 'outsider'}},
+                        comment | {'body': comment['body'].replace(head, self.tip)}]:
+                with patch.object(event, 'api', side_effect=[bad, *responses[1:]]), self.assertRaises(Manual):
+                    event.validate(5, 'review')
+            for run in [failure, failure | {'head_sha': self.tip}, failure | {'event': 'push'},
+                        failure | {'conclusion': 'success'}, failure | {'pull_requests': []}]:
+                with patch.object(event, 'api', side_effect=[*responses, {'total_count': 1, 'workflow_runs': [run]}]):
+                    if run == failure:
+                        self.assertEqual(event.validate(5, 'repair')[-1], [42])
+                    else:
+                        with self.assertRaises(Manual):
+                            event.validate(5, 'repair')
+        with patch('subprocess.check_output', side_effect=['HTTP/2.0 201 Created', 'HTTP/2.0 200 OK']):
+            event.claim(5, 'review')
+            with self.assertRaisesRegex(Manual, 'Duplicate'):
+                event.claim(5, 'review')
+
+    def test_patch_never_changes_checkout_or_crosses_batch(self):
+        head, _ = candidate(self.main, self.base, self.tip)
+        fix = git('diff', head, self.main, '--', self.file) + '\n'
+        with patch.object(recheck, 'isolated', side_effect=[1, 0]) as run:
+            tree = recheck.recheck(head, fix, ['check'])
+            self.assertEqual(git('show', f'{tree}:{self.file}'), git('show', f'main:{self.file}'))
+            self.assertEqual([call.args[0] for call in run.call_args_list], [head, tree])
+        with patch.object(recheck, 'isolated', side_effect=[1, 1]), self.assertRaisesRegex(Manual, 'after repair'):
+            recheck.recheck(head, fix, ['check'])
+        with self.assertRaisesRegex(Manual, 'Sensitive'):
+            recheck.recheck(head, git('diff', head, self.main, '--', BASE) + '\n', ['check'])
+        self.assertEqual(git('status', '--short', '--untracked-files=no'), '')
+
+    @patch.object(sync, 'enqueue', return_value=None)
+    def test_merge_requires_current_review_and_complete_green_checks(self, enqueue):
         head, _ = candidate(self.main, self.base, self.tip)
         git('push', '-q', 'origin', f'{head}:refs/heads/{self.branch}')
         main = {'object': {'sha': self.main}}
-        pr = {'number': 7, 'state': 'open', 'draft': False, 'mergeable_state': 'clean',
-              'user': {'login': sync.BOT}, 'comments': 0, 'review_comments': 0,
-              'base': {'ref': 'main', 'sha': self.main},
-              'head': {'ref': self.branch, 'sha': head, 'repo': {'full_name': sync.REPO}}}
+        pr = self.pull(head)
         approval = {'user': {'login': 'raydocs'}, 'state': 'APPROVED', 'commit_id': head,
                     'body': f'Approve {head}\nScope: view\nFindings: No blockers'}
         runs = [{'head_sha': head, 'app': {'id': 15368}, 'name': name, 'status': 'completed',
