@@ -99,17 +99,39 @@ impl Checks {
                 Some("cargo" | "go" | "npm" | "pnpm" | "yarn" | "bun" | "make" | "just" | "swift" | "dotnet"),
                 Some("test"),
             )
-            | (Some("pytest" | "vitest" | "jest"), _)
+            | (Some("pytest" | "jest"), _)
             | (Some("node"), Some("--test")) => true,
+            (Some("vitest"), subcommand) => !matches!(subcommand, Some("list" | "init")),
             (Some("python" | "python3"), Some("-m")) => matches!(words.next(), Some("pytest" | "unittest")),
             _ => false,
         };
         if !test
             || cmd.split_whitespace().any(|arg| {
+                let flag = arg.split('=').next().unwrap_or_default();
                 matches!(
-                    arg,
-                    "-h" | "-V" | "--version" | "--help" | "--no-run" | "--collect-only" | "--co" | "--dry-run"
-                ) || arg.starts_with("--list")
+                    flag,
+                    "-h" | "-V"
+                        | "--version"
+                        | "--help"
+                        | "--no-run"
+                        | "--collect-only"
+                        | "--collectonly"
+                        | "--co"
+                        | "--dry-run"
+                        | "--fixtures"
+                        | "--funcargs"
+                        | "--fixtures-per-test"
+                        | "--markers"
+                        | "--setup-plan"
+                        | "--setup-only"
+                        | "--showConfig"
+                        | "-list"
+                        | "-test.list"
+                        | "--test.list"
+                        | "-help"
+                ) || flag.starts_with("--list")
+                    || (cmd.starts_with("go ") && matches!(flag, "-c" | "-n" | "--c" | "--n"))
+                    || (cmd.starts_with("make ") && matches!(flag, "-n" | "--just-print" | "--recon"))
             })
         {
             return;
@@ -708,6 +730,19 @@ fn inspection_cannot_verify_a_change_or_hide_failed_tests() {
         "pytest --co",
     ] {
         checks.record(&json!({"command":command,"exit_code":0,"aggregated_output":"ok"}));
+    }
+    for (command, output) in [
+        ("go test -list . ./...", "TestAdd\nok  \tpkg\t0.01s"),
+        ("go test -list=TestAdd", "TestAdd\nok  \tpkg\t0.01s"),
+        ("go test -c", "compiled"),
+        ("pytest --fixtures", "tmp_path -- ..."),
+        ("python3 -m pytest --fixtures-per-test", "fixtures used by test_add"),
+        ("pytest --setup-plan", "SETUP F tmp_path"),
+        ("vitest list", "sum.test.ts > adds"),
+        ("make test -n", "cargo test"),
+    ] {
+        checks.record(&json!({"command":command,"exit_code":0,"aggregated_output":output}));
+        assert!(checks.evidence.is_empty(), "{command}");
     }
     assert!(!checks.passed);
     checks.record(&json!({"command":"cargo test","exit_code":1,"aggregated_output":"failed"}));
