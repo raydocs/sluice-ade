@@ -376,7 +376,7 @@ fn build_chat_sse_stream(
     model: String,
     requested_model: Option<String>,
     question_json: Value,
-    mut upstream: futures::stream::BoxStream<'static, Result<Bytes, reqwest::Error>>,
+    mut upstream: crate::proxy::TrackedStream,
     mask_map: HashMap<String, String>,
 ) -> impl futures::Stream<Item = Result<Bytes, std::io::Error>> + Send {
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(32);

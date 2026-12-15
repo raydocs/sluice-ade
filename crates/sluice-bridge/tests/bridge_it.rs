@@ -42,6 +42,9 @@ async fn mock_anthropic_messages(
         .expect("lock")
         .push(("anthropic".to_string(), body.clone(), headers));
 
+    if body["model"] == "error-frame" {
+        return Response::new(Body::from("event: error\r\ndata: {}\r\n\r\n"));
+    }
     if body["model"] == "broken-stream" {
         let chunks = stream::unfold(0, |step| async move {
             match step {
@@ -132,6 +135,9 @@ async fn mock_openai_responses(
         .expect("lock")
         .push(("responses".to_string(), body.clone(), headers));
     let input = body["input"].as_str().unwrap_or("ok");
+    if input == "error-frame" {
+        return Response::new(Body::from("data: {\"type\":\"response.failed\"}\n\n"));
+    }
     let sse = format!("data: {{\"type\":\"response.output_text.delta\",\"delta\":\"{input}\"}}\n\ndata: [DONE]\n\n");
     let mut resp = Response::new(Body::from(sse));
     resp.headers_mut()
@@ -154,6 +160,11 @@ async fn mock_chat_completions(
         .and_then(|m| m.get("content"))
         .and_then(Value::as_str)
         .unwrap_or("");
+    if user_msg == "error-frame" {
+        return Response::new(Body::from(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\ndata: {\"error\":{\"message\":\"overload\"}}\n\n",
+        ));
+    }
     let sse = format!(
         "data: {{\"choices\":[{{\"delta\":{{\"content\":\"Reply: {}\"}}}}]}}\n\ndata: [DONE]\n\n",
         user_msg.replace('"', "\\\"")
@@ -251,6 +262,70 @@ async fn rotating_the_master_does_not_transfer_api_tokens() {
     let legacy = serve_bridge(config("sk-fixture-a")).await;
     assert!(client(&legacy, token).get("/v1/spend").await.is_err());
     std::fs::remove_dir_all(state_dir).expect("cleanup");
+}
+
+#[tokio::test]
+async fn clean_eof_after_a_provider_error_does_not_complete_a_chat_or_count_as_success() {
+    let dir = std::env::temp_dir().join(format!("sluice-events-{}", uuid::Uuid::new_v4()));
+    let (upstream, _) = spawn_mock_sluice().await;
+    let url = spawn_bridge(upstream, dir.clone()).await;
+    let key = "sk-ap-master-test-key-123456";
+    let client = Client::new(ClientOptions {
+        api_key: Some(key.into()),
+        ..ClientOptions::new(&url)
+    });
+    let http = reqwest::Client::new();
+    for (path, body, marker) in [
+        (
+            "/v1/anthropic/v1/messages",
+            json!({"model":"error-frame","stream":true}),
+            "event: error",
+        ),
+        (
+            "/v1/openai/v1/responses",
+            json!({"input":"error-frame","stream":true}),
+            "response.failed",
+        ),
+        (
+            "/v1/openai/v1/responses",
+            json!({"input":"Explain response.failed","stream":true}),
+            "[DONE]",
+        ),
+    ] {
+        let raw = http
+            .post(format!("{url}{path}"))
+            .bearer_auth(key)
+            .json(&body)
+            .send()
+            .await
+            .expect("response");
+        assert_eq!(raw.status(), StatusCode::OK);
+        assert!(raw.text().await.expect("stream").contains(marker));
+    }
+    let chat = client
+        .post(nexus_client::chat::SESSIONS, json!({"title":"failure"}))
+        .await
+        .expect("chat");
+    let id = chat["id"].as_str().expect("id");
+    let text = http
+        .post(format!("{url}{}", nexus_client::chat::messages(id)))
+        .bearer_auth(key)
+        .json(&json!({"content":"error-frame","model":"gpt-5.4"}))
+        .send()
+        .await
+        .expect("chat")
+        .text()
+        .await
+        .expect("sse");
+    assert!(text.contains("upstream_error") && !text.contains("[DONE]"), "{text}");
+    let detail = client.get(&nexus_client::chat::session(id)).await.expect("detail");
+    assert_eq!(detail["messages"].as_array().expect("messages").len(), 1);
+    let report = client.get("/v1/analytics/usage").await.expect("report");
+    assert_eq!(
+        report["totals"]["callsByStatus"],
+        json!({"ok":1,"failed":3,"refused":0})
+    );
+    std::fs::remove_dir_all(dir).expect("cleanup");
 }
 
 #[tokio::test]

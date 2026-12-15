@@ -398,23 +398,71 @@ fn attach_bridge_headers(
     }
 }
 
+// Providers can report errors inside a clean HTTP 200 stream. Inspect only the envelope,
+// never generated text. Retain at most one bounded line across network chunks.
+#[derive(Default)]
+struct StreamStatus {
+    line: Vec<u8>,
+    failed: bool,
+}
+
+impl StreamStatus {
+    fn observe(&mut self, bytes: &[u8]) {
+        for part in bytes.split_inclusive(|b| *b == b'\n') {
+            if self.failed {
+                break;
+            }
+            let room = (96 * 1024usize).saturating_sub(self.line.len());
+            self.line.extend_from_slice(&part[..room.min(part.len())]);
+            if part.ends_with(b"\n") {
+                let line = self.line.trim_ascii();
+                self.failed = if let Some(event) = line.strip_prefix(b"event:") {
+                    matches!(event.trim_ascii(), b"error" | b"response.failed")
+                } else if let Some(data) = line.strip_prefix(b"data:") {
+                    serde_json::from_slice::<Value>(data).is_ok_and(|value| {
+                        matches!(value["type"].as_str(), Some("response.failed" | "error")) || !value["error"].is_null()
+                    })
+                } else {
+                    false
+                };
+                self.line.clear();
+            }
+        }
+    }
+}
+
+pub(crate) type TrackedStream = futures::stream::BoxStream<'static, std::io::Result<Bytes>>;
+
 pub(crate) fn tracked_stream(
     state: BridgeState,
     scope: String,
     product: &'static str,
     model: String,
     response: reqwest::Response,
-) -> futures::stream::BoxStream<'static, Result<Bytes, reqwest::Error>> {
-    futures::stream::unfold(Some((state, scope, model, response)), move |input| async move {
-        let (state, scope, model, mut response) = input?;
+) -> TrackedStream {
+    let initial = (state, scope, model, response, StreamStatus::default());
+    futures::stream::unfold(Some(initial), move |input| async move {
+        let (state, scope, model, mut response, mut status) = input?;
         match response.chunk().await {
-            Ok(Some(chunk)) => Some((Ok(chunk), Some((state, scope, model, response)))),
+            Ok(Some(chunk)) => {
+                status.observe(&chunk);
+                Some((Ok(chunk), Some((state, scope, model, response, status))))
+            }
             result => {
-                let outcome = if result.is_ok() { "ok" } else { "error" };
+                status.observe(b"\n");
+                let outcome = if result.is_ok() && !status.failed {
+                    "ok"
+                } else {
+                    "error"
+                };
                 state
                     .record_spend_call(scope, product, None, &model, outcome, 0.0)
                     .await;
-                result.err().map(|err| (Err(err), None))
+                // Native routes already delivered the error frame. The chat adapter needs an explicit failure.
+                if status.failed && product == "chat" {
+                    return Some((Err(std::io::Error::other("Sluice reported a stream error")), None));
+                }
+                result.err().map(|err| (Err(std::io::Error::other(err)), None))
             }
         }
     })
@@ -422,7 +470,7 @@ pub(crate) fn tracked_stream(
 }
 
 fn build_unmasked_stream(
-    upstream_stream: futures::stream::BoxStream<'static, Result<Bytes, reqwest::Error>>,
+    upstream_stream: TrackedStream,
     mask_map: HashMap<String, String>,
 ) -> impl futures::Stream<Item = Result<Bytes, std::io::Error>> + Send {
     let unmasker = StreamingUnmasker::new(mask_map);
@@ -441,7 +489,7 @@ fn build_unmasked_stream(
                         }
                     }
                     Some(Err(err)) => {
-                        return Some((Err(std::io::Error::other(err.to_string())), (stream, unmasker, true)));
+                        return Some((Err(err), (stream, unmasker, true)));
                     }
                     None => {
                         let tail = unmasker.finish();
@@ -454,4 +502,22 @@ fn build_unmasked_stream(
             }
         },
     )
+}
+
+#[test]
+fn stream_errors_survive_every_chunk_boundary() {
+    for frame in [
+        "event: error\r\n",
+        "data: {\"type\":\"response.failed\"}\n",
+        "data: {\"error\":{}}\n",
+    ] {
+        for split in 0..=frame.len() {
+            let mut status = StreamStatus::default();
+            let (first, last) = frame.as_bytes().split_at(split);
+            status.observe(first);
+            status.observe(last);
+            status.observe(b"data: [DONE]\n\n");
+            assert!(status.failed, "{frame} at {split}");
+        }
+    }
 }
