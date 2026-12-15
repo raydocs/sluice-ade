@@ -236,23 +236,23 @@ It optimizes every dependency as `release` does, so GPUI, web frames and images 
 It builds this crate at opt-level 1, incrementally, so a one-line edit rebuilds in about 36 s (36–38 s, measured).
 Measure performance and judge the shipped feel with `--release`.
 
-### Prepare CEF once before building Desktop
+### Reuse CEF across Mac checkouts
 
-For a new cache or a CEF upgrade, run these commands from the repository root:
+Run the development build from the repository root:
 
 ```sh
-export CEF_PATH="$HOME/.cache/nexus-cef"
-cargo warm-cef
-cargo build --locked -p nexus-desktop-gpui --bin sluice-desktop
+sh apps/desktop/scripts/build-dev.sh
 ```
 
-Use the same environment and profile for both commands. For example, add `--profile fast` to both.
+The script passes build options such as `--profile fast` to Cargo.
+On macOS it uses `$HOME/.cache/nexus-cef` unless you set `CEF_PATH`. Other platforms keep their Cargo settings.
+Use the same path for each checkout. Share it only between trusted builds.
 The locked `cef-dll-sys` build script downloads and verifies CEF. It watches the directory that it populates.
-Preparing it first keeps the next build from recompiling Desktop because of the download.
-Skip the warmup on subsequent builds. Cargo still checks for changes.
+After a cold download, the next build can recompile Desktop once. A complete shared cache avoids that download.
+Do not build `cef-dll-sys` separately first. That delayed the first usable build in our Mac test.
 
 If `archive.json` is missing from a partial extraction, stop builds that share the cache.
-Move only the affected platform directory outside the cache and run `cargo warm-cef` again.
+Move only the affected platform directory outside the cache and run the build again.
 Never create a replacement manifest or change timestamps to suppress a rebuild.
 
 Two variables skip work that every worktree repeats:
