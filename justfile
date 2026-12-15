@@ -17,8 +17,9 @@ dev action package:
     tool=cargo
     package=$2
     set -- "$1" --locked -p "$package"
-    case "$package" in
-        sluice-bridge|nexus-agents|nexus-credentials|nexus-providers)
+    case "$1:$package" in
+        *:sluice-bridge|*:nexus-agents|*:nexus-credentials|*:nexus-providers|\
+        build:nexus-desktop-record|check:nexus-desktop-updates)
             if [ -z "${CARGO_BUILD_TARGET:-}" ] && command -v sr >/dev/null &&
                 [ "$(rustc --print host-tuple)" = x86_64-unknown-linux-gnu ] &&
                 [ "$(sr --version)" = 'subrosa 0.2.0 (02146cb950750e4c58e775708b0b5304ec02d020)' ]; then

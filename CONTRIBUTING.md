@@ -40,8 +40,13 @@ The [contributor guide](docs/guides/contributing.md) says where code goes, how s
 ## Daily Rust work
 
 Run `just dev <build|check|test> <package>` from the root with [just](https://github.com/casey/just) and a POSIX shell.
-On x86-64 Linux with glibc, the recipe prefers Subrosa for `sluice-bridge`, `nexus-agents`, `nexus-credentials` and `nexus-providers`.
-The recipe uses Cargo for other packages, other hosts and explicit `CARGO_BUILD_TARGET` values.
+On x86-64 Linux with glibc, the recipe prefers Subrosa for these operations:
+
+- Build, check and test `sluice-bridge`, `nexus-agents`, `nexus-credentials` and `nexus-providers`.
+- Build `nexus-desktop-record` only.
+- Check `nexus-desktop-updates` only.
+
+The recipe uses Cargo for other operations, other hosts and explicit `CARGO_BUILD_TARGET` values.
 It also uses Cargo if `sr` is missing or differs from the pinned release.
 The recipe prints the selected command and returns its exit status. It never retries a failure with another tool.
 
