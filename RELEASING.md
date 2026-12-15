@@ -38,7 +38,7 @@ releases, with its own token. Each workflow's header comment says what it publis
 | Desktop, rehearsal | `release.yml`, channel `rehearsal` | none |
 | CLI | `cli-release.yml`, `dry_run` off | `cli-v<VERSION>`; a beta (`cli-v<x.y.z>-<pre>`) is a prerelease |
 | Phone app | `mobile-release.yml`, `dry_run` off | `mobile-v<apps/mobile/VERSION>` |
-| Kit | `kit-release.yml`, on its own for each push to `main` that changes `packages/kit` | `kit-<commit sha>`, a prerelease |
+| Kit | `kit-release.yml`, manual on `main` | `kit-<commit sha>`, a prerelease |
 | Crates | none yet | none |
 
 To release the desktop app step by step, follow `apps/desktop/packaging/RELEASE-YOURSELF.md`. The desktop's release
@@ -48,6 +48,8 @@ design, and what the release needs, are in `apps/desktop/packaging/RELEASE.md` a
 A published version never changes. To fix a release, release the next number.
 
 ## Before you release
+
+Obtain separate release authorization under [fork governance](GOVERNANCE.md). A merge grants no publishing permission.
 
 1. Make sure the commit is on `main` and its checks are green.
 2. For the CLI, the phone app or a crate, raise the version in a pull request first, and merge it.

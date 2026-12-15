@@ -1,20 +1,12 @@
-# The kit's pinned tarball. Each push to main that changes packages/kit publishes `npm pack` of the kit as
-# the asset `nexus-kit.tgz` of the release `kit-<commit sha>`, so closed repos depend on the kit at a fixed commit:
-#
-#   "@nexus/kit": "https://github.com/nexus-xyz/nexus/releases/download/kit-<commit sha>/nexus-kit.tgz"
+# Run manually on main to publish the kit tarball as a pinned prerelease. Merging never publishes it.
 #
 # A public release asset needs no token to download, so npm, Docker and Vercel builds install it as they are. The
 # consumer's package-lock.json records the asset's integrity, so a replaced asset fails `npm ci`. A release is never
 # marked latest and is never rewritten: a commit that already has one is skipped. Each one is a prerelease, which sets
-# it apart from the apps on the Releases tab; the download URL is the same. README.md ("The kit as a dependency") says
-# how to bump a pin.
+# it apart from the apps on the Releases tab; the download URL is the same.
 name: kit-release
 
 on:
-  push:
-    branches: [main]
-    paths: ["packages/kit/**", ".github/workflows/kit-release.yml"]
-  # For a commit pushed before this workflow, or a release that failed. main only.
   workflow_dispatch:
 
 permissions: {}

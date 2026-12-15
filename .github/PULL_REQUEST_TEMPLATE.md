@@ -12,10 +12,12 @@
 
 ## Checklist
 
-- [ ] Every commit has a `Signed-off-by` line (`git commit -s`). This certifies the
+- [ ] For external contributions, every commit has a `Signed-off-by` line (`git commit -s`). This certifies the
   [Developer Certificate of Origin](https://developercertificate.org/), version 1.1.
 - [ ] `cargo fmt --all -- --check` passes, and I ran the checks in
-  [CONTRIBUTING.md](https://github.com/nexus-xyz/nexus/blob/main/CONTRIBUTING.md#tests-and-checks) for the parts I changed.
+  [CONTRIBUTING.md](https://github.com/raydocs/sluice-ade/blob/main/CONTRIBUTING.md#tests-and-checks) for the parts I changed.
 - [ ] I added or updated tests. A fix has a test that fails without it. If I could not test it, I say why above.
 - [ ] I updated the docs if behavior changed.
 - [ ] I read the whole diff, including code that a coding agent wrote, and I can explain it.
+
+<!-- Before merging, record independent review evidence for the latest SHA as specified in GOVERNANCE.md. -->

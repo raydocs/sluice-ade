@@ -1,7 +1,7 @@
 # Engineering rules for this repository
 
 These rules are for people and coding agents who change code in this repository.
-The shared rules for every Nexus repository are in the generated block of [AGENTS.md](../../AGENTS.md).
+Follow [fork governance](../../GOVERNANCE.md) for review and merging. See [AGENTS.md](../../AGENTS.md) for engineering rules.
 The review rules in [`.review-bot/rules/`](../../.review-bot/rules/) outside `shared/` also belong to this repository.
 
 ## Where new code goes

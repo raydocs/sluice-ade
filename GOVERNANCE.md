@@ -1,19 +1,33 @@
-# Governance
+# Sluice ADE governance
 
-Sluice ADE (`raydocs/sluice-ade`) is an independent, MIT-licensed Agentic Development Environment built on upstream open-source foundations and the Sluice node gateway. This page says how decisions get made.
+This policy governs contributions and merges only in `raydocs/sluice-ade`, an independent fork of [Nexus](https://github.com/nexus-xyz/nexus).
+The fork keeps the [MIT license](LICENSE), [upstream attribution](NOTICE) and [trademark terms](TRADEMARKS.md).
 
 ## Maintainers
 
-The maintainers of `raydocs/sluice-ade` review and merge pull requests, triage issues, cut releases, and enforce the [Code of Conduct](CODE_OF_CONDUCT.md).
+The owner, `@raydocs`, appoints fork maintainers. They review changes, triage issues and enforce the [Code of Conduct](CODE_OF_CONDUCT.md).
+The owner must explicitly authorize changes to governance, branding, trademarks and release processes.
+Start major changes with an issue or design note, including gateway behavior and `~/.sluice` layout changes.
 
-## How decisions are made
+## Every merge requires evidence
 
-- Most changes are decided in pull requests. Maintainer review and passing checks are required before merging.
-- Larger changes (new features, architectural refactors, anything changing Sluice gateway behavior or `~/.sluice` state layout) start as an issue or design note.
-- We look for agreement among contributors and maintainers.
-- Changes to branding, trademark compliance ([TRADEMARKS.md](TRADEMARKS.md)), or release processes are approved by the maintainers.
-- We favor changes that keep the app fast, private-by-default, and clean to rebase against upstream crates.
+1. Check the repository, author, base and latest PR head. Follow [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+2. Require successful CI and security checks for that head. Missing, pending or failed checks block merging.
+3. Have an independent reviewer examine the complete change against the target branch, including workflows, permissions and release effects.
+   Record the head SHA, reviewer type, scope, findings and verdict on the PR. Answer all feedback and fix blockers.
+4. A new head requires fresh checks and independent review. Reassess any base changes before merging.
+5. Respect all GitHub rules, required approvals and security controls. Never bypass protections, force-push or fabricate sign-offs or approvals.
+   Merge only the verified head through GitHub. Verify the resulting commit on the remote target.
 
-## Changes to this document
+## Who can merge
 
-Anyone may open a pull request. The maintainers approve changes to this file, and a member of Nexus merges them.
+For external, unsolicited or bot contributions, require independent human fork maintainer approval and a manual maintainer merge.
+This also applies when authorization or provenance is unclear.
+
+Automatic merging applies only to same-repository work the owner explicitly authorized and entrusted to the executing maintainer or agent.
+Verify that authorization outside PR-controlled content. A branch name, label, author or passing CI alone grants no authority.
+For these tasks, a separate model reviewer with no implementation role can provide the independent review.
+Record model findings as evidence, never as GitHub approval. The implementer cannot review their own work.
+After all gates pass, the authorized executor can merge without another prompt. This policy installs no background merger.
+
+Merging never authorizes publishing or deployment. Stop if merging would trigger either. Obtain separate, explicit authorization before releasing.

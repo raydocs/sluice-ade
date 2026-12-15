@@ -42,8 +42,7 @@ The architecture check fails when `Workspace` grows.
 - Edit `packages/kit/src/` and add a `*.test.ts` beside the file you change.
 - Export new public code from `packages/kit/src/index.ts`, or add a subpath to `exports` in `packages/kit/package.json`.
 - The phone app imports the kit from source, so a kit change reaches it at once.
-- After the merge, `.github/workflows/kit-release.yml` publishes `kit-<commit sha>` for other repositories.
-  "The kit as a dependency" in the [README](../../README.md#the-kit-as-a-dependency) says how to bump a pin.
+- Merging does not publish the kit. Follow the [release instructions](../../RELEASING.md) for an authorized manual release.
 
 ### A plugin
 

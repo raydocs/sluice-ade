@@ -1,3 +1,6 @@
+For `raydocs/sluice-ade`, follow [fork governance](GOVERNANCE.md) for authorization, independent review and merging.
+It supersedes upstream membership, approval and internal tracker requirements in the shared block. Keep all engineering and security checks.
+
 <!-- BEGIN shared rules (generated; do not edit inside this block) -->
 
 # Nexus engineering rules
