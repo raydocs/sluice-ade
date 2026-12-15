@@ -216,10 +216,13 @@ The bundled `develop-in-layerfs` skill and its MIT license match commit `1a8d46c
 ## Integration baseline
 
 The fork started at `8fda2ec8` with Nexus base `f2c0ef6a`.
-Desktop includes the [Nexus main delta](https://github.com/nexus-xyz/nexus/compare/031d23a0...f9710cfc) after v0.15.1 (`031d23a0`, MIT).
-The upstream commit is `f9710cfc2e8aa2d635809398b0ffca1950284bb6`. Its manifest says 0.15.2, not a published release.
-Open More → Resources to filter sessions, stop an agent or archive a session.
-The Disk tab shows a total but does not list individual worktrees yet.
+Desktop tracks the [Nexus main delta](https://github.com/nexus-xyz/nexus/compare/031d23a0...afa5f979) after v0.15.1 (`031d23a0`, MIT).
+The upstream checkpoint is `afa5f97992d09e029f4dcebe5d100e6c33c2f22d`. Its manifest says 0.15.2, not a published release.
+Two changes need separate review. The checkpoint skips them permanently unless a maintainer imports them explicitly.
+ADE excludes cloud MCP forwarding (`a9a6f521`) to keep Settings credentials on the existing SSH path.
+It excludes CLI catalog publishing (`7c089539`) because folder discovery can upload linked files and project instructions.
+Open More → Resources to select sessions and stop or archive them together.
+Review individual worktrees on the Disk tab before you confirm cleanup. Removing a worktree keeps its branch.
 ADE keeps its own contribution rules, workflow triggers and Linux sandbox checks.
 The CLI version stays `0.45.1`. Mobile uses `0.1.4`.
 The Sluice gateway has no tagged release. The bridge targets its `43a6f94209f8fb3bd58401c1b20694b5cd0f5444` catalog and device protocol.
