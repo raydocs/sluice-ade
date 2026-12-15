@@ -1,0 +1,54 @@
+name: Nexus sync
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/nexus-sync.yml
+      - .github/scripts/*nexus_sync.py
+      - .github/nexus-base
+
+permissions: {}
+
+concurrency:
+  group: nexus-sync-${{ github.event.pull_request.number || github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/test_nexus_sync.py
+      - name: Preview only
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        run: python3 .github/scripts/nexus_sync.py
+
+  sync:
+    if: github.event_name == 'schedule' && github.repository == 'raydocs/sluice-ade' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      checks: read
+      statuses: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Reconcile one batch from trusted main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/nexus_sync.py --apply

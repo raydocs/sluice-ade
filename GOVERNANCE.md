@@ -28,6 +28,10 @@ Automatic merging applies only to same-repository work the owner explicitly auth
 Verify that authorization outside PR-controlled content. A branch name, label, author or passing CI alone grants no authority.
 For these tasks, a separate model reviewer with no implementation role can provide the independent review.
 Record model findings as evidence, never as GitHub approval. The implementer cannot review their own work.
-After all gates pass, the authorized executor can merge without another prompt. This policy installs no background merger.
+After all gates pass, the authorized executor can merge without another prompt.
+
+The only standing bot exception is the owner's [Nexus sync](docs/nexus-sync.md) on this fork.
+The scheduled job must reproduce the exact candidate from trusted main and Nexus history.
+It requires independent owner approval of that head and all applicable checks. Other bots remain manual.
 
 Merging never authorizes publishing or deployment. Stop if merging would trigger either. Obtain separate, explicit authorization before releasing.
