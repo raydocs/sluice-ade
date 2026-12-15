@@ -448,6 +448,12 @@ async fn spend_and_billing_share_a_cold_quota_refresh_per_credential() {
 #[tokio::test]
 async fn switching_credentials_scopes_requests_quota_and_history() {
     let state_dir = std::env::temp_dir().join(format!("sluice-switch-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&state_dir).expect("legacy profile");
+    std::fs::write(
+        state_dir.join("agent_access.json"),
+        r#"{"etag_version":1,"routes":{"claude":"subscription"}}"#,
+    )
+    .expect("legacy preference");
     let (sluice_url, mock) = spawn_mock_sluice().await;
     let url = serve_bridge(BridgeConfig {
         sluice_url,
@@ -465,10 +471,24 @@ async fn switching_credentials_scopes_requests_quota_and_history() {
     let b = client("sk-fixture-b");
     let access = nexus_client::agent_routes::ACCESS;
     let original = b.get(access).await.expect("B defaults");
+    let sessions = nexus_client::agent_routes::SESSIONS;
+    assert_eq!(original["agents"][0]["from"], "confirmation_required");
+    assert!(a.post(sessions, json!({"agent":"claude","via":"nexus"})).await.is_err());
     let chosen = a.put(access, json!({"claude":"subscription"})).await.expect("A plan");
     assert_ne!(chosen, original);
     assert_eq!(b.get(access).await.expect("B unchanged"), original);
     assert_eq!(a.get(access).await.expect("A retained"), chosen);
+    let session = a
+        .post(sessions, json!({"agent":"claude","via":"subscription"}))
+        .await
+        .expect("confirmed A");
+    let path = format!("{sessions}/{}", session["id"].as_str().expect("id"));
+    assert_eq!(b.get(sessions).await.expect("B sessions")["sessions"], json!([]));
+    assert!(b.get(&path).await.is_err());
+    for action in ["heartbeat", "usage", "end"] {
+        assert!(b.post(&format!("{path}/{action}"), json!({})).await.is_err());
+    }
+    assert_eq!(a.get(&path).await.expect("still active")["status"], "active");
     let created = a
         .post(nexus_client::chat::SESSIONS, json!({"title":"private"}))
         .await
@@ -1313,6 +1333,13 @@ async fn portal_device_login_handles_denied_expired_and_auth_mode_fallback() {
         let _ = axum::serve(listener, router(state_denied)).await;
     });
     let client_denied = Client::new(ClientOptions::new(&format!("http://{addr}")));
+    let rejected = reqwest::Client::new()
+        .get(format!("http://{addr}{}", nexus_client::agent_routes::SESSIONS))
+        .bearer_auth("sk-fixture-unverified")
+        .send()
+        .await
+        .expect("direct key");
+    assert_eq!(rejected.status(), StatusCode::UNAUTHORIZED);
     let started = device::start(&client_denied, "deny-test", None, &format!("http://{addr}"))
         .await
         .expect("start deny");

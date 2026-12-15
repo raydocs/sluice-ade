@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::control_plane::fetch_catalog_models;
 use crate::privacy_mask::StreamingUnmasker;
-use crate::state::{BridgeState, ChatMessageRecord, ChatSessionRecord, api_error, etag_string};
+use crate::state::{AccountScope, BridgeState, ChatMessageRecord, ChatSessionRecord, api_error, etag_string};
 use crate::store::now_rfc3339;
 
 #[derive(Debug, Deserialize)]
@@ -44,20 +44,9 @@ pub struct RewindChatRequest {
     pub message_id: String,
 }
 
-pub struct ChatScope(String);
-
-impl axum::extract::FromRequestParts<BridgeState> for ChatScope {
-    type Rejection = Response;
-
-    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &BridgeState) -> Result<Self, Response> {
-        let token = state.authenticate(&parts.headers).await?;
-        state.scope_for(&token).await.map(Self)
-    }
-}
-
 pub async fn list_sessions(
     State(state): State<BridgeState>,
-    ChatScope(scope): ChatScope,
+    AccountScope(scope): AccountScope,
     Query(query): Query<ListChatsQuery>,
 ) -> Response {
     let inner = state.inner.lock().await;
@@ -80,7 +69,7 @@ pub async fn list_sessions(
 
 pub async fn create_session(
     State(state): State<BridgeState>,
-    ChatScope(scope): ChatScope,
+    AccountScope(scope): AccountScope,
     Json(body): Json<CreateChatRequest>,
 ) -> Response {
     let now = now_rfc3339();
@@ -116,7 +105,7 @@ pub async fn create_session(
 
 pub async fn get_session(
     State(state): State<BridgeState>,
-    ChatScope(scope): ChatScope,
+    AccountScope(scope): AccountScope,
     Path(id): Path<String>,
 ) -> Response {
     let inner = state.inner.lock().await;
@@ -136,7 +125,7 @@ pub async fn get_session(
 
 pub async fn patch_session(
     State(state): State<BridgeState>,
-    ChatScope(scope): ChatScope,
+    AccountScope(scope): AccountScope,
     headers: HeaderMap,
     Path(id): Path<String>,
     Json(body): Json<PatchChatRequest>,
@@ -181,7 +170,7 @@ pub async fn patch_session(
 
 pub async fn delete_session(
     State(state): State<BridgeState>,
-    ChatScope(scope): ChatScope,
+    AccountScope(scope): AccountScope,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
@@ -208,7 +197,7 @@ pub async fn delete_session(
 
 pub async fn rewind_session(
     State(state): State<BridgeState>,
-    ChatScope(scope): ChatScope,
+    AccountScope(scope): AccountScope,
     Path(id): Path<String>,
     Json(body): Json<RewindChatRequest>,
 ) -> Response {

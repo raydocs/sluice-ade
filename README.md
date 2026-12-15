@@ -45,9 +45,9 @@ If a request fails, check the account and model before retrying. Chat does not s
 Packagers must set `SLUICE_DESKTOP_PORTAL` and `SLUICE_DESKTOP_UPSTREAM` to approved HTTPS origins at compile time.
 The embedded gateway uses port 3188 and keeps its own data under the Desktop data directory.
 It requires exclusive access to the port. Stop any standalone bridge first.
-Without both settings, omit both and use the standalone bridge below.
+For a standalone bridge, omit both settings and follow the instructions below.
 Chat history and agent payment preferences follow the inference key and upstream.
-The bridge preserves older unscoped records on disk. Check the agent payment source again after upgrading or changing keys.
+The bridge preserves older unscoped records on disk. Confirm older payment preferences in Settings → Agents and plans before launching.
 
 Use [the wish composer](docs/wishes.md) for offline PDF comparisons or a coding request with independent review.
 

@@ -75,15 +75,20 @@
 
 ### Gateway account data
 
-Start `sluice-bridge` with your upstream `SLUICE_URL` and Portal settings in its own environment.
+For [packaged Desktop](../README.md#quick-start), configure both service origins at build time. Desktop starts the bridge before it restores credentials.
+Otherwise start `sluice-bridge` with your upstream `SLUICE_URL` and Portal settings in its own environment.
+Portal mode rejects arbitrary direct keys. Use device login or a configured operator credential.
 Desktop, Host and CLI default to `http://127.0.0.1:3188`. Keep client URL overrides separate from the upstream address.
 Sign in through Desktop or run `sluice auth login`. Each client keeps its own sign-in.
 Open Settings → Billing or run `sluice spend` or `sluice billing`.
 
 The bridge uses the inference key for `/api/oauth/usage` and `/v1/usage`.
-It caches quota for 15 seconds. It can also read recent rate limits from successful inference responses.
+It caches quota for 15 seconds. Concurrent reads for the same upstream and key share one refresh.
+It can also read recent rate limits from successful inference responses.
 `sluiceQuota` reports windows, reset times and upstream errors. `sluiceAccount` identifies a Portal user when available.
 `sluiceCalls` counts matching entries among the latest 500 bridge records. Older entries without a credential scope stay private.
+`sluiceRecent` lists up to three matching results. Chat, agent sessions and payment preferences use the same account boundary.
+An older payment choice without an account blocks that agent until you choose again in Settings → Agents and plans.
 Changing the key starts a separate history. Local limits apply to the bridge and do not represent account credit.
 Use `sluice spend --by model` for local call and failure counts. Local reports do not support date or team filters.
 Sign in again after rotating the bridge key. Reissue old local tokens without a verified key binding.

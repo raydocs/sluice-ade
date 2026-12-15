@@ -9,7 +9,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::quota;
-use crate::state::{AgentSessionRecord, BridgeState, CachedModels, api_error, etag_string};
+use crate::state::{
+    AccountScope, AgentAccessPrefs, AgentSessionRecord, BridgeState, CachedModels, api_error, etag_string,
+};
 use crate::store::now_rfc3339;
 
 const MODELS_CACHE_TTL: Duration = Duration::from_secs(30);
@@ -274,14 +276,9 @@ pub async fn list_models(
     Json(json!({ "object": "list", "data": models })).into_response()
 }
 
-pub async fn get_agent_access(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
-    let scope = match access_scope(&state, &headers).await {
-        Ok(scope) => scope,
-        Err(resp) => return resp,
-    };
+pub async fn get_agent_access(State(state): State<BridgeState>, AccountScope(scope): AccountScope) -> Response {
     let inner = state.inner.lock().await;
-    let routes = inner.agent_access.scoped_routes.get(&scope);
-    let payload = build_agent_access_json(routes.unwrap_or(&HashMap::new()));
+    let payload = build_agent_access_json(&inner.agent_access, &scope);
     let etag = etag_string(inner.agent_access.etag_version);
     drop(inner);
     let mut resp = Json(payload).into_response();
@@ -291,20 +288,12 @@ pub async fn get_agent_access(State(state): State<BridgeState>, headers: HeaderM
     resp
 }
 
-async fn access_scope(state: &BridgeState, headers: &HeaderMap) -> Result<String, Response> {
-    let token = state.authenticate(headers).await?;
-    state.scope_for(&token).await
-}
-
 pub async fn put_agent_access(
     State(state): State<BridgeState>,
+    AccountScope(scope): AccountScope,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    let scope = match access_scope(&state, &headers).await {
-        Ok(scope) => scope,
-        Err(resp) => return resp,
-    };
     let Some(obj) = body.as_object() else {
         return api_error(StatusCode::BAD_REQUEST, "invalid_request", "Expected JSON object.");
     };
@@ -357,8 +346,8 @@ pub async fn put_agent_access(
         };
         routes.insert(agent.clone(), next_route);
     }
-    let payload = build_agent_access_json(&routes);
-    inner.agent_access.scoped_routes.insert(scope, routes);
+    inner.agent_access.scoped_routes.insert(scope.clone(), routes);
+    let payload = build_agent_access_json(&inner.agent_access, &scope);
     inner.agent_access.etag_version += 1;
     let new_etag = etag_string(inner.agent_access.etag_version);
     let snapshot = inner.agent_access.clone();
@@ -460,11 +449,16 @@ pub async fn route_agent(State(state): State<BridgeState>, headers: HeaderMap, J
 
 pub async fn start_agent_session(
     State(state): State<BridgeState>,
-    headers: HeaderMap,
+    AccountScope(scope): AccountScope,
     Json(body): Json<StartAgentSessionRequest>,
 ) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
+    let mut inner = state.inner.lock().await;
+    if inner.agent_access.needs_choice(&scope, &body.agent) {
+        return api_error(
+            StatusCode::CONFLICT,
+            "payment_choice_required",
+            "Choose a payment source for this account in Settings > Agents and plans before starting the agent.",
+        );
     }
     let id = format!("ags_{}", uuid::Uuid::new_v4().simple());
     let via = body.via.unwrap_or_else(|| "nexus".to_string());
@@ -473,6 +467,7 @@ pub async fn start_agent_session(
     let now = now_rfc3339();
 
     let record = AgentSessionRecord {
+        scope,
         id: id.clone(),
         agent: body.agent.clone(),
         via: via.clone(),
@@ -485,7 +480,6 @@ pub async fn start_agent_session(
         last_heartbeat_at: Some(now.clone()),
         usage: None,
     };
-    let mut inner = state.inner.lock().await;
     inner.agent_sessions.insert(0, record);
     if inner.agent_sessions.len() > 200 {
         inner.agent_sessions.truncate(200);
@@ -510,14 +504,12 @@ pub async fn start_agent_session(
         .into_response()
 }
 
-pub async fn list_agent_sessions(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
+pub async fn list_agent_sessions(State(state): State<BridgeState>, AccountScope(scope): AccountScope) -> Response {
     let inner = state.inner.lock().await;
     let items: Vec<Value> = inner
         .agent_sessions
         .iter()
+        .filter(|s| s.scope == scope)
         .map(|s| {
             json!({
                 "id": s.id,
@@ -537,14 +529,11 @@ pub async fn list_agent_sessions(State(state): State<BridgeState>, headers: Head
 
 pub async fn get_agent_session(
     State(state): State<BridgeState>,
-    headers: HeaderMap,
+    AccountScope(scope): AccountScope,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
     let inner = state.inner.lock().await;
-    let Some(s) = inner.agent_sessions.iter().find(|s| s.id == id) else {
+    let Some(s) = inner.agent_sessions.iter().find(|s| s.id == id && s.scope == scope) else {
         return api_error(StatusCode::NOT_FOUND, "session_not_found", "Agent session not found.");
     };
     Json(json!({
@@ -563,14 +552,11 @@ pub async fn get_agent_session(
 
 pub async fn end_agent_session(
     State(state): State<BridgeState>,
-    headers: HeaderMap,
+    AccountScope(scope): AccountScope,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
     let mut inner = state.inner.lock().await;
-    let Some(s) = inner.agent_sessions.iter_mut().find(|s| s.id == id) else {
+    let Some(s) = inner.agent_sessions.iter_mut().find(|s| s.id == id && s.scope == scope) else {
         return api_error(StatusCode::NOT_FOUND, "session_not_found", "Agent session not found.");
     };
     s.status = "ended".to_string();
@@ -583,32 +569,28 @@ pub async fn end_agent_session(
 
 pub async fn heartbeat_agent_session(
     State(state): State<BridgeState>,
-    headers: HeaderMap,
+    AccountScope(scope): AccountScope,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
     let mut inner = state.inner.lock().await;
-    if let Some(s) = inner.agent_sessions.iter_mut().find(|s| s.id == id) {
-        s.last_heartbeat_at = Some(now_rfc3339());
-    }
+    let Some(s) = inner.agent_sessions.iter_mut().find(|s| s.id == id && s.scope == scope) else {
+        return api_error(StatusCode::NOT_FOUND, "session_not_found", "Agent session not found.");
+    };
+    s.last_heartbeat_at = Some(now_rfc3339());
     Json(json!({ "ok": true })).into_response()
 }
 
 pub async fn record_agent_usage(
     State(state): State<BridgeState>,
-    headers: HeaderMap,
+    AccountScope(scope): AccountScope,
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
     let mut inner = state.inner.lock().await;
-    if let Some(s) = inner.agent_sessions.iter_mut().find(|s| s.id == id) {
-        s.usage = Some(body);
-    }
+    let Some(s) = inner.agent_sessions.iter_mut().find(|s| s.id == id && s.scope == scope) else {
+        return api_error(StatusCode::NOT_FOUND, "session_not_found", "Agent session not found.");
+    };
+    s.usage = Some(body);
     let snapshot = inner.agent_sessions.clone();
     drop(inner);
     state.persist_agent_sessions(&snapshot).await;
@@ -1173,7 +1155,7 @@ pub async fn post_client_errors(State(state): State<BridgeState>, headers: Heade
     Json(json!({ "recorded": 0 })).into_response()
 }
 
-fn build_agent_access_json(overrides: &HashMap<String, Option<String>>) -> Value {
+fn build_agent_access_json(prefs: &AgentAccessPrefs, scope: &str) -> Value {
     let entries = [
         (
             "claude",
@@ -1240,8 +1222,9 @@ fn build_agent_access_json(overrides: &HashMap<String, Option<String>>) -> Value
         .into_iter()
         .map(|(id, name, provider, plan, vendor, install, login, login_status)| {
             let default_route = if provider.is_some() { "gateway" } else { "subscription" };
-            let (route, from) = match overrides.get(id) {
+            let (route, from) = match prefs.scoped_routes.get(scope).and_then(|routes| routes.get(id)) {
                 Some(Some(chosen)) => (chosen.as_str(), "preference"),
+                _ if prefs.needs_choice(scope, id) => ("", "confirmation_required"),
                 _ => (default_route, "default"),
             };
             let gw_view = match provider {

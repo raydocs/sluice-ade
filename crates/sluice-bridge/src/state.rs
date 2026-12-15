@@ -255,8 +255,20 @@ pub struct AgentAccessPrefs {
     pub scoped_routes: HashMap<String, HashMap<String, Option<String>>>,
 }
 
+impl AgentAccessPrefs {
+    pub fn needs_choice(&self, scope: &str, agent: &str) -> bool {
+        self.routes.get(agent).is_some_and(Option::is_some)
+            && !self
+                .scoped_routes
+                .get(scope)
+                .is_some_and(|routes| routes.get(agent).is_some_and(Option::is_some))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentSessionRecord {
+    #[serde(default)]
+    pub scope: String,
     pub id: String,
     pub agent: String,
     pub via: String,
@@ -378,6 +390,17 @@ pub struct BridgeState {
     pub inner: Arc<Mutex<BridgeInner>>,
 }
 
+pub struct AccountScope(pub String);
+
+impl axum::extract::FromRequestParts<BridgeState> for AccountScope {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &BridgeState) -> Result<Self, Response> {
+        let token = state.authenticate(&parts.headers).await?;
+        state.scope_for(&token).await.map(Self)
+    }
+}
+
 pub struct BridgeInner {
     pub tokens: Vec<StoredToken>,
     pub device_flows: HashMap<String, DeviceFlowEntry>,
@@ -487,8 +510,11 @@ impl BridgeState {
         }) {
             return Ok(token);
         }
-        // When no master SLUICE_API_KEY is configured, accept direct Sluice API keys (`sk-...`).
-        if self.config.sluice_api_key.is_none() && token.starts_with("sk-") {
+        // Direct keys belong to standalone, non-Portal gateways only.
+        if self.config.sluice_api_key.is_none()
+            && self.config.resolved_portal_url().is_none()
+            && token.starts_with("sk-")
+        {
             return Ok(token);
         }
         Err(api_error(
