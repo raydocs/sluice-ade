@@ -79,6 +79,9 @@ pub(crate) struct Report {
 
 impl Report {
     pub(crate) fn parse(value: &Value) -> Option<Report> {
+        if value["scope"] == "sluice_local_key" {
+            return None;
+        }
         let totals_value = value.get("totals")?;
         let groups = value
             .get("groups")

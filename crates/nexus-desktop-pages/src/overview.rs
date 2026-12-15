@@ -519,8 +519,12 @@ fn settle<T>(slot: &mut Load<T>, next: Load<T>) {
 }
 
 fn settle_spend(slot: &mut Load<Spend>, next: Load<Spend>) {
-    if matches!(slot, Load::Ready(Spend { sluice: Some(_), .. })) {
-        *slot = next;
+    if let Load::Ready(Spend {
+        sluice: Some(account), ..
+    }) = slot
+        && matches!(next, Load::Failed(_))
+    {
+        account.mark_unavailable();
     } else {
         settle(slot, next);
     }
@@ -1445,7 +1449,17 @@ mod tests {
             Spend::parse(&json!({"sluiceQuota":{"windows":[{"label":"Session","usedPercent":17.5}]}})).expect("quota"),
         );
         settle_spend(&mut spend, Load::Failed("offline".into()));
-        assert!(matches!(spend, Load::Failed(_)));
+        let Load::Ready(Spend {
+            sluice: Some(account), ..
+        }) = spend
+        else {
+            panic!("lost Sluice view")
+        };
+        assert_eq!(
+            Some(account),
+            crate::sluice_account::Account::parse(&json!({"sluiceQuota":{"error":"offline"}}))
+        );
+        assert!(Report::parse(&json!({"scope":"sluice_local_key","totals":{"calls":42}})).is_none());
     }
 
     fn call(at: &str, status: &str, product: &str, session: Option<&str>, model: Option<&str>, cost: &str) -> Value {

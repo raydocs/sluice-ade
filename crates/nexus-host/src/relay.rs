@@ -82,12 +82,7 @@ fn target(sources: &Sources) -> Option<(String, String, String)> {
     let file = CloudFile::load(&sources.cloud)?;
     // A pure read: this runs before every dial, and a write-back could undo a wake's fresh token.
     let credentials = Credentials::read(&sources.credentials)?;
-    if let Some(url) = file.gateway_url.filter(|url| !url.trim().is_empty())
-        && url.trim_end_matches('/') != credentials.gateway.trim_end_matches('/')
-    {
-        return None;
-    }
-    Some((credentials.gateway, file.machine_id, credentials.token))
+    Some((file.gateway_for(&credentials)?, file.machine_id, credentials.token))
 }
 
 /// The headers of every dial: the machine's token, and who is dialling.

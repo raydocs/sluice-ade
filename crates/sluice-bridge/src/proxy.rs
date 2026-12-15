@@ -223,7 +223,7 @@ async fn forward_inference(
     mut body: Value,
     upstream_path: &str,
     protocol: UpstreamProtocol,
-    product_tag: &str,
+    product_tag: &'static str,
 ) -> Response {
     let presented_token = match state.authenticate(&headers).await {
         Ok(tok) => tok,
@@ -297,6 +297,9 @@ async fn forward_inference(
     let upstream_resp = match req.send().await {
         Ok(r) => r,
         Err(err) => {
+            state
+                .record_spend_call(state.scope(&upstream_key), product_tag, None, &model_name, "error", 0.0)
+                .await;
             return api_error(
                 StatusCode::BAD_GATEWAY,
                 "upstream_error",
@@ -326,13 +329,17 @@ async fn forward_inference(
         quota::record_observed_headers(&state, &scope, upstream_resp.headers()).await;
     }
 
-    let status_label = if status.is_success() { "ok" } else { "error" };
-    state
-        .record_spend_call(scope, product_tag, None, &model_name, status_label, 0.0)
-        .await;
-
     if !status.is_success() || !is_stream {
-        let raw_bytes = match upstream_resp.bytes().await {
+        let body = upstream_resp.bytes().await;
+        let outcome = if status.is_success() && body.is_ok() {
+            "ok"
+        } else {
+            "error"
+        };
+        state
+            .record_spend_call(scope, product_tag, None, &model_name, outcome, 0.0)
+            .await;
+        let raw_bytes = match body {
             Ok(b) => b,
             Err(err) => {
                 return api_error(
@@ -364,7 +371,8 @@ async fn forward_inference(
         return response;
     }
 
-    let stream = build_unmasked_stream(upstream_resp, mask_map);
+    let upstream = tracked_stream(state, scope, product_tag, model_name, upstream_resp);
+    let stream = build_unmasked_stream(upstream, mask_map);
     let mut response = Response::new(Body::from_stream(stream));
     *response.status_mut() = status;
     response.headers_mut().insert(
@@ -390,14 +398,36 @@ fn attach_bridge_headers(
     }
 }
 
+pub(crate) fn tracked_stream(
+    state: BridgeState,
+    scope: String,
+    product: &'static str,
+    model: String,
+    response: reqwest::Response,
+) -> futures::stream::BoxStream<'static, Result<Bytes, reqwest::Error>> {
+    futures::stream::unfold(Some((state, scope, model, response)), move |input| async move {
+        let (state, scope, model, mut response) = input?;
+        match response.chunk().await {
+            Ok(Some(chunk)) => Some((Ok(chunk), Some((state, scope, model, response)))),
+            result => {
+                let outcome = if result.is_ok() { "ok" } else { "error" };
+                state
+                    .record_spend_call(scope, product, None, &model, outcome, 0.0)
+                    .await;
+                result.err().map(|err| (Err(err), None))
+            }
+        }
+    })
+    .boxed()
+}
+
 fn build_unmasked_stream(
-    upstream_resp: reqwest::Response,
+    upstream_stream: futures::stream::BoxStream<'static, Result<Bytes, reqwest::Error>>,
     mask_map: HashMap<String, String>,
 ) -> impl futures::Stream<Item = Result<Bytes, std::io::Error>> + Send {
-    let upstream_stream = upstream_resp.bytes_stream();
     let unmasker = StreamingUnmasker::new(mask_map);
     futures::stream::unfold(
-        (Box::pin(upstream_stream), unmasker, false),
+        (upstream_stream, unmasker, false),
         |(mut stream, mut unmasker, done)| async move {
             if done {
                 return None;

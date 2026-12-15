@@ -392,10 +392,9 @@ pub(crate) async fn begin(cloud: PathBuf, credentials: PathBuf, record: PathBuf,
     };
     secrets.values.remember([saved.token.as_str()]);
     let _ = std::fs::create_dir_all(&root);
-    let gateway = file
-        .gateway_url
-        .filter(|url| !url.trim().is_empty())
-        .unwrap_or_else(|| saved.gateway.clone());
+    let Some(gateway) = file.gateway_for(&saved) else {
+        return;
+    };
     // A wake rewrites the credentials file with a fresh token: each upload reads it, so the task follows the wake.
     let client = crate::gateway::TokenClient::new(&gateway, Some(saved.token))
         .following(credentials)
@@ -575,7 +574,7 @@ mod tests {
         })
         .await;
         let saved = |token: &str| Credentials {
-            gateway: "https://gateway.invalid".into(),
+            gateway: url.clone(),
             token: token.into(),
             org: Some("acme".into()),
             label: "box".into(),
@@ -642,6 +641,7 @@ mod tests {
             }
             if answered.fetch_add(1, Ordering::SeqCst) == 0 {
                 let fresh = Credentials {
+                    gateway: url.to_string(),
                     token: FRESH.into(),
                     ..saved.clone()
                 };

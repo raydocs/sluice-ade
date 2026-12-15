@@ -43,11 +43,7 @@ impl FromNexus {
             return Ok(Secrets::default());
         };
         let credentials = Credentials::load(&self.credentials).ok_or("the machine has no Nexus key")?;
-        let gateway = file
-            .gateway_url
-            .clone()
-            .filter(|url| !url.trim().is_empty())
-            .unwrap_or_else(|| credentials.gateway.clone());
+        let gateway = file.gateway_for(&credentials).ok_or("machine gateway mismatch")?;
         let client = Client::new(crate::gateway::client_options(
             &gateway,
             Some(credentials.token.clone()),

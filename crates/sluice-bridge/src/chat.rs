@@ -316,6 +316,7 @@ pub async fn send_message(
     let (_masked_count, mask_map) = state.mask_payload_for_session(&id, &mut upstream_body).await;
 
     let endpoint = format!("{}/v1/chat/completions", state.config.sluice_url);
+    let scope = state.scope(&upstream_key);
     let upstream_resp = match state
         .http
         .post(&endpoint)
@@ -328,6 +329,9 @@ pub async fn send_message(
     {
         Ok(r) => r,
         Err(err) => {
+            state
+                .record_spend_call(scope, "chat", None, &resolved_model, "error", 0.0)
+                .await;
             return api_error(
                 StatusCode::BAD_GATEWAY,
                 "upstream_error",
@@ -338,6 +342,9 @@ pub async fn send_message(
 
     let status = StatusCode::from_u16(upstream_resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     if !status.is_success() {
+        state
+            .record_spend_call(scope, "chat", None, &resolved_model, "error", 0.0)
+            .await;
         let bytes = upstream_resp.bytes().await.unwrap_or_default();
         let mut resp = Response::new(Body::from(bytes));
         *resp.status_mut() = status;
@@ -346,18 +353,14 @@ pub async fn send_message(
         return resp;
     }
 
-    state
-        .record_spend_call(state.scope(&upstream_key), "chat", None, &resolved_model, "ok", 0.0)
-        .await;
-    let state_clone = state.clone();
-    let session_id = id.clone();
+    let upstream = crate::proxy::tracked_stream(state.clone(), scope, "chat", resolved_model.clone(), upstream_resp);
     let stream = build_chat_sse_stream(
-        state_clone,
-        session_id,
+        state,
+        id,
         resolved_model,
         requested_model,
         question_json,
-        upstream_resp,
+        upstream,
         mask_map,
     );
 
@@ -373,7 +376,7 @@ fn build_chat_sse_stream(
     model: String,
     requested_model: Option<String>,
     question_json: Value,
-    upstream_resp: reqwest::Response,
+    mut upstream: futures::stream::BoxStream<'static, Result<Bytes, reqwest::Error>>,
     mask_map: HashMap<String, String>,
 ) -> impl futures::Stream<Item = Result<Bytes, std::io::Error>> + Send {
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(32);
@@ -383,7 +386,6 @@ fn build_chat_sse_stream(
             return;
         }
 
-        let mut upstream = upstream_resp.bytes_stream();
         let mut unmasker = StreamingUnmasker::new(mask_map);
         let mut sse_buf = Vec::<u8>::new();
         let mut accumulated = String::new();

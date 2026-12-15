@@ -692,14 +692,17 @@ pub async fn get_spend_calls(State(state): State<BridgeState>, headers: HeaderMa
         Ok(token) => token,
         Err(resp) => return resp,
     };
-    let scope = state.scope_for(&token).await;
+    let scope = match state.scope_for(&token).await {
+        Ok(scope) => scope,
+        Err(response) => return response,
+    };
     let identity = state.identity_for_token(&token).await;
     let inner = state.inner.lock().await;
     let calls: Vec<Value> = inner
         .spend
         .calls
         .iter()
-        .filter(|c| Some(&c.scope) == scope.as_ref())
+        .filter(|c| c.scope == scope)
         .map(|c| {
             json!({
                 "id": c.id,
@@ -731,9 +734,12 @@ pub async fn get_analytics_usage(
         Ok(token) => token,
         Err(resp) => return resp,
     };
-    let scope = state.scope_for(&token).await;
+    let scope = match state.scope_for(&token).await {
+        Ok(scope) => scope,
+        Err(response) => return response,
+    };
     let inner = state.inner.lock().await;
-    let calls = inner.spend.calls.iter().filter(|c| Some(&c.scope) == scope.as_ref());
+    let calls = inner.spend.calls.iter().filter(|c| c.scope == scope);
     let total_calls = calls.clone().count() as u64;
     let failed_calls = calls.clone().filter(|c| c.status != "ok").count() as u64;
     let group_by = query.group_by.as_deref().unwrap_or("model");

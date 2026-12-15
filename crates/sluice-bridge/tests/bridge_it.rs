@@ -42,6 +42,19 @@ async fn mock_anthropic_messages(
         .expect("lock")
         .push(("anthropic".to_string(), body.clone(), headers));
 
+    if body["model"] == "broken-stream" {
+        let chunks = stream::unfold(0, |step| async move {
+            match step {
+                0 => Some((Ok(Bytes::from_static(b"data: partial\n\n")), 1)),
+                1 => {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    Some((Err(std::io::Error::other("interrupted")), 2))
+                }
+                _ => None,
+            }
+        });
+        return Response::new(Body::from_stream(chunks));
+    }
     if body.get("model").and_then(Value::as_str) == Some("rate-limit-test") {
         let mut resp = (
             StatusCode::TOO_MANY_REQUESTS,
@@ -237,6 +250,69 @@ async fn rotating_the_master_does_not_transfer_api_tokens() {
     std::fs::write(path, stored.to_string()).expect("write legacy state");
     let legacy = serve_bridge(config("sk-fixture-a")).await;
     assert!(client(&legacy, token).get("/v1/spend").await.is_err());
+    std::fs::remove_dir_all(state_dir).expect("cleanup");
+}
+
+#[tokio::test]
+async fn a_missing_key_is_not_an_empty_history_and_a_broken_body_is_not_success() {
+    let state_dir = std::env::temp_dir().join(format!("sluice-history-{}", uuid::Uuid::new_v4()));
+    let (sluice_url, _) = spawn_mock_sluice().await;
+    let url = serve_bridge(BridgeConfig {
+        sluice_url,
+        state_dir: state_dir.clone(),
+        auto_approve: true,
+        ..Default::default()
+    })
+    .await;
+    let local = Client::new(ClientOptions::new(&url));
+    let start = device::start(&local, "history", None, &url).await.expect("start");
+    let reply = local
+        .post(device::TOKEN_PATH, device::token_body(&start.device_code))
+        .await
+        .expect("grant");
+    let grant = device::Grant::from_answer(&reply);
+    let http = reqwest::Client::new();
+    for path in ["/v1/spend/calls", "/v1/analytics/usage"] {
+        let response = http
+            .get(format!("{url}{path}"))
+            .bearer_auth(&grant.token)
+            .send()
+            .await
+            .expect("history");
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            response.json::<Value>().await.expect("error")["error"]["code"],
+            "provider_key_required"
+        );
+    }
+    for stream in [true, false] {
+        let response = http
+            .post(format!("{url}/v1/anthropic/v1/messages"))
+            .bearer_auth("sk-fixture-a")
+            .json(&json!({"model":"broken-stream","stream":stream,"messages":[]}))
+            .send()
+            .await
+            .expect("headers");
+        if stream {
+            assert_eq!(response.status(), StatusCode::OK);
+            assert!(response.bytes().await.is_err());
+        } else {
+            assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        }
+    }
+    let report = http
+        .get(format!("{url}/v1/analytics/usage"))
+        .bearer_auth("sk-fixture-a")
+        .send()
+        .await
+        .expect("report")
+        .json::<Value>()
+        .await
+        .expect("json");
+    assert_eq!(
+        report["totals"]["callsByStatus"],
+        json!({"ok":0,"failed":2,"refused":0})
+    );
     std::fs::remove_dir_all(state_dir).expect("cleanup");
 }
 

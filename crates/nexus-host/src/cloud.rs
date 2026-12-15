@@ -187,6 +187,16 @@ impl SetupFile {
 }
 
 impl CloudFile {
+    /// A machine file can confirm a credential's destination, never redirect it.
+    pub(crate) fn gateway_for(&self, credentials: &Credentials) -> Option<String> {
+        if let Some(url) = self.gateway_url.as_deref().filter(|url| !url.trim().is_empty())
+            && url.trim_end_matches('/') != credentials.gateway.trim_end_matches('/')
+        {
+            return None;
+        }
+        Some(credentials.gateway.clone())
+    }
+
     /// None on a machine that is not a cloud machine, or with a file that cannot be read.
     pub fn load(path: &Path) -> Option<CloudFile> {
         let text = std::fs::read_to_string(path).ok()?;
@@ -277,11 +287,9 @@ pub async fn beat(server: &Server, sources: &Sources) {
         eprintln!("nexus-host: a cloud machine without its Nexus key; no heartbeat");
         return;
     };
-    let gateway = file
-        .gateway_url
-        .clone()
-        .filter(|url| !url.trim().is_empty())
-        .unwrap_or_else(|| credentials.gateway.clone());
+    let Some(gateway) = file.gateway_for(&credentials) else {
+        return;
+    };
     let beat = match server.heartbeat() {
         Ok(beat) => beat,
         Err(error) => {
@@ -399,11 +407,9 @@ impl TokenSource for GatewayToken {
             let Some(credentials) = Credentials::load(&sources.credentials) else {
                 return;
             };
-            let gateway = file
-                .gateway_url
-                .clone()
-                .filter(|url| !url.trim().is_empty())
-                .unwrap_or_else(|| credentials.gateway.clone());
+            let Some(gateway) = file.gateway_for(&credentials) else {
+                return;
+            };
             let client = Client::new(crate::gateway::client_options(
                 &gateway,
                 Some(credentials.token.clone()),
@@ -435,10 +441,8 @@ impl TokenSource for GatewayToken {
             let credentials = Credentials::load(&sources.credentials)
                 .ok_or_else(|| TokenError::Failed("the machine has no Nexus key".into()))?;
             let gateway = file
-                .gateway_url
-                .clone()
-                .filter(|url| !url.trim().is_empty())
-                .unwrap_or_else(|| credentials.gateway.clone());
+                .gateway_for(&credentials)
+                .ok_or_else(|| TokenError::Failed("machine gateway mismatch".into()))?;
             let client = Client::new(crate::gateway::client_options(
                 &gateway,
                 Some(credentials.token.clone()),
@@ -474,11 +478,9 @@ async fn report_step(sources: &Sources, step: Step) {
     let Some(credentials) = Credentials::load(&sources.credentials) else {
         return;
     };
-    let gateway = file
-        .gateway_url
-        .clone()
-        .filter(|url| !url.trim().is_empty())
-        .unwrap_or_else(|| credentials.gateway.clone());
+    let Some(gateway) = file.gateway_for(&credentials) else {
+        return;
+    };
     let client = Client::new(crate::gateway::client_options(
         &gateway,
         Some(credentials.token.clone()),
@@ -542,6 +544,20 @@ fn token_error(error: nexus_client::Error) -> TokenError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn machine_config_cannot_redirect_the_signed_in_key() {
+        let mut file: CloudFile = serde_json::from_str(r#"{"machineId":"test"}"#).expect("machine");
+        let credentials = Credentials {
+            gateway: "https://signed-in.example".into(),
+            token: "fixture".into(),
+            org: None,
+            label: String::new(),
+        };
+        assert_eq!(file.gateway_for(&credentials), Some(credentials.gateway.clone()));
+        file.gateway_url = Some("https://other.example".into());
+        assert_eq!(file.gateway_for(&credentials), None);
+    }
 
     #[test]
     fn reads_the_oom_kill_count_from_either_file() {

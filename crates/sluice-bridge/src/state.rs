@@ -519,8 +519,17 @@ impl BridgeState {
         )
     }
 
-    pub async fn scope_for(&self, token: &str) -> Option<String> {
-        self.upstream_api_key(Some(token)).await.map(|key| self.scope(&key))
+    pub async fn scope_for(&self, token: &str) -> Result<String, Response> {
+        self.upstream_api_key(Some(token))
+            .await
+            .map(|key| self.scope(&key))
+            .ok_or_else(|| {
+                api_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "provider_key_required",
+                    "No inference key is configured.",
+                )
+            })
     }
 
     pub async fn identity_for_token(&self, presented_token: &str) -> AuthIdentity {

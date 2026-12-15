@@ -13,6 +13,15 @@ pub(crate) struct Account {
 }
 
 impl Account {
+    pub(crate) fn mark_unavailable(&mut self) {
+        self.calls = None;
+        self.windows = vec![(
+            "Quota unavailable".into(),
+            "Check your connection and sign-in.".into(),
+            String::new(),
+        )];
+    }
+
     pub(crate) fn parse(value: &Value) -> Option<Self> {
         let quota = value.get("sluiceQuota")?;
         let host = quota["upstreamHost"].as_str().unwrap_or("Sluice Gateway");
