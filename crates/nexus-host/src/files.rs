@@ -244,18 +244,15 @@ impl Credentials {
         serde_json::from_str(&text).ok()
     }
 
-    /// The saved sign-in. One saved on a retired Gateway host (`nexus_client::config::moved_gateway`) moves to
-    /// production's, and the file is saved with it (best effort). On a cloud machine Gateway writes the file with
+    /// Leave retired credentials on disk without forwarding them. On a cloud machine Gateway writes the file with
     /// the provider's default mode, so a file others can read is made 0600 here (best effort).
     pub fn load(path: &Path) -> Option<Credentials> {
         let text = std::fs::read_to_string(path).ok()?;
-        let mut credentials: Credentials = serde_json::from_str(&text).ok()?;
+        let credentials: Credentials = serde_json::from_str(&text).ok()?;
         make_private(path);
-        if let Some(moved) = nexus_client::config::moved_gateway(&credentials.gateway) {
-            credentials.gateway = moved.to_string();
-            let _ = credentials.save(path);
-        }
-        Some(credentials)
+        nexus_client::config::moved_gateway(&credentials.gateway)
+            .is_none()
+            .then_some(credentials)
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
@@ -509,12 +506,13 @@ mod tests {
     }
 
     #[test]
-    fn a_sign_in_saved_on_a_retired_gateway_host_moves_to_production() {
+    fn retired_credentials_never_move_to_the_bridge() {
         let paths = temp("moved");
         paths.create().unwrap_or_else(|e| panic!("{e}"));
         for (saved, now) in [
-            ("https://api.nexus.xyz", nexus_client::config::GATEWAY_URL),
-            ("https://gw.test", "https://gw.test"),
+            ("https://api.nexus.xyz", None),
+            ("https://api.nexus.inc", None),
+            ("https://gw.test", Some("https://gw.test")),
         ] {
             let credentials = Credentials {
                 gateway: saved.into(),
@@ -524,9 +522,9 @@ mod tests {
             };
             credentials.save(&paths.credentials()).unwrap_or_else(|e| panic!("{e}"));
             let loaded = Credentials::load(&paths.credentials()).map(|c| c.gateway);
-            assert_eq!(loaded.as_deref(), Some(now), "{saved}");
+            assert_eq!(loaded.as_deref(), now, "{saved}");
             let text = std::fs::read_to_string(paths.credentials()).unwrap_or_default();
-            assert!(text.contains(now), "{saved} saved");
+            assert!(text.contains(saved), "{saved} saved");
         }
         let _ = std::fs::remove_dir_all(&paths.dir);
     }

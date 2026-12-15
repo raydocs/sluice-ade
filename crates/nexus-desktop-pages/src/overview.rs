@@ -519,6 +519,7 @@ fn settle<T>(slot: &mut Load<T>, next: Load<T>) {
 }
 
 struct OverviewPage {
+    marker: Option<String>,
     ctx: Ctx,
     me: Load<Me>,
     spend: Load<Spend>,
@@ -550,6 +551,7 @@ impl OverviewPage {
             }
         });
         let mut page = OverviewPage {
+            marker: ctx.gateway.marker(),
             ctx,
             me: Load::Loading,
             spend: Load::Loading,
@@ -727,6 +729,15 @@ impl Render for OverviewPage {
             format!("Every model call in {org}, through one gateway, on your own keys."),
             palette,
         );
+        if self.marker != self.ctx.gateway.marker() {
+            return outer.child(column.child(ui::note("Account changed. Reopen Overview to continue.", palette)));
+        }
+        if let Load::Ready(Spend {
+            sluice: Some(account), ..
+        }) = &self.spend
+        {
+            return outer.child(column.child(account.view(palette, div())));
+        }
         let routes = self.routes();
         let hues: HashMap<String, Option<usize>> = routes
             .as_ref()

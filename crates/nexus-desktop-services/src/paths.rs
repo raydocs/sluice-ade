@@ -280,6 +280,11 @@ pub fn app_gateway_url() -> Option<String> {
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|settings| settings.get("gatewayUrl")?.as_str().map(String::from))
         .filter(|url| !url.trim().is_empty())
+        .map(|url| {
+            nexus_client::config::moved_gateway(&url)
+                .map(String::from)
+                .unwrap_or(url)
+        })
 }
 
 pub fn save_app_gateway_url(url: &str) {

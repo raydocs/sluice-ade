@@ -80,28 +80,28 @@ pub async fn anthropic_oauth_usage(State(state): State<BridgeState>, headers: He
         Err(resp) => return resp,
     };
     let upstream_key = state.upstream_api_key(Some(&token)).await;
-    if let Some(key) = upstream_key {
+    if let Some(key) = upstream_key.as_deref() {
         let url = format!("{}/api/oauth/usage", state.config.sluice_url);
         if let Ok(resp) = state
             .http
             .get(&url)
-            .header("x-api-key", &key)
-            .bearer_auth(&key)
+            .header("x-api-key", key)
+            .bearer_auth(key)
             .timeout(Duration::from_secs(4))
             .send()
             .await
             && resp.status().is_success()
             && let Ok(body) = resp.json::<Value>().await
         {
-            quota::ingest_oauth_usage_json(&state, &body).await;
+            quota::ingest_oauth_usage_json(&state, key, &body).await;
             return Json(body).into_response();
         }
     }
 
-    let inner = state.inner.lock().await;
-    let observed = inner.observed_header_quota.clone();
-    drop(inner);
-    if !observed.is_empty() {
+    if let Some((owner, at, observed)) = state.inner.lock().await.observed_header_quota.clone()
+        && upstream_key.is_some_and(|key| state.scope(&key) == owner)
+        && at.elapsed() < Duration::from_secs(15)
+    {
         let mut out = serde_json::Map::new();
         let mut limits = Vec::new();
         for w in observed {
@@ -131,18 +131,14 @@ pub async fn anthropic_oauth_usage(State(state): State<BridgeState>, headers: He
             }));
         }
         out.insert("limits".to_string(), Value::Array(limits));
-        out.insert(
-            "extra_usage".to_string(),
-            json!({ "is_enabled": false, "spend_limit_reached": false }),
-        );
         return Json(Value::Object(out)).into_response();
     }
 
-    Json(json!({
-        "limits": [],
-        "extra_usage": { "is_enabled": false, "spend_limit_reached": false },
-    }))
-    .into_response()
+    api_error(
+        StatusCode::BAD_GATEWAY,
+        "usage_unavailable",
+        "Sluice usage unavailable.",
+    )
 }
 
 pub async fn openai_usage(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
@@ -162,27 +158,22 @@ pub async fn openai_usage(State(state): State<BridgeState>, headers: HeaderMap) 
             .send()
             .await
             && resp.status().is_success()
-            && let Ok(body) = resp.json::<Value>().await
+            && let Ok(mut body) = resp.json::<Value>().await
         {
-            quota::ingest_v1_usage_json(&state, &body).await;
+            quota::ingest_v1_usage_json(&state, &key, &body).await;
+            // Sluice's compatibility endpoint hardcodes credits.balance to "0".
+            if let Some(object) = body.as_object_mut() {
+                object.remove("credits");
+            }
             return Json(body).into_response();
         }
     }
 
-    Json(json!({
-        "rate_limit": {
-            "allowed": true,
-            "limit_reached": false,
-            "primary_window": Value::Null,
-            "secondary_window": Value::Null,
-        },
-        "credits": {
-            "has_credits": false,
-            "unlimited": false,
-            "balance": "0",
-        }
-    }))
-    .into_response()
+    api_error(
+        StatusCode::BAD_GATEWAY,
+        "usage_unavailable",
+        "Sluice usage unavailable.",
+    )
 }
 
 pub async fn openai_responses(
@@ -245,7 +236,7 @@ async fn forward_inference(
                 "error": {
                     "code": code,
                     "message": format!(
-                        "Sluice usage limit reached (${spent:.2} / ${limit:.2}). Raise the limit in Settings › Usage."
+                        "Local bridge limit reached (${spent:.2} / ${limit:.2}). Contact the bridge operator."
                     ),
                     "type": "billing_error",
                 }
@@ -330,11 +321,14 @@ async fn forward_inference(
             Some((hdr_name, hdr_val))
         })
         .collect();
-    quota::record_observed_headers(&state, upstream_resp.headers()).await;
+    let scope = state.scope(&upstream_key);
+    if status.is_success() {
+        quota::record_observed_headers(&state, &scope, upstream_resp.headers()).await;
+    }
 
     let status_label = if status.is_success() { "ok" } else { "error" };
     state
-        .record_spend_call(product_tag, None, &model_name, status_label, 0.0)
+        .record_spend_call(scope, product_tag, None, &model_name, status_label, 0.0)
         .await;
 
     if !status.is_success() || !is_stream {

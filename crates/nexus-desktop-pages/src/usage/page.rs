@@ -861,6 +861,21 @@ impl Render for UsagePage {
                 ))
                 .into_any_element();
         }
+        if let Load::Ready(Spend {
+            sluice: Some(account), ..
+        }) = &self.spend
+        {
+            return account
+                .view(
+                    palette,
+                    ui::button("usage-refresh", "Refresh", palette).on_click(cx.listener(|this, _, _, cx| {
+                        this.spend = Load::Loading;
+                        this.load_money(cx);
+                        cx.notify();
+                    })),
+                )
+                .into_any_element();
+        }
         // Limits is a tab, not one control: the Budgets target opens it with no outline.
         if self.ctx.settings_fields.take_place("usage-limits") && self.tab != Tab::Limits {
             self.set_tab(Tab::Limits, cx);

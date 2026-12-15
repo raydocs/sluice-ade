@@ -1158,7 +1158,7 @@ const EXIT_CODES: &[(i64, &str)] = &[
 const ENVIRONMENT: &[(&str, &str)] = &[
     (
         "NEXUS_URL",
-        "The Gateway URL when none is saved (the installer's wrapper sets it; default https://api.nexus.inc)",
+        "The Gateway URL when none is saved (default http://127.0.0.1:3188)",
     ),
     (
         "NEXUS_GATEWAY",
@@ -1282,7 +1282,7 @@ const FLAG_TEXT: &[(&str, &str)] = &[
     ("memory export --output", "Write a Markdown export to this path"),
     (
         "--url",
-        "The Gateway to sign in to, saved as the default (default: NEXUS_GATEWAY, else the saved one, else NEXUS_URL, else https://api.nexus.inc)",
+        "The Gateway to sign in to (default: SLUICE_GATEWAY, saved Gateway, SLUICE_URL, then http://127.0.0.1:3188)",
     ),
     (
         "--with-token",
@@ -2421,7 +2421,7 @@ pub fn command_catalog(version: &str) -> Value {
                 "nexus auth <command> [options]",
                 "Sign in to a Nexus Gateway, check who you are, sign out, and manage your API keys",
                 &[
-                    "nexus auth login --url https://api.nexus.inc",
+                    "sluice auth login --url http://127.0.0.1:3188",
                     "echo \"$NEXUS_API_KEY\" | nexus auth login --with-token",
                     "nexus auth status --json",
                     "nexus auth tokens create --label \"CI deploys\"",

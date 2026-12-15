@@ -250,10 +250,13 @@ fn every_account_only_command_says_how_to_sign_in_or_create_an_account() {
     let json = run(&["spend", "--json"], &[SWITCH]);
     let error: Value = serde_json::from_str(&json.err).expect("json");
     assert_eq!(error["error"]["code"], "account_required");
-    // Production's Gateway: the link is Nexus UI's.
+    // The bridge has device sign-in, not a hosted signup page.
     let production = run(&["spend"], &[SWITCH, ("NEXUS_URL", "")]);
     assert!(
-        production.err.contains("create an account at https://nexus.inc/app."),
+        production
+            .err
+            .contains("Start sluice-bridge and sign in with `sluice auth login`.")
+            && !production.err.contains("nexus.inc"),
         "{}",
         production.err
     );

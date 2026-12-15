@@ -15,8 +15,8 @@ use nexus_workbench::session_choice::Preference;
 use nexus_workbench::{Limits, SubsessionAgents, Subsessions, WatchNoticeLimit};
 use serde::{Deserialize, Serialize};
 
-/// Where a fresh install points before anyone changes it: production Nexus Gateway.
-pub const DEFAULT_GATEWAY: &str = "https://api.nexus.inc";
+/// Where a fresh install points before anyone changes it: the local Sluice bridge.
+pub const DEFAULT_GATEWAY: &str = nexus_client::config::DEFAULT_URL;
 /// The global shortcut that opens the panel: ⌥Space (Alt+Space on Windows and Linux). Kept over the Swift app's ⌥⌘N:
 /// one key chord people already use for the desktop app and for other assistants' panels, and easy to reach with one
 /// hand; changeable in the panel's settings, and turned off by `GlobalShortcutEnabled`.
@@ -939,8 +939,7 @@ pub fn path(config_dir: &Path) -> PathBuf {
     config_dir.join(FILE)
 }
 
-/// The saved settings. A Gateway saved on a retired host (`nexus_client::config::moved_gateway`) moves to
-/// production's, and the file is saved with it (best effort).
+/// Switch retired defaults to the bridge without moving their organization or sign-in.
 pub fn load(path: &Path) -> Settings {
     let mut settings = read_settings(path).unwrap_or_default();
     if migrate_gateway(&mut settings) {
@@ -972,7 +971,8 @@ fn migrate_gateway(settings: &mut Settings) -> bool {
         .as_deref()
         .and_then(nexus_client::config::moved_gateway)
     {
-        settings.gateway_url = Some(moved.to_string());
+        let from = settings.gateway_url.clone().expect("saved gateway");
+        settings.switch_gateway(&from, true, moved);
         true
     } else {
         false
@@ -1004,7 +1004,11 @@ pub fn managed() -> (Policy, PathBuf) {
 /// production. Unsafe persisted, managed or environment addresses fall back to production; its own vault entry
 /// supplies the credential, so a credential is never moved from the rejected address.
 pub fn gateway_url(settings: &Settings, managed: Option<&ManagedConfig>) -> String {
-    gateway_url_with_env(settings, managed, std::env::var("NEXUS_URL").ok())
+    gateway_url_with_env(
+        settings,
+        managed,
+        std::env::var("SLUICE_URL").or_else(|_| std::env::var("NEXUS_URL")).ok(),
+    )
 }
 
 fn gateway_url_with_env(settings: &Settings, managed: Option<&ManagedConfig>, environment: Option<String>) -> String {
@@ -1627,11 +1631,12 @@ mod tests {
     }
 
     #[test]
-    fn a_gateway_saved_on_a_retired_host_moves_to_production() {
+    fn retired_gateway_keeps_its_organization_separate_from_the_bridge() {
         let dir = std::env::temp_dir().join(format!("nexus-desktop-moved-{}", std::process::id()));
         let path = dir.join("settings.json");
         for (saved, now) in [
             ("https://api.nexus.xyz", DEFAULT_GATEWAY),
+            ("https://api.nexus.inc", DEFAULT_GATEWAY),
             ("https://nexus.acme.test", "https://nexus.acme.test"),
         ] {
             let settings = Settings {
@@ -1643,7 +1648,13 @@ mod tests {
             assert_eq!(load(&path).gateway_url.as_deref(), Some(now), "{saved}");
             let on_disk: Settings = serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
             assert_eq!(on_disk.gateway_url.as_deref(), Some(now), "{saved} saved");
-            assert_eq!(on_disk.org.as_deref(), Some("acme"));
+            if saved == now {
+                assert_eq!(on_disk.org.as_deref(), Some("acme"));
+            } else {
+                assert_eq!(on_disk.org, None);
+                assert_eq!(on_disk.gateways[0].url, saved);
+                assert_eq!(on_disk.gateways[0].org.as_deref(), Some("acme"));
+            }
         }
         std::fs::remove_dir_all(&dir).ok();
     }

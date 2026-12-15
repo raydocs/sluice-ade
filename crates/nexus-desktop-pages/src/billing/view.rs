@@ -400,6 +400,24 @@ impl BillingPage {
 impl Render for BillingPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = palette(cx);
+        if self.marker != self.ctx.gateway.marker() {
+            return v_flex().child(ui::note("Account changed. Reopen Billing to continue.", palette));
+        }
+        if let Some(account) = self
+            .billing()
+            .or(self.member_billing.as_ref())
+            .and_then(|b| b.sluice.as_ref())
+        {
+            return account.view(
+                palette,
+                ui::button("billing-refresh", "Refresh", palette).on_click(cx.listener(|this, _, _, cx| {
+                    this.billing = Load::Loading;
+                    this.member_billing = None;
+                    this.read_me(cx);
+                    cx.notify();
+                })),
+            );
+        }
         let name = match &self.me {
             Load::Ready(me) if !me.name.is_empty() => me.name.clone(),
             _ => String::new(),

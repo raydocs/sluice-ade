@@ -346,6 +346,9 @@ pub async fn send_message(
         return resp;
     }
 
+    state
+        .record_spend_call(state.scope(&upstream_key), "chat", None, &resolved_model, "ok", 0.0)
+        .await;
     let state_clone = state.clone();
     let session_id = id.clone();
     let stream = build_chat_sse_stream(
@@ -436,7 +439,6 @@ fn build_chat_sse_stream(
             state.persist_chat_sessions(&snapshot).await;
             summary
         };
-        state.record_spend_call("chat", None, &model, "ok", 0.0).await;
 
         let final_ev = format!(
             "data: {}\n\ndata: [DONE]\n\n",

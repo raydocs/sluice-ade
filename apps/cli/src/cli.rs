@@ -1844,7 +1844,9 @@ fn auth_status(config: &Config, ctx: &Context, style: &Style, json: bool) -> Res
         ),
     ));
     if let Some(spend) = &spend {
-        entries.push(if n_opt(spend, "budgetUsd").is_none() {
+        entries.push(if spend.get("sluiceQuota").is_some() {
+            kv("Sluice Gateway", left_text(spend))
+        } else if n_opt(spend, "budgetUsd").is_none() {
             kv("Left for you", usd(n(spend, "remainingUsd")))
         } else {
             kv(
@@ -2167,6 +2169,9 @@ fn identity(config: &Config, me: Option<&Value>) -> (Option<String>, Option<Stri
 
 /// `$4 of $5 left` for owners and admins, `$4 left for you` for a member (the Rust gateway sends them no budget).
 pub(crate) fn left_text(spend: &Value) -> String {
+    if spend.get("sluiceQuota").is_some() {
+        return "Balance unavailable".into();
+    }
     match n_opt(spend, "budgetUsd") {
         Some(budget) => format!("{} of {} left", usd(n(spend, "remainingUsd")), usd(budget)),
         None => format!("{} left for you", usd(n(spend, "remainingUsd"))),
@@ -2202,7 +2207,33 @@ fn spent_label(spend: &Value) -> &'static str {
 const FREE_START: &str = "Free start";
 const PAID_BY_FREE_START: &str = "Paid by the free start";
 
+pub(crate) fn sluice_lines(snapshot: &Value) -> Option<Vec<String>> {
+    let quota = snapshot.get("sluiceQuota")?;
+    let mut lines = vec![format!(
+        "Sluice Gateway · {} · {}",
+        s(snapshot, "sluiceAccount").unwrap_or("API key"),
+        s(quota, "upstreamHost").unwrap_or("unknown host")
+    )];
+    let windows = a(quota, "windows");
+    if windows.is_empty() {
+        lines.push("Quota unavailable".into());
+    }
+    for window in windows {
+        if let (Some(label), Some(used)) = (s(window, "label"), n_opt(window, "usedPercent")) {
+            lines.push(format!("{label}: {used:.1}% used"));
+        }
+    }
+    if let Some(count) = snapshot["sluiceCalls"].as_u64() {
+        lines.push(format!("Local calls for this key: {count} (last 500 bridge records)"));
+    }
+    lines.push("Balance and account usage unavailable with this key.".into());
+    Some(lines)
+}
+
 fn spend_lines(style: &Style, spend: &Value, manifests: &[Value], person: Option<&Value>) -> Vec<String> {
+    if let Some(lines) = sluice_lines(spend) {
+        return lines;
+    }
     let names = |product: &str, capability: Option<&str>| -> [String; 2] {
         if product == "core" {
             return ["Nexus Gateway".into(), "direct API calls".into()];

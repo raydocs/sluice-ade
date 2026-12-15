@@ -88,11 +88,9 @@ pub fn agents_url(env: Option<&str>, setting: Option<&str>) -> Option<String> {
 /// Nexus's own agent API: the one the production Gateway's people use, as the phone's release builds do.
 pub const PRODUCTION_AGENTS_URL: &str = "https://agents.nexus.inc";
 
-/// The agent API for `gateway` when nothing names one: Nexus's own for the production Gateway
-/// ([`crate::settings::DEFAULT_GATEWAY`]), else none. A person's token for another Gateway never goes to Nexus's agent
-/// API, so on a self-hosted or a dev Gateway the Assistant shows only once `NEXUS_AGENTS_API_URL` or the setting names one.
+/// Only an explicitly selected Nexus origin may use its hosted agent API.
 pub fn default_agents_url(gateway: &str) -> Option<&'static str> {
-    (gateway.trim().trim_end_matches('/') == crate::settings::DEFAULT_GATEWAY).then_some(PRODUCTION_AGENTS_URL)
+    (gateway.trim().trim_end_matches('/') == "https://api.nexus.inc").then_some(PRODUCTION_AGENTS_URL)
 }
 
 /// [`agents_url`] with this process's `NEXUS_AGENTS_API_URL`, else [`default_agents_url`] for the app's `gateway`.
@@ -982,6 +980,7 @@ mod tests {
     /// The production Gateway's people get Nexus's own agent API with nothing set; any other Gateway gets none.
     #[test]
     fn the_production_gateway_has_nexus_agent_api_by_default() {
+        assert_eq!(default_agents_url(crate::settings::DEFAULT_GATEWAY), None);
         assert_eq!(default_agents_url("https://api.nexus.inc"), Some(PRODUCTION_AGENTS_URL));
         assert_eq!(
             default_agents_url(" https://api.nexus.inc/ "),

@@ -111,7 +111,7 @@ pub(super) fn locked_url() -> Option<String> {
 impl SignIn {
     pub(super) fn new(url: &str, window: &mut Window, cx: &mut Context<Self>) -> SignIn {
         let gateway = cx.new(|cx| {
-            let mut state = InputState::new(window, cx).placeholder("https://api.nexus.inc");
+            let mut state = InputState::new(window, cx).placeholder(nexus_client::config::DEFAULT_URL);
             state.set_value(url.to_string(), window, cx);
             state
         });

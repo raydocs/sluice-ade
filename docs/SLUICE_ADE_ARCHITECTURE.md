@@ -62,7 +62,9 @@
 | `/v1/providers`, `/v1/keys/providers` | `GET` | Provider list & rates for Models > Providers | Derived from Sluice capabilities |
 | `/v1/agents/access` | `GET`, `PUT` | Per-agent routing (`gateway` vs `subscription`) | Local state (`agent_access.json`, `0600`) |
 | `/v1/agents/sessions`, `/{id}/end`, `/{id}/heartbeat`, `/{id}/usage` | `GET`, `POST` | Code session lifecycle & telemetry | Local state (`agent_sessions.json`, `0600`) |
-| `/v1/spend`, `/v1/spend/calls`, `/v1/budgets`, `/v1/people/me/budget` | `GET` | Spend HUD & budget check (`nexusPays`) | Local metered ledger |
+| `/v1/spend`, `/v1/billing` | `GET` | Gateway account summary | Sluice quota windows and local call count |
+| `/v1/spend/calls`, `/v1/analytics/usage` | `GET` | Local call history | Records for the active key and upstream only |
+| `/v1/budgets`, `/v1/people/me/budget` | `GET` | Bridge limits | Local operator settings |
 | `/v1/notifications`, `/v1/notifications/settings`, `/v1/diagnostics/errors` | `GET`, `PUT`, `POST` | Inbox / settings / client error sink | Local state (empty/no-op safe defaults) |
 | `/v1/anthropic/v1/messages`, `.../count_tokens`, `.../models` | `POST`, `GET` | Claude Code & Anthropic SDK relay + Privacy Mask | Sluice `/v1/messages` + `x-nexus-session` affinity |
 | `/v1/openai/v1/responses`, `.../models` | `POST`, `GET` | Codex & OpenAI Responses relay + Privacy Mask | Sluice `/v1/responses` |
@@ -71,11 +73,28 @@
 
 ---
 
+### Gateway account data
+
+Start `sluice-bridge` with your upstream `SLUICE_URL` and Portal settings in its own environment.
+Desktop, Host and CLI default to `http://127.0.0.1:3188`. Keep client URL overrides separate from the upstream address.
+Sign in through Desktop or run `sluice auth login`. Each client keeps its own sign-in.
+Open Settings → Billing or run `sluice spend` or `sluice billing`.
+
+The bridge uses the inference key for `/api/oauth/usage` and `/v1/usage`.
+It caches quota for 15 seconds. It can also read recent rate limits from successful inference responses.
+`sluiceQuota` reports windows, reset times and upstream errors. `sluiceAccount` identifies a Portal user when available.
+`sluiceCalls` counts matching entries among the latest 500 bridge records. Older entries without a credential scope stay private.
+Changing the key starts a separate history. Local limits apply to the bridge and do not represent account credit.
+
+Device login grants a key, not a Portal session. Portal balance and account usage require a session cookie.
+The compatibility endpoint returns a fixed zero for credits. Never use that value for billing.
+Use the signed-in Portal for account totals. Official provider plans keep their own allowances.
+
 ## 3. Thin-Fork & Safety Guardrails
 
 1. **Rebase Hygiene**: Never add raw `"/v1/` literals or `std::env::var("NEXUS_...")` calls inside `apps/desktop/src/`; keep `python3 apps/desktop/scripts/architecture_check.py` passing at zero regressions.
 2. **Sluice Core Boundary**: `raydocs/sluice` financial double-entry ledgers (`credit_ledger` / `allow_micro`), P2C scheduler, and Rendezvous hash affinity remain untouched.
 3. **File Permissions**: `~/.sluice` (or `SLUICE_STATE_DIR`) directories are enforced `0700`; persisted JSON state files are `0600`.
 4. **Product Identity & Upstream**: Rebranded to Sluice (`Sluice.app`, `dev.sluice.desktop`, `sluice://`) per `TRADEMARKS.md`, preserving `LICENSE`, `NOTICE`, and internal `crates/nexus-*` package names for rebase hygiene.
-4. **Error Transparency**: Upstream `401`/`403`/`429`/`529` responses on `/v1/anthropic/*`, `/v1/openai/*`, and `/v1/chat/completions` are forwarded faithfully without masking upstream status codes.
-5. **Clean-Room Licensing**: MIT/Apache-2.0 compatible code only; no GPL-3.0 code or proprietary binaries.
+5. **Error Transparency**: Upstream `401`/`403`/`429`/`529` responses on `/v1/anthropic/*`, `/v1/openai/*`, and `/v1/chat/completions` are forwarded faithfully without masking upstream status codes.
+6. **Clean-Room Licensing**: MIT/Apache-2.0 compatible code only; no GPL-3.0 code or proprietary binaries.

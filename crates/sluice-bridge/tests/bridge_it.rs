@@ -90,7 +90,10 @@ async fn mock_anthropic_messages(
     resp
 }
 
-async fn mock_oauth_usage(State(mock): State<MockUpstream>) -> Response {
+async fn mock_oauth_usage(State(mock): State<MockUpstream>, headers: HeaderMap) -> Response {
+    if headers.get("x-api-key").is_some_and(|key| key == "sk-fixture-a") {
+        return Json(json!({"limits":[{"kind":"session","percent":17.5}]})).into_response();
+    }
     let payload = mock.oauth_usage.lock().expect("lock").clone();
     match payload {
         Some(val) => Json(val).into_response(),
@@ -178,6 +181,10 @@ async fn spawn_bridge(sluice_url: String, state_dir: std::path::PathBuf) -> Stri
         auto_approve: false,
         ..BridgeConfig::default()
     };
+    serve_bridge(cfg).await
+}
+
+async fn serve_bridge(cfg: BridgeConfig) -> String {
     let state = BridgeState::new(cfg).expect("bridge state");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bridge bind");
     let addr = listener.local_addr().expect("bridge addr");
@@ -185,6 +192,74 @@ async fn spawn_bridge(sluice_url: String, state_dir: std::path::PathBuf) -> Stri
         let _ = axum::serve(listener, router(state)).await;
     });
     format!("http://{addr}")
+}
+
+#[tokio::test]
+async fn switching_credentials_scopes_requests_quota_and_history() {
+    let state_dir = std::env::temp_dir().join(format!("sluice-switch-{}", uuid::Uuid::new_v4()));
+    let (sluice_url, mock) = spawn_mock_sluice().await;
+    let url = serve_bridge(BridgeConfig {
+        sluice_url,
+        state_dir: state_dir.clone(),
+        ..Default::default()
+    })
+    .await;
+    let client = |key: &str| {
+        Client::new(ClientOptions {
+            api_key: Some(key.into()),
+            ..ClientOptions::new(&url)
+        })
+    };
+    let a = client("sk-fixture-a");
+    let b = client("sk-fixture-b");
+    let spend = a.get("/v1/spend").await.expect("A");
+    assert_eq!(spend["sluiceQuota"]["windows"][0]["usedPercent"], 17.5);
+    reqwest::Client::new()
+        .post(format!("{url}/v1/anthropic/v1/messages"))
+        .bearer_auth("sk-fixture-a")
+        .json(&json!({"model":"test-a","messages":[{"role":"user","content":"hello"}]}))
+        .send()
+        .await
+        .expect("call A")
+        .error_for_status()
+        .expect("accepted");
+    assert_eq!(
+        mock.seen_requests.lock().expect("lock")[0].2["x-api-key"],
+        "sk-fixture-a"
+    );
+    let other = b.get("/v1/spend").await.expect("B");
+    assert_eq!(other["sluiceQuota"]["windows"], json!([]));
+    assert_eq!(other["sluiceCalls"], 0);
+    assert_eq!(b.get("/v1/spend/calls").await.expect("history")["calls"], json!([]));
+    assert_eq!(b.get("/v1/analytics/usage").await.expect("usage")["totals"]["calls"], 0);
+    assert!(
+        b.get("/v1/openai/v1/usage")
+            .await
+            .expect("unseated")
+            .get("credits")
+            .is_none()
+    );
+    let billing = a.get("/v1/billing").await.expect("billing A");
+    assert!(billing.get("credits").is_none());
+    assert!(billing.get("afterTheFact").is_none());
+    assert!(b.get("/v1/budgets").await.is_err());
+    let derived = a
+        .post("/v1/auth/tokens", json!({"label":"fixture"}))
+        .await
+        .expect("create key");
+    assert_eq!(
+        b.get("/v1/auth/tokens").await.expect("other tokens")["tokens"],
+        json!([])
+    );
+    let child = client(derived["token"].as_str().expect("key"));
+    assert_eq!(child.get("/v1/spend").await.expect("derived A")["sluiceCalls"], 1);
+    assert_eq!(billing["sluiceCalls"], 1);
+    assert_eq!(billing["sluiceQuota"]["windows"][0]["usedPercent"], 17.5);
+    assert_eq!(
+        a.get("/v1/spend/calls").await.expect("history A")["calls"][0]["model"],
+        "test-a"
+    );
+    std::fs::remove_dir_all(state_dir).expect("cleanup");
 }
 
 #[tokio::test]
@@ -617,7 +692,8 @@ async fn sluice_usage_limits_quota_and_enforcement() {
 
     let billing = authed.get(nexus_client::billing::SUMMARY).await.expect("billing");
     assert_eq!(billing["afterTheFact"]["limitUsd"], "125.00");
-    assert_eq!(billing["defaultPaymentMethod"]["brand"], "Sluice Node");
+    assert!(billing.get("defaultPaymentMethod").is_none());
+    assert_eq!(billing["sluiceQuota"]["source"], "sluice_headers");
 
     let usage = authed
         .get("/v1/analytics/usage?groupBy=model")

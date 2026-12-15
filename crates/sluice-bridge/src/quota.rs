@@ -40,6 +40,7 @@ pub struct SluiceQuotaSnapshot {
 
 #[derive(Debug, Clone)]
 pub struct CachedQuota {
+    pub scope: String,
     pub fetched_at: Instant,
     pub snapshot: SluiceQuotaSnapshot,
 }
@@ -229,17 +230,17 @@ pub fn parse_unified_ratelimit_headers(headers: &HeaderMap) -> Vec<SluiceQuotaWi
     windows
 }
 
-pub async fn record_observed_headers(state: &BridgeState, headers: &HeaderMap) {
+pub async fn record_observed_headers(state: &BridgeState, scope: &str, headers: &HeaderMap) {
     let windows = parse_unified_ratelimit_headers(headers);
     if windows.is_empty() {
         return;
     }
     let mut inner = state.inner.lock().await;
-    inner.observed_header_quota = windows;
+    inner.observed_header_quota = Some((scope.into(), Instant::now(), windows));
     inner.quota_cache = None;
 }
 
-pub async fn ingest_oauth_usage_json(state: &BridgeState, body: &Value) {
+pub async fn ingest_oauth_usage_json(state: &BridgeState, key: &str, body: &Value) {
     let (windows, extra_usage) = parse_claude_oauth_usage(body);
     if windows.is_empty() && extra_usage.is_none() {
         return;
@@ -254,12 +255,13 @@ pub async fn ingest_oauth_usage_json(state: &BridgeState, body: &Value) {
     };
     let mut inner = state.inner.lock().await;
     inner.quota_cache = Some(CachedQuota {
+        scope: state.scope(key),
         fetched_at: Instant::now(),
         snapshot,
     });
 }
 
-pub async fn ingest_v1_usage_json(state: &BridgeState, body: &Value) {
+pub async fn ingest_v1_usage_json(state: &BridgeState, key: &str, body: &Value) {
     let windows = parse_codex_v1_usage(body);
     if windows.is_empty() {
         return;
@@ -274,35 +276,45 @@ pub async fn ingest_v1_usage_json(state: &BridgeState, body: &Value) {
     };
     let mut inner = state.inner.lock().await;
     inner.quota_cache = Some(CachedQuota {
+        scope: state.scope(key),
         fetched_at: Instant::now(),
         snapshot,
     });
 }
 
-pub async fn fetch_sluice_quota(
-    state: &BridgeState,
-    presented_token: Option<&str>,
-    force: bool,
-) -> SluiceQuotaSnapshot {
+pub async fn fetch_sluice_quota(state: &BridgeState, upstream_key: Option<&str>, force: bool) -> SluiceQuotaSnapshot {
+    let host = upstream_host(&state.config.sluice_url);
+    let Some(key) = upstream_key else {
+        return SluiceQuotaSnapshot {
+            upstream_host: host,
+            fetched_at_ms: now_unix_ms(),
+            source: "sluice_unavailable".into(),
+            windows: vec![],
+            extra_usage: None,
+            error: Some("No Sluice credential".into()),
+        };
+    };
+    let scope = state.scope(key);
     if !force {
         let inner = state.inner.lock().await;
         if let Some(cached) = &inner.quota_cache
+            && cached.scope == scope
             && cached.fetched_at.elapsed() < QUOTA_CACHE_TTL
         {
             return cached.snapshot.clone();
         }
     }
 
-    let host = upstream_host(&state.config.sluice_url);
-    let upstream_key = state.upstream_api_key(presented_token).await;
     let mut last_err: Option<String> = None;
 
     // 1. Primary: GET <SLUICE_URL>/api/oauth/usage
     let oauth_url = format!("{}/api/oauth/usage", state.config.sluice_url);
-    let mut req = state.http.get(&oauth_url).timeout(Duration::from_secs(3));
-    if let Some(key) = &upstream_key {
-        req = req.header("x-api-key", key).bearer_auth(key);
-    }
+    let req = state
+        .http
+        .get(&oauth_url)
+        .timeout(Duration::from_secs(3))
+        .header("x-api-key", key)
+        .bearer_auth(key);
     match req.send().await {
         Ok(resp) if resp.status().is_success() => {
             if let Ok(body) = resp.json::<Value>().await {
@@ -318,6 +330,7 @@ pub async fn fetch_sluice_quota(
                     };
                     let mut inner = state.inner.lock().await;
                     inner.quota_cache = Some(CachedQuota {
+                        scope,
                         fetched_at: Instant::now(),
                         snapshot: snapshot.clone(),
                     });
@@ -335,10 +348,12 @@ pub async fn fetch_sluice_quota(
 
     // 2. Fallback: GET <SLUICE_URL>/v1/usage
     let v1_url = format!("{}/v1/usage", state.config.sluice_url);
-    let mut req = state.http.get(&v1_url).timeout(Duration::from_secs(3));
-    if let Some(key) = &upstream_key {
-        req = req.bearer_auth(key).header("x-api-key", key);
-    }
+    let req = state
+        .http
+        .get(&v1_url)
+        .timeout(Duration::from_secs(3))
+        .bearer_auth(key)
+        .header("x-api-key", key);
     match req.send().await {
         Ok(resp) if resp.status().is_success() => {
             if let Ok(body) = resp.json::<Value>().await {
@@ -354,6 +369,7 @@ pub async fn fetch_sluice_quota(
                     };
                     let mut inner = state.inner.lock().await;
                     inner.quota_cache = Some(CachedQuota {
+                        scope,
                         fetched_at: Instant::now(),
                         snapshot: snapshot.clone(),
                     });
@@ -377,19 +393,19 @@ pub async fn fetch_sluice_quota(
 
     // 3. Fallback: observed inference response headers (`anthropic-ratelimit-unified-*`)
     let mut inner = state.inner.lock().await;
-    if !inner.observed_header_quota.is_empty() {
+    if let Some((owner, at, windows)) = &inner.observed_header_quota
+        && *owner == scope
+        && at.elapsed() < QUOTA_CACHE_TTL
+        && last_err.is_none()
+    {
         let snapshot = SluiceQuotaSnapshot {
             upstream_host: host,
             fetched_at_ms: now_unix_ms(),
             source: "sluice_headers".to_string(),
-            windows: inner.observed_header_quota.clone(),
+            windows: windows.clone(),
             extra_usage: None,
             error: None,
         };
-        inner.quota_cache = Some(CachedQuota {
-            fetched_at: Instant::now(),
-            snapshot: snapshot.clone(),
-        });
         return snapshot;
     }
 
@@ -408,6 +424,7 @@ pub async fn fetch_sluice_quota(
         error: last_err,
     };
     inner.quota_cache = Some(CachedQuota {
+        scope,
         fetched_at: Instant::now(),
         snapshot: snapshot.clone(),
     });

@@ -669,7 +669,7 @@ impl Workspace {
             } else {
                 (
                     format!(
-                        "Sluice Node Gateway ({}) · Click to inspect node quota and monthly limits.",
+                        "Sluice Gateway ({}) · No quota window available for this key.",
                         quota.upstream_host
                     ),
                     Icon::new(Lucide::Gauge).size(px(14.)).into_any_element(),
