@@ -110,8 +110,11 @@ class Sync(unittest.TestCase):
                    'issue_url': 'https://api.github.com/repos/raydocs/sluice-ade/issues/29'}
         failure = {'id': 42, 'event': 'pull_request', 'path': '.github/workflows/cli.yml',
                    'head_branch': self.branch, 'head_sha': head, 'conclusion': 'failure', 'pull_requests': [pr]}
-        responses = [comment, {'locked': True}, {'object': {'sha': self.main}}, pr]
+        responses = [comment, {'locked': True, 'state': 'open'}, {'object': {'sha': self.main}}, pr]
         with patch.object(event, 'UPSTREAM', 'origin'):
+            for stage in ('review', 'repair'):
+                with patch.object(event, 'api', side_effect=[comment, {'locked': True, 'state': 'closed'}]), self.assertRaises(Manual):
+                    event.validate(5, stage)
             with patch.object(event, 'api', side_effect=responses):
                 self.assertEqual(event.validate(5, 'review'), (7, self.main, head, []))
             for bad in [comment | {'updated_at': 'later'}, comment | {'user': {'login': 'outsider'}},
@@ -126,10 +129,21 @@ class Sync(unittest.TestCase):
                     else:
                         with self.assertRaises(Manual):
                             event.validate(5, 'repair')
-        with patch('subprocess.check_output', side_effect=['HTTP/2.0 201 Created', 'HTTP/2.0 200 OK']):
-            event.claim(5, 'review')
-            with self.assertRaisesRegex(Manual, 'Duplicate'):
-                event.claim(5, 'review')
+            newer = failure | {'id': 43, 'conclusion': 'success'}
+            with patch.object(event, 'api', side_effect=[*responses, {'total_count': 2, 'workflow_runs': [newer, failure]}]), self.assertRaises(Manual):
+                event.validate(5, 'repair')
+            for id_, code in [(5, 201), (8, 200)]:
+                with patch.object(event, 'api', side_effect=[*responses, {'total_count': 1, 'workflow_runs': [failure]}]):
+                    number, *_ = event.validate(id_, 'repair')
+                with patch('subprocess.check_output', side_effect=['139067258', f'HTTP/2.0 {code}']) as gh:
+                    if code == 201:
+                        event.claim(number, 'repair')
+                    else:
+                        with self.assertRaisesRegex(Manual, 'Duplicate'):
+                            event.claim(number, 'repair')
+                    self.assertIn('repos/raydocs/sluice-ade/issues/7/reactions', gh.call_args.args[0])
+        with patch('subprocess.check_output', return_value='123'), self.assertRaises(Manual):
+            event.claim(7, 'review')
 
     def test_patch_never_changes_checkout_or_crosses_batch(self):
         head, _ = candidate(self.main, self.base, self.tip)

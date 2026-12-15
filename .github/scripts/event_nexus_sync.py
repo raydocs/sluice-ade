@@ -14,17 +14,23 @@ def failed_runs(number, main, head, branch, paths):
     if data['total_count'] != len(runs):
         raise Manual('Incomplete run list.')
     workflows = {path for path, _ in expected(paths, 'pull_request')}
-    return [run['id'] for run in runs if run['path'] in workflows and run['event'] == 'pull_request'
-            and run['head_sha'] == head and run['head_branch'] == branch and run['conclusion'] == 'failure'
-            and any(p['number'] == number and p['head']['sha'] == head and p['base']['sha'] == main
-                    and p['base']['ref'] == 'main' for p in run['pull_requests'])]
+    latest = {}
+    for run in sorted(runs, key=lambda r: r['id']):
+        if (run['path'] in workflows and run['event'] == 'pull_request' and run['head_sha'] == head
+                and run['head_branch'] == branch and any(
+                    p['number'] == number and p['head']['sha'] == head and p['base']['sha'] == main
+                    and p['base']['ref'] == 'main' for p in run['pull_requests'])):
+            latest[run['path']] = run
+    return [run['id'] for run in latest.values() if run['conclusion'] == 'failure']
 
 
 def validate(comment_id, stage):
     comment = api(f'issues/comments/{comment_id}')
+    queue = api(QUEUE)
     match = re.fullmatch(r'Nexus batch ([1-9][0-9]*) ([a-f0-9]{40}) ([a-f0-9]{40}) ([a-f0-9]{40})', comment['body'])
     if (not match or comment['user']['login'] != BOT or comment['created_at'] != comment['updated_at']
-            or comment['issue_url'] != f'https://api.github.com/repos/{REPO}/{QUEUE}' or not api(QUEUE)['locked']):
+            or comment['issue_url'] != f'https://api.github.com/repos/{REPO}/{QUEUE}'
+            or not queue['locked'] or queue['state'] != 'open'):
         raise Manual('Untrusted queue record.')
     number, main, head, target = match.groups()
     number = int(number)
@@ -44,10 +50,12 @@ def validate(comment_id, stage):
     return number, main, head, failures
 
 
-def claim(comment_id, stage):
-    # GitHub returns 201 for a new reaction and 200 if this account already reacted.
+def claim(number, stage):
+    # A batch PR is immutable. Reserve the stage on the PR, never on a replaceable delivery.
+    if subprocess.check_output(['gh', 'api', 'user', '--jq', '.id'], text=True).strip() != '139067258':
+        raise Manual('Only the fork owner can claim work.')
     reaction = {'review': 'eyes', 'repair': 'confused'}[stage]
-    headers = subprocess.check_output(['gh', 'api', '-i', f'repos/{REPO}/issues/comments/{comment_id}/reactions',
+    headers = subprocess.check_output(['gh', 'api', '-i', f'repos/{REPO}/issues/{number}/reactions',
                                        '-X', 'POST', '-f', f'content={reaction}'], text=True)
     if headers.splitlines()[0].split()[1] != '201':
         raise Manual('Duplicate or uncertain claim. Do not retry automatically.')
@@ -62,7 +70,7 @@ if __name__ == '__main__':
     try:
         number, main, head, failures = validate(args.comment, args.stage)
         if args.claim:
-            claim(args.comment, args.stage)
+            claim(number, args.stage)
         print('Claimed' if args.claim else 'Preview', args.stage, number, main, head, failures)
     except Manual as error:
         parser.exit(1, str(error) + '\n')
