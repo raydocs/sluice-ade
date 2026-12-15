@@ -7,7 +7,7 @@
 //! - MCP servers: appended to Settings (`mcp::save_list`), with no values.
 //! - Publish: `POST /v1/profile/items`, a setup of one skill. The button shows only when `GET /v1/profile/items`
 //!   answered, so a Gateway without the catalog shows none.
-//! - Add from a link: a catalog item opened from `nexus://install/…`, saved the same way (`import_setup_install.rs`).
+//! - Add from a link: a catalog item opened from `sluice://install/…`, saved the same way (`import_setup_install.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;

@@ -1,4 +1,4 @@
-//! "Add from a link": a catalog item opened from an install link (`nexus://install/<handle>/<item>`), shown on top of
+//! "Add from a link": a catalog item opened from an install link (`sluice://install/<handle>/<item>`), shown on top of
 //! Bring your setup. The shell sets [`PendingInstall`] and opens the page; the page takes the link, reads the item
 //! (`GET /v1/catalog/<handle>/<item>`) and, when the person presses Add to Nexus, records the install
 //! (`POST …/install`) and saves the pinned manifest the way an import saves its plan.

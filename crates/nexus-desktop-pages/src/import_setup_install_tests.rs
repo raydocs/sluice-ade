@@ -26,7 +26,7 @@ fn reads_an_item_from_the_catalog_answer() {
 
 #[test]
 fn shows_what_adding_brings_only_for_a_setup() {
-    let link = install_link::read("nexus://install/maya/kit").expect("test value");
+    let link = install_link::read("sluice://install/maya/kit").expect("test value");
     let item = |kind: &str| Item {
         kind: kind.into(),
         title: "Kit".into(),
@@ -56,7 +56,7 @@ fn shows_what_adding_brings_only_for_a_setup() {
 
 #[test]
 fn an_mcp_item_installs_here_as_one_server() {
-    let link = install_link::read("nexus://install/nexus/sentry").expect("test value");
+    let link = install_link::read("sluice://install/nexus/sentry").expect("test value");
     let item = Item::of(&json!({
         "kind": "mcp", "title": "Sentry", "owner": { "handle": "nexus" },
         "manifest": { "server": { "name": "sentry", "transport": "stdio", "command": "npx", "args": ["-y", "@sentry/mcp-server"], "env": ["SENTRY_ACCESS_TOKEN"] } }
@@ -82,7 +82,7 @@ fn an_mcp_item_installs_here_as_one_server() {
 
 fn catalog_fixture(kind: &str, manifest: serde_json::Value) -> Install {
     Install {
-        link: Ok(install_link::read("nexus://install/maya/kit").unwrap()),
+        link: Ok(install_link::read("sluice://install/maya/kit").unwrap()),
         item: Load::Ready(Item::of(&json!({"title":"Example","kind":kind,"manifest":manifest})).unwrap()),
         adding: Adding::Idle,
         values: Vec::new(),
