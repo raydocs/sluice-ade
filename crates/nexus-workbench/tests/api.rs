@@ -1277,6 +1277,10 @@ async fn every_shared_command_takes_the_contracts_arguments() {
         ),
         ("wb_app_action", json!({ "client": "test", "id": "session.list" })),
         ("wb_project_setup_set", json!({ "projectId": p, "script": null })),
+        (
+            "wb_folder_setup_run_set",
+            json!({ "folder": "/srv/shop", "run": { "atMs": 1, "status": "done", "exitCode": 0, "log": "" } }),
+        ),
         ("wb_project_scripts", json!({ "projectId": p })),
         (
             "wb_project_scripts_set",
@@ -1367,6 +1371,7 @@ async fn every_shared_command_takes_the_contracts_arguments() {
         ("wb_worktree_remove", json!({ "threadId": t })),
         ("wb_worktrees", json!({})),
         ("wb_worktree_remove_orphan", json!({ "path": "/nowhere" })),
+        ("wb_worktree_clear_output", json!({ "path": "/nowhere" })),
         (
             "wb_worktree_cleanup",
             json!({ "rules": { "merged": false, "archived": true, "idleDays": 14 } }),
@@ -1411,6 +1416,8 @@ async fn every_shared_command_takes_the_contracts_arguments() {
         ("wb_task_stop", json!({ "threadId": t, "taskId": "a1" })),
         ("wb_task_background", json!({ "threadId": t, "toolUseId": "toolu_1" })),
         ("wb_task_output", json!({ "threadId": t, "taskId": "b1" })),
+        ("wb_process_stop", json!({ "threadId": t, "pid": 1 })),
+        ("wb_idle_holds", json!({})),
         ("wb_connection", json!({ "threadId": t })),
         ("wb_compact", json!({ "threadId": t, "instructions": null })),
         ("wb_stop", json!({ "threadId": t })),
@@ -1500,10 +1507,10 @@ impl nexus_workbench::cloud_setup::TokenSource for Withdrawn {
     }
 }
 
-/// Try again after `.agents/setup` failed, with its clone kept, runs on that clone without asking Gateway for a token:
+/// Try again after the setup script failed, with its clone kept, runs on that clone without asking Gateway for a token:
 /// after the grant's hour Gateway refuses one, and the setup must not go `withdrawn` and leave the app a taken folder.
 #[tokio::test]
-async fn try_again_after_a_failed_agents_setup_needs_no_token() {
+async fn try_again_after_a_failed_setup_script_needs_no_token() {
     let s = setup("cloud-setup-retry");
     let clone = s.machine.home.join("web");
     std::fs::create_dir_all(&clone).unwrap_or_else(|e| panic!("{e}"));
@@ -1515,7 +1522,7 @@ async fn try_again_after_a_failed_agents_setup_needs_no_token() {
     assert!(init, "git init");
     let file = s.root.join("host/setup.json");
     std::fs::create_dir_all(s.root.join("host")).unwrap_or_else(|e| panic!("{e}"));
-    let saved = json!({ "repo": "acme/web", "state": "failed", "path": clone, "reason": ".agents/setup failed", "cloned": true });
+    let saved = json!({ "repo": "acme/web", "state": "failed", "path": clone, "reason": "The project's setup script failed", "cloned": true });
     std::fs::write(&file, saved.to_string()).unwrap_or_else(|e| panic!("{e}"));
     let asks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     s.api

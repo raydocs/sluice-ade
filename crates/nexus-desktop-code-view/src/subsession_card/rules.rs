@@ -4,7 +4,7 @@
 
 use nexus_workbench::linked::results::ResultStatus;
 
-use crate::code::{Mark, Status};
+use nexus_desktop_sessions::code::{Mark, Status};
 
 /// Where a subsession stands, as its card says it: Running → Needs you → Completed, Failed or Stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -62,6 +62,10 @@ pub fn card_state(status: Option<Status>, asks: bool, result: Option<ResultStatu
         (Some(ResultStatus::Completed), _) => CardState::Completed,
         (Some(ResultStatus::Failed), _) => CardState::Failed,
         (Some(ResultStatus::Stopped), _) => CardState::Stopped,
+        // It stopped short of its work, and does nothing more until someone messages it.
+        (Some(ResultStatus::Stalled), _) => CardState::Needs,
+        // A report sent while a watched command or a sub-agent still holds it: more is to come.
+        (Some(ResultStatus::Waiting), _) => CardState::Running,
         (None, Some(Status::Failed)) => CardState::Failed,
         // Its turn ended and its result is on its way to the parent.
         (None, Some(_)) => CardState::Completed,
@@ -93,7 +97,7 @@ pub fn time_label(state: CardState, created: i64, updated: i64, now: i64) -> Opt
         return None;
     }
     let end = if state.is_live() { now } else { updated.max(created) };
-    Some(crate::code::span_label(end - created))
+    Some(nexus_desktop_sessions::code::span_label(end - created))
 }
 
 /// `origin/main` as the card names it: `main`.
@@ -184,7 +188,7 @@ pub enum SubsessionCardAction {
 impl SubsessionCardAction {
     /// Its words; the answers are the approval card's own (`permission_queue.rs`, canon `canon_transcript.py`).
     pub fn label(self) -> &'static str {
-        use crate::workspace::permission_queue::{ALLOW, ALLOW_SESSION, DENY};
+        use nexus_desktop_models::permission_rules::{ALLOW, ALLOW_SESSION, DENY};
         match self {
             SubsessionCardAction::Open => "Open",
             SubsessionCardAction::Message => "Message",

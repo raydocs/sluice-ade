@@ -2,7 +2,7 @@ use nexus_workbench::linked::results::ResultStatus;
 
 use super::SubsessionCardAction::*;
 use super::*;
-use crate::code::Status;
+use nexus_desktop_sessions::code::Status;
 use nexus_desktop_sessions::code_folds::said_by_card;
 
 #[test]
@@ -41,6 +41,12 @@ fn a_card_runs_then_needs_you_then_ends_as_its_result_says() {
     assert_eq!(ended(ResultStatus::Completed), CardState::Completed);
     assert_eq!(ended(ResultStatus::Failed), CardState::Failed);
     assert_eq!(ended(ResultStatus::Stopped), CardState::Stopped);
+    assert_eq!(
+        ended(ResultStatus::Stalled),
+        CardState::Needs,
+        "a stalled child waits on someone"
+    );
+    assert_eq!(ended(ResultStatus::Waiting), CardState::Running, "more is to come");
     assert_eq!(card_state(Some(Status::Failed), false, None), CardState::Failed);
     assert_eq!(card_state(Some(Status::Idle), false, None), CardState::Completed);
     assert_eq!(
@@ -197,7 +203,7 @@ fn the_answers_say_what_the_approval_card_says() {
 
 #[test]
 fn each_state_has_the_canons_mark() {
-    use crate::code::Mark;
+    use nexus_desktop_sessions::code::Mark;
     assert_eq!(CardState::Running.mark(), Mark::Running);
     assert_eq!(CardState::Needs.mark(), Mark::Needs);
     assert_eq!(CardState::Completed.mark(), Mark::Done);

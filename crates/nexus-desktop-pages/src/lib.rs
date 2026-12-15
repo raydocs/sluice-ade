@@ -62,6 +62,9 @@ pub mod ui;
 pub mod agent;
 /// The Assistant's views beside its chat: Discover, What Nexus knows and Approvals.
 pub mod assistant_views;
+/// A bot's page (`NEXUS_UI_BOTS`).
+pub mod bot_new;
+pub mod bots;
 /// A Code session's pull request page: not a page of Nexus UI, so it has no [`PageId`].
 pub mod pull_request;
 
@@ -82,6 +85,10 @@ pub mod download;
 mod gateways;
 mod general;
 mod hooks;
+mod import_setup;
+pub mod import_setup_install;
+mod import_setup_install_view;
+mod import_setup_view;
 pub(crate) mod instructions;
 mod keep_awake;
 pub mod local_providers;
@@ -318,6 +325,7 @@ impl PageExt for PageId {
             PageId::Mcp => mcp::NATIVE,
             PageId::Skills => skills::NATIVE,
             PageId::Instructions => instructions::NATIVE,
+            PageId::ImportSetup => import_setup::NATIVE,
             PageId::Gateways => gateways::NATIVE,
             PageId::Worktrees => worktrees::NATIVE,
             PageId::Subsessions => true,
@@ -410,6 +418,10 @@ impl PageExt for PageId {
             Self::Instructions => Builder::account_with_locked(
                 |_, ctx, window, cx| instructions::build(ctx, window, cx),
                 |_, _, cx| Some(instructions::build_locked(cx)),
+            ),
+            Self::ImportSetup => Builder::account_with_locked(
+                |_, ctx, window, cx| import_setup::build(ctx, window, cx),
+                |_, _, cx| Some(import_setup::build_locked(cx)),
             ),
             Self::Gateways => Device(|_, ctx, window, cx| gateways::build(ctx, window, cx)),
             Self::Worktrees => Mixed(|_, device, account, window, cx| worktrees::build(device, account, window, cx)),

@@ -214,8 +214,9 @@ The bundled `develop-in-layerfs` skill and its MIT license match commit `1a8d46c
 ## Integration baseline
 
 The fork started at `8fda2ec8` with Nexus base `f2c0ef6a`.
-Desktop includes the [Nexus main delta](https://github.com/nexus-xyz/nexus/compare/031d23a0...9a7216eb) after v0.15.1 (`031d23a0`, MIT).
-The upstream commit is `9a7216eb1aefb70e5256c0fcd09cceb625478a5e`. Its manifest says 0.15.2, not a published release.
+Desktop includes the [Nexus main delta](https://github.com/nexus-xyz/nexus/compare/031d23a0...c526748e) after v0.15.1 (`031d23a0`, MIT).
+The upstream commit is `c526748ebcc9e15f8c6e69b8b861d619b1caa133`. Its manifest says 0.15.2, not a published release.
+Open More → Resources for the session count and disk total. This revision omits individual rows.
 ADE keeps its own contribution rules, workflow triggers and Linux sandbox checks.
 The CLI version stays `0.45.1`. Mobile uses `0.1.4`.
 The Sluice gateway has no tagged release. The bridge targets its `43a6f94209f8fb3bd58401c1b20694b5cd0f5444` catalog and device protocol.
