@@ -9,3 +9,7 @@ NEXUS_HELD_STAND_INS = "1"
 # aws-lc-rs (rustls' TLS provider) assembles with NASM on Windows x64. Where NASM is not installed, as on GitHub's
 # Windows runners, use aws-lc-sys's own prebuilt NASM objects. Other targets ignore it.
 AWS_LC_SYS_PREBUILT_NASM = "1"
+
+# Populate the watched CEF directory before Desktop's first build, using the locked upstream downloader.
+[alias]
+warm-cef = "build --locked -p cef-dll-sys"

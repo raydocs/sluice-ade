@@ -236,10 +236,28 @@ It optimizes every dependency as `release` does, so GPUI, web frames and images 
 It builds this crate at opt-level 1, incrementally, so a one-line edit rebuilds in about 36 s (36–38 s, measured).
 Measure performance and judge the shipped feel with `--release`.
 
+### Prepare CEF once before building Desktop
+
+For a new cache or a CEF upgrade, run these commands from the repository root:
+
+```sh
+export CEF_PATH="$HOME/.cache/nexus-cef"
+cargo warm-cef
+cargo build --locked -p nexus-desktop-gpui --bin sluice-desktop
+```
+
+Use the same environment and profile for both commands. For example, add `--profile fast` to both.
+The locked `cef-dll-sys` build script downloads and verifies CEF. It watches the directory that it populates.
+Preparing it first keeps the next build from recompiling Desktop because of the download.
+Skip the warmup on subsequent builds. Cargo still checks for changes.
+
+If `archive.json` is missing from a partial extraction, stop builds that share the cache.
+Move only the affected platform directory outside the cache and run `cargo warm-cef` again.
+Never create a replacement manifest or change timestamps to suppress a rebuild.
+
 Two variables skip work that every worktree repeats:
 
-- `CEF_PATH=$HOME/.cache/nexus-cef` keeps one CEF download for all worktrees. Without it, each worktree downloads
-  129 MB and unpacks 339 MB, and its next build compiles CEF and this crate again.
+- `CEF_PATH=$HOME/.cache/nexus-cef` shares CEF across worktrees. The default cache lives under `target/cef`.
 - `NEXUS_BUILD_SHA=local` stops a commit or a checkout from rebuilding this crate and `nexus-host` for the version's
   git sha. The build then reports `+local` as its sha.
 
