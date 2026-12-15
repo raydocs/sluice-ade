@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Nexus (the GPUI app) and package it with CEF, for Linux (x86_64) or macOS (arm64). Run it from anywhere.
+# Build Nexus (the GPUI app) and package it with CEF, for Linux (x86_64) or macOS (arm64 or x86_64). Run it from anywhere.
 #
 #   packaging/package.sh                        build with the `dist` profile (Cargo.toml), then package it
 #   NO_BUILD=1 packaging/package.sh             package the binaries already in target/dist
@@ -7,18 +7,29 @@
 #   NO_ARCHIVE=1 packaging/package.sh           stop at the folder (Linux) or the signed Nexus.app (macOS) and print
 #                                               its path, with no .tar.xz or .dmg and no notarization
 #                                               (a local dev build installs it itself)
+#   CARGO_BUILD_TARGET=x86_64-apple-darwin packaging/package.sh
+#                                               build and package for another target: cargo reads the variable, and
+#                                               the binaries are in target/<target>/dist. On macOS it picks the Intel
+#                                               build (x86_64) or the Apple silicon one (aarch64-apple-darwin)
 #
 # Linux: target/package/nexus-desktop-<version>-linux-x86_64.tar.xz. CEF sits beside the binary, which finds
 # it through its `$ORIGIN` rpath (build.rs).
-# macOS: target/package/nexus-desktop-<version>-macos-arm64.dmg, holding `Nexus.app` with CEF's framework
-# and Chromium's helper apps (src/web/mac.rs). It is signed ad hoc, or with a Developer ID and notarized:
+# macOS: target/package/nexus-desktop-<version>-macos-<arch>.dmg, `arm64` or `x86_64`, holding `Nexus.app` with
+# CEF's framework for that arch and Chromium's helper apps (crates/nexus-desktop-web/src/mac.rs). It is signed ad hoc,
+# or with a Developer ID and notarized:
 #   APPLE_SIGNING_IDENTITY="Developer ID Application: … (TEAMID)"  sign with it, hardened runtime, packaging/macos/*.entitlements
 #   APPLE_API_KEY_PATH, APPLE_API_KEY, APPLE_API_ISSUER            also notarize and staple the app and the .dmg (needs jq)
 # The release workflow sets both, from Nexus's signing secrets.
 #
-# What keeps the package small: the `dist` profile (thin LTO, stripped), only CEF's English locale (src/web/host.rs
-# sets it), xz or LZMA compression instead of gzip or zip, and on macOS one small helper binary (src/helper.rs) in
-# the four helper apps instead of four copies of the app.
+# Beside each package, its binary's debug symbols, for naming a crash's or a hang's frames (scripts/ui_stacks.py):
+# Linux target/package/nexus-desktop-<version>-linux-x86_64.debug.tar.xz (`nexus-desktop-gpui.debug`, split off with
+# objcopy, the same build id), macOS nexus-desktop-<version>-macos-<arch>.dSYM.tar.xz (the `.dSYM` that rustc's
+# dsymutil wrote beside the binary, when the build set CARGO_PROFILE_DIST_SPLIT_DEBUGINFO=packed). The package's
+# binary is stripped.
+#
+# What keeps the package small: the binary stripped here, only CEF's English locale
+# (crates/nexus-desktop-web/src/host.rs sets it), xz or LZMA compression instead of gzip or zip, and on macOS one small
+# helper binary (src/helper.rs) in the four helper apps instead of four copies of the app.
 # Windows: packaging/package.ps1.
 set -euo pipefail
 
@@ -50,7 +61,9 @@ if [[ -z "${NO_BUILD:-}" ]]; then
   # The release keeps it as an artifact. It changes nothing in the binaries.
   cargo build --profile "$profile" --locked --bins --timings
 fi
-built="$target_dir/$profile"
+# A build for a named target (CARGO_BUILD_TARGET) is in target/<target>/<profile>, a build for this machine in
+# target/<profile>.
+built="$target_dir/${CARGO_BUILD_TARGET:+$CARGO_BUILD_TARGET/}$profile"
 [[ -x "$built/$bin" ]] || { echo "no $built/$bin; build first" >&2; exit 1; }
 rm -rf "$out"
 mkdir -p "$out"
@@ -58,7 +71,7 @@ mkdir -p "$out"
 # CEF's files a running app needs. The rest of the distribution is for building (headers, the wrapper's sources,
 # cmake files), or `chrome-sandbox`, the setuid helper. A package cannot install it setuid root, and an unprivileged
 # copy makes Chromium abort, so Linux uses the namespace sandbox instead, when asked for (`sandbox_on` in
-# src/web/host.rs).
+# crates/nexus-desktop-web/src/host.rs).
 copy_cef_runtime() {
   local from="$1" to="$2"
   local entry name
@@ -67,7 +80,7 @@ copy_cef_runtime() {
     case "$name" in
       include | libcef_dll | cmake | CMakeLists.txt | archive.json | chrome-sandbox | *.lib | bootstrap*.exe) ;;
       locales)
-        # Only English: see `locale` in src/web/host.rs. Chromium also reads the gendered variants
+        # Only English: see `locale` in crates/nexus-desktop-web/src/host.rs. Chromium also reads the gendered variants
         # (`en-US_FEMININE.pak` and the others): without them every page's renderer stops.
         mkdir -p "$to/locales"
         cp "$entry"/en-US.pak "$entry"/en-US_*.pak "$to/locales/"
@@ -118,7 +131,9 @@ package_linux() {
   stage="$out/$name"
   mkdir -p "$stage"
   cp "$built/$bin" "$stage/"
-  strip "$stage/$bin"
+  # The debug file keeps the line tables and the symbols; the shipped binary keeps the build id and a link to it.
+  objcopy --only-keep-debug "$stage/$bin" "$out/$bin.debug"
+  objcopy --strip-all --add-gnu-debuglink="$out/$bin.debug" "$stage/$bin"
   copy_cef_runtime "$dir" "$stage"
   # Linux's libcef.so ships with its debug info and symbol table: 1.4 GB, against 280 MB without.
   strip --strip-unneeded "$stage"/*.so "$stage"/*.so.*
@@ -139,6 +154,8 @@ package_linux() {
   fi
   # xz makes CEF about a third smaller than gzip does (libcef.so: 74 MB against 107).
   tar -C "$out" -cf - "$name" | xz -9 -T0 > "$out/$name.tar.xz"
+  tar -C "$out" -cf - "$bin.debug" | xz -T0 > "$out/$name.debug.tar.xz"
+  rm "$out/$bin.debug"
   echo "$out/$name.tar.xz"
 }
 
@@ -173,6 +190,8 @@ PLIST
       # Dictation, and the screen recordings for agents (src/record.rs): the reasons macOS shows in its permission prompts.
       echo "  <key>NSMicrophoneUsageDescription</key><string>Sluice uses the microphone for dictation and for voice mode in the Assistant, and records your voice with the screen when you record something for an agent (⌥⇧S). The recording stays on this Mac.</string>"
       echo "  <key>NSSpeechRecognitionUsageDescription</key><string>Sluice transcribes what you say in a screen recording on this Mac, so an agent can read it. Your voice is not sent anywhere.</string>"
+      # The Assistant's text cards (crates/nexus-desktop-services/src/contacts.rs): Sluice finds the person you asked it to text.
+      echo "  <key>NSContactsUsageDescription</key><string>Sluice finds the person you ask it to text in your contacts, and opens Messages with your text. Your contacts stay on this Mac.</string>"
       echo "  <key>NSAppleEventsUsageDescription</key><string>Sluice notes the address of the browser tab you record, so an agent knows which page it is.</string>"
     fi
     echo "</dict>"
@@ -180,17 +199,47 @@ PLIST
   } > "$plist"
 }
 
+# The Mac arch to package, as lipo names it: `arm64` or `x86_64`. CARGO_BUILD_TARGET picks it, else this machine.
+mac_arch() {
+  case "${CARGO_BUILD_TARGET:-}" in
+    aarch64-apple-darwin) echo arm64 ;;
+    x86_64-apple-darwin) echo x86_64 ;;
+    "") uname -m ;;
+    *) echo "CARGO_BUILD_TARGET=$CARGO_BUILD_TARGET is not a macOS target" >&2; exit 1 ;;
+  esac
+}
+
+# CEF's framework for arch $1. cef-dll-sys keeps each arch's distribution in its own folder (`cef_macos_aarch64`,
+# `cef_macos_x86_64`), and CEF_PATH may hold both: take the framework whose binary is built for $1.
+mac_framework() {
+  local arch="$1" candidate
+  while IFS= read -r -d '' candidate; do
+    if lipo -archs "$candidate/Chromium Embedded Framework" 2> /dev/null | tr ' ' '\n' | grep -qx "$arch"; then
+      echo "$candidate"
+      return
+    fi
+  done < <(find "$cef_root" -maxdepth 4 -type d -name 'Chromium Embedded Framework.framework' -print0)
+}
+
 package_macos() {
-  local framework app contents helper suffix helper_name helper_app id name
-  framework="$(find "$cef_root" -maxdepth 4 -type d -name 'Chromium Embedded Framework.framework' -print -quit)"
-  [[ -n "$framework" ]] || { echo "no Chromium Embedded Framework.framework under $cef_root" >&2; exit 1; }
+  local framework app contents helper suffix helper_name helper_app id name arch binary
+  arch="$(mac_arch)"
+  # A binary of another arch would make a disk image that does not start, under the wrong name.
+  for binary in "$built/$bin" "$built/$bin-helper"; do
+    lipo -archs "$binary" | tr ' ' '\n' | grep -qx "$arch" || { echo "$binary is not built for $arch" >&2; exit 1; }
+  done
+  framework="$(mac_framework "$arch")"
+  [[ -n "$framework" ]] || { echo "no Chromium Embedded Framework.framework for $arch under $cef_root" >&2; exit 1; }
+  # The bundle's name is the product's; its id stays dev.sluice.desktop, so installs keep their data and updates.
   app="$out/Sluice.app"
   contents="$app/Contents"
   mkdir -p "$contents/MacOS" "$contents/Frameworks" "$contents/Resources"
   cp "$built/$bin" "$contents/MacOS/"
-  strip -x "$contents/MacOS/$bin"
+  # -S drops the debug map that a build with line tables leaves in the binary. The .dSYM keeps them.
+  strip -S -x "$contents/MacOS/$bin"
   cp -R "$framework" "$contents/Frameworks/"
-  # Only English: see `locale` in src/web/host.rs. The framework keeps each locale in `Resources/<locale>.lproj`.
+  # Only English: see `locale` in crates/nexus-desktop-web/src/host.rs. The framework keeps each locale in
+  # `Resources/<locale>.lproj`.
   local resources="$contents/Frameworks/Chromium Embedded Framework.framework/Resources"
   [[ -d "$resources/en.lproj" ]] || { echo "no en.lproj in CEF's framework" >&2; exit 1; }
   find "$resources" -maxdepth 1 -name '*.lproj' ! -name en.lproj -exec rm -rf {} +
@@ -199,14 +248,15 @@ package_macos() {
   write_plist "$contents/Info.plist" "$bin" "dev.sluice.desktop" "Sluice" 0
   # Chromium starts its helpers from "<executable> Helper.app" and its variants, beside the framework. Each holds the
   # small helper binary (src/helper.rs), under the name Chromium expects. No " (Alerts)" helper: it only shows
-  # Chromium's notifications, which the app turns off (src/web/handlers.rs), and macOS would list it in Notifications.
+  # Chromium's notifications, which the app turns off (crates/nexus-desktop-web/src/handlers.rs), and macOS would list it
+  # in Notifications.
   for suffix in "" " (GPU)" " (Renderer)" " (Plugin)"; do
     helper_name="$bin Helper$suffix"
     helper_app="$contents/Frameworks/$helper_name.app"
     id="dev.sluice.desktop.helper$(echo "$suffix" | tr -d ' ()' | tr '[:upper:]' '[:lower:]' | sed 's/^./.&/')"
     mkdir -p "$helper_app/Contents/MacOS"
     cp "$built/$bin-helper" "$helper_app/Contents/MacOS/$helper_name"
-    strip -x "$helper_app/Contents/MacOS/$helper_name"
+    strip -S -x "$helper_app/Contents/MacOS/$helper_name"
     write_plist "$helper_app/Contents/Info.plist" "$helper_name" "$id" "$helper_name" 1
   done
   # Signatures from the inside out: Apple silicon runs no unsigned code, and a bundle's signature covers what it holds.
@@ -232,7 +282,13 @@ package_macos() {
     rm "$out/app.zip"
   fi
   # A disk image with LZMA compression (ULMO), smaller than a zip, with the usual Applications link to drag onto.
-  name="sluice-desktop-$version-macos-arm64"
+  name="sluice-desktop-$version-macos-$arch"
+  if [[ -d "$built/$bin.dSYM" ]]; then
+    # -h: a local cargo build leaves the .dSYM as a symbolic link into deps/. Archive the folder, not the link.
+    tar -C "$built" -chf - "$bin.dSYM" | xz -T0 > "$out/$name.dSYM.tar.xz"
+  else
+    echo "no $built/$bin.dSYM (build with CARGO_PROFILE_DIST_SPLIT_DEBUGINFO=packed): no debug symbols" >&2
+  fi
   local dmg_root="$out/dmg" dmg="$out/$name.dmg"
   mkdir -p "$dmg_root"
   mv "$app" "$dmg_root/"

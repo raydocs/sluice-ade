@@ -17,6 +17,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use super::cloud_default::InProject;
+use super::cloud_questions::{Question, Questions};
 use super::code_dock::text_button;
 use super::code_view::{ASLEEP_UNREAD, CodeView};
 use super::new_code::LaunchMenu;
@@ -61,8 +62,8 @@ pub(super) struct CloudUi {
     pub github_all: bool,
     /// The person's cloud setup on this computer (`cloud_account`).
     pub account: Option<Result<CloudAccount, SharedString>>,
-    /// The question before a machine goes with commits that are on no remote.
-    pub question: Option<Question>,
+    /// The questions before machines go with commits that are on no remote, one per machine (`cloud_questions.rs`).
+    pub questions: Questions,
     /// The new cloud session starting now, one at a time: ending it drops its waiting messages.
     pub starting: Option<CloudStart>,
     /// A start that failed while another view was open: its messages wait here for New session, so they are not lost.
@@ -113,13 +114,6 @@ fn keep_start(start: &CloudStart) -> KeptStart {
     kept
 }
 
-/// "Archive anyway" or "Delete anyway", and what it asks about.
-pub(super) struct Question {
-    machine: String,
-    end: End,
-    text: SharedString,
-}
-
 impl CloudUi {
     /// The repository picked and the list read belong to one account: forget both.
     pub fn reset_repos(&mut self) {
@@ -154,7 +148,7 @@ impl CloudUi {
             scope: Default::default(),
             github_all: false,
             account: None,
-            question: None,
+            questions: Questions::default(),
             starting: None,
             kept: None,
             woken: HashSet::new(),
@@ -287,7 +281,7 @@ impl Workspace {
 
     /// The cloud setup arrived. Once cloud machines are available again, a cloud start that waited for them goes on
     /// (`setup::done`).
-    fn cloud_account_read(
+    pub(super) fn cloud_account_read(
         &mut self,
         account: Result<CloudAccount, SharedString>,
         window: &mut Window,
@@ -337,11 +331,21 @@ impl Workspace {
         }
     }
 
-    /// The steps the new cloud session still needs, for its agent; empty once the setup is done or not read yet.
+    /// The steps the new cloud session still needs, for its agent and its start (who pays, and whether it has a
+    /// repository); empty once the setup is done or not read yet.
     fn cloud_missing(&self) -> Vec<Check> {
         match &self.cloud_ui.account {
             Some(Ok(account)) => {
-                words::missing(self.code_form.agent, account.claude.connected, account.github.connected)
+                let start = words::Start {
+                    via: self.code_form.effective_via(),
+                    repository: !self.code_form.plain,
+                };
+                words::missing(
+                    self.code_form.agent,
+                    start,
+                    account.claude.connected,
+                    account.github.connected,
+                )
             }
             _ => Vec::new(),
         }
@@ -349,7 +353,7 @@ impl Workspace {
 
     /// Why a new cloud session cannot start now, as one line; None when it can.
     pub(super) fn cloud_blocker(&self) -> Option<SharedString> {
-        if crate::cloud::get().is_none() {
+        if !cloud_runs() {
             return Some(NOT_HERE.into());
         }
         if let Some(refused) = words::plan_refused_line(self.code_form.agent, self.code_form.effective_via()) {
@@ -374,7 +378,7 @@ impl Workspace {
         if !self.cloud_ui.on || self.code_form.starting.is_some() {
             return None;
         }
-        if crate::cloud::get().is_none() {
+        if !cloud_runs() {
             return Some(self.render_cloud_read_only(palette, cx));
         }
         match &self.cloud_ui.account {
@@ -440,10 +444,13 @@ impl Workspace {
                             .flex_1()
                             .gap(px(2.))
                             .child(title_line("Finish setting up Cloud first", palette))
-                            .child(note_line(
-                                format!("Still to do: {}. You do this once, on this computer.", names.join(", ")),
-                                palette,
-                            )),
+                            .child(
+                                note_line(
+                                    format!("Still to do: {}. You do this once, on this computer.", names.join(", ")),
+                                    palette,
+                                )
+                                .debug_selector(|| format!("cloud-setup-steps-{}", names.join("-"))),
+                            ),
                     ),
             )
             .child(
@@ -560,7 +567,7 @@ impl Workspace {
             cx.notify();
             return false;
         }
-        // No project: no repository, so nothing is cloned (`cloud::start_session`).
+        // No project: no repository, so nothing is cloned (`cloud::project_start::start`).
         let repo = match self.cloud_ui.repo.clone() {
             _ if self.code_form.plain => String::new(),
             Some(repo) => repo.url,
@@ -570,12 +577,14 @@ impl Workspace {
         let mut attachments = std::mem::take(&mut self.draft);
         let prompt = attachments.take_artifacts(&prompt, self.gateway.url());
         let form = &self.code_form;
+        let model = self.opencode_model(form.agent, form.model.clone());
+        let effort = form.effort.filter(|_| model == form.model);
         let new = NewSession {
             project_id: String::new(),
             agent: form.agent,
-            model: form.model.clone(),
+            model,
             permission_mode: form.mode.as_str().to_string(),
-            effort: form.effort,
+            effort,
             via: form.effective_via(),
             provider: None,
             worktree: false,
@@ -584,23 +593,28 @@ impl Workspace {
             text: prompt,
             attachments,
         };
-        // In a Cloud ready Gateway project, Gateway starts it with all the project's repositories.
-        let project = self
-            .project_start(cx)
-            .map(|project| crate::cloud::project_start::ProjectRun::new(project.id, project.name));
+        // In a Cloud ready Gateway project, Gateway starts it with all the project's repositories. Outside one, it
+        // starts it from the picked repository alone, or with no repository: an empty workspace.
+        let run = match self.project_start(cx) {
+            Some(project) => crate::cloud::project_start::ProjectRun::new(project.id),
+            None => crate::cloud::run_of(&repo),
+        };
         let start = CloudStart {
             request_id: uuid::Uuid::new_v4().to_string(),
             repo,
             new: new.clone(),
             waiting: Waiting::default(),
-            cloning: Default::default(),
-            project,
+            run,
+            memory: None,
         };
         self.begin_launch_motion(cx);
         let launch_motion = self.launch_motion.clone();
+        // A voice call whose spoken turn starts the session goes on in it (`session_voice.rs`).
+        let voice = self.code_state.voice.set_aside();
         self.reset_chat(cx);
         self.launch_motion = launch_motion;
-        self.open_chat.set_title(words::session_title(&new.text).into());
+        self.open_chat
+            .edit_head(cx, |head| head.set_title(words::session_title(&new.text).into()));
         let mut view = CodeView::pending(new, window, cx);
         if let Some(pending) = &mut view.pending {
             pending.cloud = Some(start.clone());
@@ -608,6 +622,7 @@ impl Workspace {
         let draft = view.id.clone();
         self.hold_section_start(&draft, None);
         self.set_view(View::Code(view), cx);
+        self.code_state.voice.bring_back(voice, &draft, cx);
         self.scroll.scroll_to_bottom();
         self.run_cloud_start(draft, start, window, cx);
         true
@@ -639,9 +654,20 @@ impl Workspace {
         self.upload_view();
         self.code_form.starting = Some(draft.clone());
         self.cloud_ui.starting = Some(start.clone());
+        // The notes the session gets, read-only: read again at each start, so Try again sends what is true now.
+        let memory = start.repo_url().map(|repo| {
+            let read = super::cloud_memory::MemoryRead::start(&self.projects, repo, |id| self.runs(id));
+            (read, repo.to_string())
+        });
         crate::code_run::runtime().spawn(async move {
+            let mut start = start;
+            start.memory = match memory {
+                Some((read, repo)) => super::cloud_memory::cloud_memory(read, repo).await,
+                None => None,
+            };
             let machines = crate::machines::get();
-            let made = crate::cloud::start_session(&machines, &cloud, &crate::desktop_settings::load, &start).await;
+            let made =
+                crate::cloud::project_start::start(&machines, &cloud, &crate::desktop_settings::load, &start).await;
             let event = match made {
                 _ if start.waiting.ended() => CodeEvent::Changed,
                 Ok(id) => CodeEvent::Created { draft, id },
@@ -696,15 +722,9 @@ impl Workspace {
             .edit(cx, |composer, _| composer.empty = text.trim().is_empty());
     }
 
-    /// New session opened in Gateway project `project`: its setup status is read again, and the session runs where
-    /// the project's default says until the person picks (`cloud_default.rs`).
+    /// New session opened in Gateway project `project`: the session runs where the project's default says until the
+    /// person picks (`cloud_default.rs`). The project's setup plays no part in it.
     pub(super) fn enter_project(&mut self, project: Option<InProject>, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(project) = &project {
-            let id = project.id.clone();
-            self.org_scope
-                .projects_mode
-                .update(cx, |mode, cx| mode.read_status(&id, cx));
-        }
         self.cloud_ui.enter_project(project);
         self.follow_cloud_default(window, cx);
     }
@@ -853,7 +873,7 @@ impl Workspace {
         let Some(start) = self.starting_cloud() else {
             return;
         };
-        let (session, waiting) = (start.session_id(), start.waiting.clone());
+        let (thread, waiting) = (start.thread(), start.waiting.clone());
         let mut attachments = std::mem::take(&mut self.draft);
         let message = Message {
             id: 0,
@@ -862,8 +882,10 @@ impl Workspace {
         };
         match waiting.push(message) {
             Push::Late(message) => {
-                if let Some(runs) = self.runs(&session) {
-                    runs.send(session, message.text, message.attachments, false);
+                if let Some(thread) = thread
+                    && let Some(runs) = self.runs(&thread)
+                {
+                    runs.send(thread, message.text, message.attachments, false);
                 }
             }
             // `submit_code` stops a full queue before the composer is cleared; this is its backstop.
@@ -897,12 +919,12 @@ impl Workspace {
     /// Gateway refused shows its words above the composer through it.
     pub(super) fn coming_machine(&self, view: &CodeView) -> Option<CloudView> {
         let session = match view.pending.as_ref().and_then(|pending| pending.cloud.as_ref()) {
-            Some(start) => start.machine_session(),
+            Some(start) => start.machine_session()?,
             None => view.id.clone(),
         };
         self.cloud_machines
             .iter()
-            .find(|machine| machine.info.session_id.as_deref() == Some(session.as_str()))
+            .find(|machine| machine.holds_session(&session))
             .cloned()
     }
 
@@ -912,11 +934,12 @@ impl Workspace {
             .is_some_and(|machine| words::machine_line(&machine, now_ms()).is_some())
     }
 
-    /// The cloud machine session `session` runs on.
+    /// The cloud machine session `session` runs on: Gateway's session id (`cs_…`) or the session on the machine
+    /// (`t_…`), so a sleeping machine's session is found before its threads are read.
     pub(super) fn cloud_machine_of_session(&self, session: &str) -> Option<&CloudView> {
         self.cloud_machines
             .iter()
-            .find(|machine| machine.info.session_id.as_deref() == Some(session))
+            .find(|machine| machine.holds_session(session))
     }
 
     /// Whether the open session's cloud machine sleeps (or is going to sleep).
@@ -1035,10 +1058,9 @@ impl Workspace {
         let machine = self.coming_machine(view);
         let pending = view.pending.as_ref();
         let line = match pending.and_then(|pending| pending.cloud.as_ref()) {
-            Some(start) => words::start_line(
+            Some(_) => words::start_line(
                 machine.as_ref(),
                 pending.and_then(|pending| pending.failed.as_deref()),
-                start.cloning.get().as_ref(),
                 now_ms(),
             ),
             None => words::machine_line(machine.as_ref()?, now_ms())?,
@@ -1053,7 +1075,7 @@ impl Workspace {
         let start = pending.and_then(|pending| pending.cloud.as_ref());
         let end = match &machine {
             Some(machine) => {
-                let session = start.map(CloudStart::session_id).unwrap_or_else(|| view.id.clone());
+                let session = start.map_or_else(|| view.id.clone(), |start| start.end_id(&view.id));
                 let machine = machine.id.clone();
                 Some(
                     text_button("start-end", "End", false, palette)
@@ -1152,7 +1174,8 @@ impl Workspace {
                     .and_then(|candidate| candidate.info.title.clone())
             })
             .unwrap_or_else(|| "Session".into());
-        self.cloud_ui.question = None;
+        // Only this machine's question goes: another session of the same archive may still be asking.
+        self.cloud_ui.questions.answered(machine);
         let (machine, session) = (machine.to_string(), session.to_string());
         let id = machine.clone();
         on_runtime(
@@ -1164,26 +1187,14 @@ impl Workspace {
             },
             move |this, ended, window, cx| match ended {
                 Ok(crate::cloud::Ended::Gone) => {
-                    // Ended while it started: its waiting messages go, and so does its start.
-                    let ours = |start: &CloudStart| start.session_id() == session || start.machine_session() == session;
-                    if let Some(start) = this.cloud_ui.starting.take_if(|start| ours(start)) {
-                        start.waiting.end();
-                        this.code_form.starting = None;
-                    }
-                    let open = this.starting_cloud().filter(|start| ours(start));
-                    if let Some(start) = open {
-                        start.waiting.end();
-                    }
-                    if open.is_some() || matches!(&this.view, View::Code(open) if open.id == session) {
-                        this.open_new_code(window, cx);
-                    }
+                    this.cloud_session_gone(&session, window, cx);
                     this.composer.edit(cx, |composer, _| {
                         composer.note = Some(words::ended_text(&title, end).into())
                     });
                     this.machines_changed(cx);
                 }
                 Ok(crate::cloud::Ended::Unpushed(unpushed)) => {
-                    this.cloud_ui.question = Some(Question {
+                    this.cloud_ui.questions.ask(Question {
                         text: words::unpushed_text(&title, &unpushed, end).into(),
                         machine,
                         end,
@@ -1202,18 +1213,41 @@ impl Workspace {
         );
     }
 
+    /// Cloud session `session` and its machine are gone. Ended while it started: its waiting messages go, and so does
+    /// its start. On screen, New session takes its place.
+    pub(super) fn cloud_session_gone(&mut self, session: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let ours = |start: &CloudStart| start.is_session(session);
+        if let Some(start) = self.cloud_ui.starting.take_if(|start| ours(start)) {
+            start.waiting.end();
+            self.code_form.starting = None;
+        }
+        let open = self.starting_cloud().filter(|start| ours(start));
+        if let Some(start) = open {
+            start.waiting.end();
+        }
+        if open.is_some() || matches!(&self.view, View::Code(open) if open.id == session) {
+            self.open_new_code(window, cx);
+        }
+    }
+
     /// The cloud machine holding session `session` (`machineForSession`), when one does.
     pub(super) fn cloud_machine_for(&self, session: &str) -> Option<String> {
         self.cloud_machines
             .iter()
-            .find(|machine| machine.info.session_id.as_deref() == Some(session))
+            .find(|machine| machine.holds_session(session))
             .map(|machine| machine.id.clone())
     }
 
-    /// The question about commits on no remote, with its "anyway" action.
+    /// The first question about commits on no remote, with its "anyway" action. When more wait, it says how many.
     pub(super) fn render_cloud_question(&self, palette: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let question = self.cloud_ui.question.as_ref()?;
+        let (question, count) = self.cloud_ui.questions.first()?;
         let (machine, end) = (question.machine.clone(), question.end);
+        let kept = machine.clone();
+        let text: SharedString = if count > 1 {
+            format!("{} (1 of {count})", question.text).into()
+        } else {
+            question.text.clone()
+        };
         let session = self
             .cloud_machines
             .iter()
@@ -1227,15 +1261,15 @@ impl Workspace {
                 .pt(px(10.))
                 .text_size(px(13.5))
                 .text_color(palette.muted)
-                .child(div().flex_1().min_w(px(0.)).child(question.text.clone()))
+                .child(div().flex_1().min_w(px(0.)).child(text))
                 .child(
                     ui::danger_button("cloud-end-anyway", words::anyway(end), palette).on_click(cx.listener(
                         move |this, _, window, cx| this.end_cloud(&session, &machine, end, true, window, cx),
                     )),
                 )
                 .child(
-                    ui::button("cloud-end-keep", "Keep", palette).on_click(cx.listener(|this, _, _, cx| {
-                        this.cloud_ui.question = None;
+                    ui::button("cloud-end-keep", "Keep", palette).on_click(cx.listener(move |this, _, _, cx| {
+                        this.cloud_ui.questions.answered(&kept);
                         cx.notify();
                     })),
                 )
@@ -1266,6 +1300,28 @@ fn title_line(text: impl Into<SharedString>, palette: Palette) -> Div {
 
 fn note_line(text: impl Into<SharedString>, palette: Palette) -> Div {
     div().text_size(px(13.)).text_color(palette.muted).child(text.into())
+}
+
+/// Whether this build runs the cloud machines ([`crate::cloud::get`]).
+fn cloud_runs() -> bool {
+    #[cfg(test)]
+    if CLOUD_FOR_TEST.with(|here| here.get().unwrap_or(false)) {
+        return true;
+    }
+    crate::cloud::get().is_some()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether a test draws the cloud cards as if the cloud machines ran here (`set_cloud_for_test`).
+    static CLOUD_FOR_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Draw the cloud cards in a test as if the cloud machines ran here: a test has no live cloud, and the card is
+/// drawn from the account alone (`Workspace::cloud_ui.account`).
+#[cfg(test)]
+pub(super) fn set_cloud_for_test(runs: bool) {
+    CLOUD_FOR_TEST.with(|here| here.set(Some(runs)));
 }
 
 /// Whether typing in a session on `machine` sends a wake: only something typed, only while the machine sleeps, and
@@ -1319,8 +1375,8 @@ mod tests {
                 attachments: Default::default(),
             },
             waiting: Waiting::default(),
-            cloning: Default::default(),
-            project: None,
+            run: crate::cloud::project_start::ProjectRun::repo("acme/app"),
+            memory: None,
         };
         start.new.attachments.upload = Some(std::sync::Arc::default());
         for text in ["second", "third"] {
@@ -1528,6 +1584,7 @@ mod tests {
                 queued_until: None,
                 stop_reason: None,
                 repo: None,
+                thread_id: None,
             },
             status,
             progress: error.map(|error| CloudProgress {

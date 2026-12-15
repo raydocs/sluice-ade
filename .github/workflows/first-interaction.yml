@@ -30,18 +30,16 @@ jobs:
       - uses: actions/first-interaction@1c4688942c71f71d4f5502a26ea67c331730fa4d # v3.1.0
         with:
           issue_message: |
-            Thanks for opening your first issue in Nexus. We are glad you are here.
+            Thanks for opening your first issue in Sluice ADE.
 
             Please check that the form is filled in, so we can reproduce or understand the issue quickly.
-            If you have a question rather than a bug or request, see [SUPPORT.md](https://github.com/nexus-xyz/nexus/blob/main/SUPPORT.md) or start a thread in [Discussions](https://github.com/nexus-xyz/nexus/discussions).
-
-            A maintainer will take a look soon.
+            For questions, see [SUPPORT.md](https://github.com/raydocs/sluice-ade/blob/main/SUPPORT.md).
           pr_message: |
-            Thanks for your first pull request to Nexus. We are glad you are here.
+            Thanks for your first pull request to Sluice ADE.
 
             Two quick reminders:
 
-            - Every commit needs a DCO sign-off. Use `git commit -s`. To fix existing commits, run `git rebase --signoff main` and push again.
-            - Run the tests described in [CONTRIBUTING.md](https://github.com/nexus-xyz/nexus/blob/main/CONTRIBUTING.md) before you ask for review.
+            - External contributors must sign off each commit with `git commit -s`.
+            - Run the tests in [CONTRIBUTING.md](https://github.com/raydocs/sluice-ade/blob/main/CONTRIBUTING.md) before requesting review.
 
-            A maintainer will review your PR within a few working days.
+            A human fork maintainer reviews external contributions under [fork governance](https://github.com/raydocs/sluice-ade/blob/main/GOVERNANCE.md).

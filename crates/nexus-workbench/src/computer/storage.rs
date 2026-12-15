@@ -86,6 +86,19 @@ impl Store {
             generation,
         })
     }
+    /// Gives this computer a new id and keeps its name. Gateway binds an id to the runner device that first published
+    /// it, so after this device's key changed (signed in again, keychain reset) the old id is refused for good.
+    pub(crate) fn computer_new_id(&self) -> Result<String> {
+        let id = uuid::Uuid::new_v4().to_string();
+        self.db
+            .execute(
+                "insert into computer_identity(id,computer_id,name) values(1,?1,?2)
+                 on conflict(id) do update set computer_id=excluded.computer_id",
+                params![id, default_name()],
+            )
+            .map_err(sql)?;
+        Ok(id)
+    }
     pub(crate) fn computer_outgoing(
         &self,
         scope: &str,
@@ -242,7 +255,7 @@ impl Store {
         owner: &str,
         project: &str,
     ) -> Result<Option<crate::store::ThreadRecord>> {
-        let id:Option<String>=self.db.query_row("select t.id from threads t join session_sync_threads s on s.thread_id=t.id where s.scope=?1 and s.owner=?2 and t.scope=s.scope and t.project_id=?3 and t.native_started=1 order by t.updated_at desc,t.id desc limit 1",params![scope,owner,project],|r|r.get(0)).optional().map_err(sql)?;
+        let id:Option<String>=self.db.query_row("select t.id from threads t join eligible_bindings s on s.thread_id=t.id where s.scope=?1 and s.owner=?2 and t.scope=s.scope and t.project_id=?3 and t.native_started=1 order by t.updated_at desc,t.id desc limit 1",params![scope,owner,project],|r|r.get(0)).optional().map_err(sql)?;
         id.map(|id| self.thread(&id)).transpose().map(Option::flatten)
     }
     pub(crate) fn phone_invitation_save(&self, scope: &str, owner: &str, record: &InvitationRecord) -> Result<()> {
@@ -343,7 +356,7 @@ impl Store {
         limit: usize,
     ) -> Result<Vec<String>> {
         let (at, id) = before.unwrap_or((i64::MAX, String::new()));
-        let mut stmt=self.db.prepare("select id from threads where scope=?1 and (updated_at<?2 or (updated_at=?2 and id<?3)) order by updated_at desc,id desc limit ?4").map_err(sql)?;
+        let mut stmt=self.db.prepare("select id from known_threads where scope=?1 and (updated_at<?2 or (updated_at=?2 and id<?3)) order by updated_at desc,id desc limit ?4").map_err(sql)?;
         stmt.query_map(params![scope, at, id, limit as i64], |r| r.get(0))
             .map_err(sql)?
             .collect::<rusqlite::Result<_>>()
@@ -370,5 +383,31 @@ fn default_name() -> String {
         "My computer".into()
     } else {
         name
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::store::Store;
+
+    #[test]
+    fn a_new_id_keeps_the_name_and_sticks() {
+        let store = Store::in_memory().expect("a store");
+        let first = store.computer_info("s", "u").expect("info");
+        store.computer_name("Studio").expect("name");
+        let id = store.computer_new_id().expect("new id");
+        assert_ne!(id, first.computer_id);
+        let after = store.computer_info("s", "u").expect("info");
+        assert_eq!(
+            (after.computer_id.as_str(), after.name.as_str()),
+            (id.as_str(), "Studio")
+        );
+    }
+
+    #[test]
+    fn a_new_id_before_any_id_creates_one() {
+        let store = Store::in_memory().expect("a store");
+        let id = store.computer_new_id().expect("new id");
+        assert_eq!(store.computer_info("s", "u").expect("info").computer_id, id);
     }
 }

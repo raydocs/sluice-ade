@@ -40,11 +40,32 @@ mod claude_trust;
 #[path = "memory_sharing/storage.rs"]
 mod memory_sharing;
 
+#[path = "startup_memory/storage.rs"]
+mod startup_memory;
+
 #[path = "terminal/storage.rs"]
 mod terminal_history;
 
+pub mod custom;
+#[cfg(test)]
+mod custom_tests;
+mod identity;
+#[cfg(test)]
+mod identity_tests;
 #[path = "store/linked_reports.rs"]
 mod linked_reports;
+pub(crate) use identity::ChildIdentity;
+pub use identity::UnknownThread;
+
+#[path = "store/pushed_branches.rs"]
+mod pushed_branches;
+
+#[path = "store/inbox.rs"]
+mod inbox;
+mod inbox_notes;
+pub(crate) use inbox::{InboxRow, NewInbox};
+pub(crate) use inbox_notes::Note;
+pub use inbox_notes::{InboxKind, InboxNote};
 
 #[path = "linked/cloud/storage.rs"]
 mod cloud_children;
@@ -154,7 +175,10 @@ create table if not exists threads (
   provider text,
   handoff_from text,
   handoff_at integer,
-  cross_project integer not null default 0
+  cross_project integer not null default 0,
+  -- Durable permission to resume a non-live parent for child results.
+  idle_reaped integer not null default 0,
+  merged_head text
 );
 create index if not exists threads_scope on threads (scope, updated_at);
 create index if not exists threads_project on threads (project_id);
@@ -169,6 +193,10 @@ create table if not exists session_start_receipts (
 create table if not exists project_setup (
   project_id text primary key,
   script text not null
+);
+create table if not exists folder_setup_runs (
+  folder text primary key,
+  run text not null
 );
 create table if not exists project_scripts (
   project_id text primary key,
@@ -185,6 +213,11 @@ create table if not exists schedules (
   body text not null,
   token text
 );
+create table if not exists local_bot_runs (
+  run_id text primary key,
+  scope text not null,
+  body text not null
+);
 create table if not exists rewound_linked_results (
   thread_id text primary key,
   seq integer not null
@@ -200,6 +233,14 @@ create table if not exists linked_reports (
   text text not null
 );
 create index if not exists linked_reports_thread on linked_reports (thread_id, id);
+create table if not exists pushed_branches (
+  thread_id text not null,
+  host text not null,
+  repository text not null,
+  branch text not null,
+  at integer not null,
+  primary key (thread_id, host, repository, branch)
+);
 create table if not exists events (
   thread_id text not null,
   seq integer not null,
@@ -214,6 +255,17 @@ create table if not exists events (
 // The queries that run per event or per click, shared with `hot_queries_use_an_index` so it checks the real text.
 /// After the columns are added: a file from before linked sessions has no `parent_thread_id` until then.
 const LINK_INDEX: &str = "create index if not exists threads_parent on threads (parent_thread_id);";
+/// The setup scripts' events, which every start reads (`unfinished_setups`). Without it that read went through every
+/// event's body: seconds on the UI thread for a store of hundreds of megabytes that the disk cache no longer held.
+/// A file from before it fills it once, at its next start.
+const SETUP_INDEX: &str =
+    "create index if not exists events_setup on events (thread_id, seq) where body like '{\"kind\":\"setup\"%';";
+/// Setup logs can outlive their thread. Leave logs owned by an unknown identity for a compatible reader.
+/// Match the partial index predicate so startup only scans setup events.
+const SETUP_EVENTS: &str = "select thread_id, body from events
+    where body like '{\"kind\":\"setup\"%'
+    and not exists (select 1 from threads where threads.id = events.thread_id and not known_identity(agent, via))
+    order by thread_id, seq";
 /// A session's name is unique among the store's sessions regardless of case (session_name.rs); most sessions have
 /// none. A file from before case mattered has the exact-case `threads_name` index: it goes, and this one replaces it.
 const NAME_INDEX: &str = "drop index if exists threads_name;
@@ -221,7 +273,7 @@ create unique index if not exists threads_name_lower on threads (lower(name)) wh
 const PROJECT_BY_ID: &str =
     "select id, name, path, added_at, orchestration, pinned, archived from projects where id = ?1";
 const PROJECT_BY_PATH: &str = "select id from projects where path = ?1";
-const ARCHIVE_PROJECT_THREADS: &str = "update threads set archived = 1 where project_id = ?1";
+const ARCHIVE_PROJECT_THREADS: &str = "update threads set archived = 1, idle_reaped = 2 where project_id = ?1";
 /// After `select <columns> from threads`.
 const THREADS_IN_SCOPE: &str = "where scope = ?1 order by updated_at desc";
 /// After `select <columns> from threads`: a session's linked sessions, oldest first.
@@ -276,11 +328,11 @@ const SEARCH: &str = "
 with best as (
   select f.rowid as hit, t.updated_at as updated_at,
          row_number() over (partition by f.thread_id order by f.rank) as place
-  from events_fts f join threads t on t.id = f.thread_id
+  from events_fts f join known_threads t on t.id = f.thread_id
   where events_fts match ?2 and t.scope in (?1, ?4)
 )
 select f.thread_id, f.seq, snippet(events_fts, 0, char(2), char(3), '…', 48), t.updated_at
-from events_fts f join threads t on t.id = f.thread_id
+from events_fts f join known_threads t on t.id = f.thread_id
 where events_fts match ?2 and f.rowid in (select hit from best where place = 1 order by updated_at desc limit ?3)
 order by t.updated_at desc
 ";
@@ -387,6 +439,7 @@ impl Target {
         db.busy_timeout(std::time::Duration::from_secs(5)).map_err(sql)?;
         // A reader never writes. In a shared in-memory database it also takes no table locks, so a write in progress
         // never makes it fail (a file's write-ahead log already lets readers and the writer pass each other).
+        identity::install(&db)?;
         db.pragma_update(None, "query_only", true).map_err(sql)?;
         db.pragma_update(None, "read_uncommitted", true).map_err(sql)?;
         Ok(db)
@@ -482,7 +535,10 @@ impl Reader {
     pub fn side_chats(&self, session_id: &str) -> Result<Vec<ThreadRecord>> {
         self.with(|db| {
             let mut statement = db
-                .prepare_cached(&format!("select {} from threads {SIDE_CHATS}", Store::THREAD_COLUMNS))
+                .prepare_cached(&format!(
+                    "select {} from known_threads {SIDE_CHATS}",
+                    Store::THREAD_COLUMNS
+                ))
                 .map_err(sql)?;
             let rows = statement.query_map([session_id], Store::read_thread).map_err(sql)?;
             rows.collect::<std::result::Result<Vec<_>, _>>().map_err(sql)
@@ -503,7 +559,10 @@ impl Reader {
     pub fn children(&self, parent_id: &str) -> Result<Vec<ThreadRecord>> {
         self.with(|db| {
             let mut statement = db
-                .prepare_cached(&format!("select {} from threads {CHILDREN}", Store::THREAD_COLUMNS))
+                .prepare_cached(&format!(
+                    "select {} from known_threads {CHILDREN}",
+                    Store::THREAD_COLUMNS
+                ))
                 .map_err(sql)?;
             let rows = statement.query_map([parent_id], Store::read_thread).map_err(sql)?;
             rows.collect::<std::result::Result<Vec<_>, _>>().map_err(sql)
@@ -740,6 +799,7 @@ impl Store {
         db.busy_timeout(std::time::Duration::from_secs(5)).map_err(sql)?;
         db.execute_batch(SCHEMA).map_err(sql)?;
         db.execute_batch(session_sync::SCHEMA).map_err(sql)?;
+        db.execute_batch(custom::SCHEMA).map_err(sql)?;
         db.execute_batch(code_control::SCHEMA).map_err(sql)?;
         code_control::migrate(&db)?;
         db.execute_batch(computer::SCHEMA).map_err(sql)?;
@@ -748,12 +808,14 @@ impl Store {
         db.execute_batch(hooks::SCHEMA).map_err(sql)?;
         db.execute_batch(claude_trust::SCHEMA).map_err(sql)?;
         db.execute_batch(memory_sharing::SCHEMA).map_err(sql)?;
+        db.execute_batch(startup_memory::SCHEMA).map_err(sql)?;
         db.execute_batch(terminal_history::SCHEMA).map_err(sql)?;
         db.execute_batch(crate::project_links::SCHEMA).map_err(sql)?;
         db.execute_batch(cloud_children::SCHEMA).map_err(sql)?;
         cloud_children::migrate(&db)?;
         db.execute_batch(local_children::SCHEMA).map_err(sql)?;
         local_children::migrate(&db)?;
+        db.execute_batch(inbox::SCHEMA).map_err(sql)?;
         // Files from before a column existed: it joins them empty (effort: the model's default; worktree: none;
         // account: Claude Code's own login; fork_from, seed: not a fork; the links: a session the person started, with
         // orchestration off and no halt; pinned: not pinned; source_thread_id: not a fork; limit_stop: no limit stop;
@@ -791,10 +853,16 @@ impl Store {
             ("threads", "handoff_at", "integer"),
             ("threads", "acted_at", "integer"),
             ("threads", "cross_project", "integer not null default 0"),
+            ("threads", "idle_reaped", "integer not null default 0"),
+            // merged_head: no merge into its parent archived it.
+            ("threads", "merged_head", "text"),
             ("projects", "orchestration", "integer not null default 0"),
             ("projects", "pinned", "integer not null default 0"),
             ("projects", "archived", "integer not null default 0"),
             ("session_sync_threads", "archived_synced", "integer"),
+            // kind: what an inbox row holds (`store::inbox::InboxKind`); detail: what its kind keeps beside the body.
+            ("inbox", "kind", "text not null default 'message'"),
+            ("inbox", "detail", "text"),
         ] {
             let has: bool = db
                 .query_row(
@@ -815,10 +883,47 @@ impl Store {
         // A session saved before acted_at keeps its place: it reads as made when the person last acted on it.
         db.execute("update threads set acted_at = created_at where acted_at is null", [])
             .map_err(sql)?;
+        identity::install(&db)?;
         session_sync::unbind_unsynced_agents(&db)?;
         hash_plain_schedule_tokens(&db)?;
         db.execute_batch(LINK_INDEX).map_err(sql)?;
+        db.execute_batch(
+            "create index if not exists threads_idle_reaped on threads (scope) where idle_reaped = 1;
+             create index if not exists events_session_messages on events (thread_id, seq, at, body)
+             where case when json_valid(body) then
+                 json_extract(body, '$.kind') = 'user' and json_extract(body, '$.from.kind') = 'session'
+             end;",
+        )
+        .map_err(sql)?;
+        db.execute_batch(linked_reports::WATCH_TURNS_INDEX).map_err(sql)?;
         db.execute_batch(NAME_INDEX).map_err(sql)?;
+        // Older workbenches could archive an idle-reaped session without clearing its mark.
+        db.execute(
+            "update threads set idle_reaped = 2 where idle_reaped = 1 and (archived = 1 or halt is not null)",
+            [],
+        )
+        .map_err(sql)?;
+        // Older workbenches wrote 0 for a session they held: hold those once, so a startup never arms them
+        // (`arm_parents_left_with_crew`). The index marks the change as done.
+        let held_before: bool = db
+            .query_row(
+                "select count(*) from sqlite_master where name = 'threads_result_resume_held'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .map_err(sql)?
+            > 0;
+        if !held_before {
+            db.execute(
+                "update threads set idle_reaped = 2 where idle_reaped = 0 and known_identity(agent, via)",
+                [],
+            )
+            .map_err(sql)?;
+            db.execute_batch(
+                "create index if not exists threads_result_resume_held on threads (scope) where idle_reaped = 2",
+            )
+            .map_err(sql)?;
+        }
         // Files from before search: the index is made and filled from their logs once, in one go, so a crash midway
         // leaves no half-filled index behind.
         let indexed: bool = db
@@ -838,6 +943,7 @@ impl Store {
         }
         db.execute_batch(SEARCH_CLEANUP).map_err(sql)?;
         db.execute_batch(crate::page::LASTING_INDEX).map_err(sql)?;
+        db.execute_batch(SETUP_INDEX).map_err(sql)?;
         db.execute_batch(LEDGER).map_err(sql)?;
         Ok(Store {
             db,
@@ -961,6 +1067,12 @@ impl Store {
     /// Removes the project from the list. Its sessions are archived, not deleted.
     pub fn remove_project(&self, id: &str) -> Result<()> {
         self.db
+            .execute(
+                "delete from folder_setup_runs where folder = (select path from projects where id = ?1)",
+                [id],
+            )
+            .map_err(sql)?;
+        self.db
             .execute("delete from projects where id = ?1", [id])
             .map_err(sql)?;
         self.db.execute(ARCHIVE_PROJECT_THREADS, [id]).map_err(sql)?;
@@ -1073,6 +1185,52 @@ impl Store {
             .map_err(sql)
     }
 
+    /// The setup a new worktree of the project runs: its saved script, else the Nexus default when its folder is a
+    /// Gateway project's own copy (`project_links::own_copy`), else none.
+    pub fn local_setup(&self, id: &str) -> Result<crate::default_setup::LocalSetup> {
+        let saved = self.project_setup(id)?;
+        Ok(crate::default_setup::LocalSetup::of(saved, self.own_copy(id)?))
+    }
+
+    /// Whether the project's folder is a Gateway project's own copy here (`project_links::own_copy`).
+    pub fn own_copy(&self, id: &str) -> Result<bool> {
+        crate::project_links::own_copy(&self.db, id)
+    }
+
+    /// How the setup of folder `folder` last ran (`crate::folder_setup`), if it ever ran. A run kept by a newer
+    /// version that this one can't read counts as none.
+    pub fn folder_setup_run(&self, folder: &str) -> Result<Option<crate::folder_setup::FolderRun>> {
+        let run: Option<String> = self
+            .db
+            .query_row("select run from folder_setup_runs where folder = ?1", [folder], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(sql)?;
+        Ok(run.and_then(|run| serde_json::from_str(&run).ok()))
+    }
+
+    /// Keeps `run` as folder `folder`'s last setup run.
+    pub fn set_folder_setup_run(&self, folder: &str, run: &crate::folder_setup::FolderRun) -> Result<()> {
+        let run = serde_json::to_string(run).map_err(|error| error.to_string())?;
+        self.db
+            .execute(
+                "insert into folder_setup_runs (folder, run) values (?1, ?2)
+                 on conflict (folder) do update set run = excluded.run",
+                params![folder, run],
+            )
+            .map_err(sql)?;
+        Ok(())
+    }
+
+    /// The open project on folder `path`, if any.
+    pub fn project_at(&self, path: &str) -> Result<Option<String>> {
+        self.db
+            .query_row("select id from projects where path = ?1", [path], |row| row.get(0))
+            .optional()
+            .map_err(sql)
+    }
+
     /// Sets the project's setup script; None takes it away.
     pub fn set_project_setup(&self, id: &str, script: Option<&str>) -> Result<()> {
         match script {
@@ -1175,6 +1333,46 @@ impl Store {
         Ok(row.and_then(|(scope, body)| Some((scope, serde_json::from_str(&body).ok()?))))
     }
 
+    /// The local bot runs this app holds in `scope` ([`crate::schedules::local_bots`]), oldest claim first.
+    pub fn held_bot_runs(&self, scope: &str) -> Result<Vec<crate::schedules::local_bots::HeldRun>> {
+        let mut statement = self
+            .db
+            .prepare_cached("select body from local_bot_runs where scope = ?1")
+            .map_err(sql)?;
+        let rows = statement
+            .query_map([scope], |row| row.get::<_, String>(0))
+            .map_err(sql)?;
+        let mut runs: Vec<crate::schedules::local_bots::HeldRun> = rows
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(sql)?
+            .iter()
+            .filter_map(|body| serde_json::from_str(body).ok())
+            .collect();
+        runs.sort_by(|a, b| (a.claimed_at, &a.run_id).cmp(&(b.claimed_at, &b.run_id)));
+        Ok(runs)
+    }
+
+    /// Saves a local bot run this app holds, replacing what was saved for it.
+    pub fn save_held_bot_run(&self, scope: &str, run: &crate::schedules::local_bots::HeldRun) -> Result<()> {
+        let body = serde_json::to_string(run).map_err(sql)?;
+        self.db
+            .execute(
+                "insert into local_bot_runs (run_id, scope, body) values (?1, ?2, ?3)
+                 on conflict (run_id) do update set scope = excluded.scope, body = excluded.body",
+                params![run.run_id, scope, body],
+            )
+            .map_err(sql)?;
+        Ok(())
+    }
+
+    /// Stops holding a local bot run.
+    pub fn forget_held_bot_run(&self, run_id: &str) -> Result<()> {
+        self.db
+            .execute("delete from local_bot_runs where run_id = ?1", [run_id])
+            .map_err(sql)?;
+        Ok(())
+    }
+
     /// Saves the schedule; its webhook token stays as it was.
     pub fn save_schedule(&self, scope: &str, schedule: &Schedule) -> Result<()> {
         let body = serde_json::to_string(schedule).map_err(sql)?;
@@ -1224,10 +1422,10 @@ impl Store {
                    archived, effort, worktree, account, fork_from, seed, automatic_title, parent_thread_id, spawned_by,
                    group_id, depth, delivered_seq, orchestration, halt, listed_at, pinned, source_thread_id, limit_stop,
                    snoozed_until, settled_at, settled_by, keep_listed, side_chat, name, pull_requests, fast, acted_at, provider, handoff_from,
-                   cross_project)
+                   cross_project, merged_head)
                  values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
                    ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41,
-                   ?42, ?43, ?44, ?45, ?46, ?47)",
+                   ?42, ?43, ?44, ?45, ?46, ?47, ?48)",
                 params![
                     s.id,
                     s.project_id,
@@ -1277,6 +1475,7 @@ impl Store {
                     s.provider.as_ref().map(nexus_providers::InstanceId::as_str),
                     handoff_json(s),
                     s.cross_project,
+                    s.aside.merged_head,
                 ],
             )
             .map_err(name_clash)?;
@@ -1295,8 +1494,8 @@ impl Store {
         let changed = self
             .db
             .execute(
-                "update threads set archived=1, worktree=null, name=null, limit_stop=null, updated_at=?3
-             where id=?1 and native_id=?2 and archived=0 and orchestration=1 and halt is null",
+                "update threads set archived=1, idle_reaped=2, worktree=null, name=null, limit_stop=null, updated_at=?3
+             where id=?1 and native_id=?2 and known_identity(agent,via) and archived=0 and orchestration=1 and halt is null",
                 params![old.summary.id, old.native_id, handoff_at],
             )
             .map_err(sql)?;
@@ -1315,7 +1514,7 @@ impl Store {
         let children = self.children(&old.summary.id)?;
         self.db
             .execute(
-                "update threads set parent_thread_id=?2 where parent_thread_id=?1",
+                "update threads set parent_thread_id=?2 where parent_thread_id=?1 and known_identity(agent,via)",
                 params![old.summary.id, next.summary.id],
             )
             .map_err(sql)?;
@@ -1364,7 +1563,7 @@ impl Store {
     /// a record read before the person's message cannot move it back. Receipt updates own `delivered_seq`.
     pub fn save_thread(&self, record: &ThreadRecord) -> Result<()> {
         let s = &record.summary;
-        self.db
+        let changed=self.db
             .prepare_cached(
                 "update threads set title = ?2, model = ?3, permission_mode = ?4, via = ?5, status = ?6, cost_usd = ?7,
                    native_started = ?8, nexus_sessions = ?9, context_tokens = ?10, context_window = ?11,
@@ -1374,8 +1573,9 @@ impl Store {
                    listed_at = ?27, pinned = ?28, source_thread_id = ?29, limit_stop = ?30, snoozed_until = ?31,
                    settled_at = ?32, settled_by = ?33, keep_listed = ?34, side_chat = ?35, name = ?36, agent = ?37,
                    pull_requests = ?38, fast = ?39,
-                   acted_at = nullif(max(coalesce(?40, 0), coalesce(acted_at, 0)), 0), provider = ?41, handoff_from = ?42
-                 where id = ?1",
+                   acted_at = nullif(max(coalesce(?40, 0), coalesce(acted_at, 0)), 0), provider = ?41, handoff_from = ?42,
+                   merged_head = ?43, idle_reaped = case when ?13 or ?26 is not null then 2 else idle_reaped end
+                 where id = ?1 and known_identity(agent,via)",
             )
             .map_err(sql)?
             .execute(params![
@@ -1421,8 +1621,13 @@ impl Store {
                 s.acted_at,
                 s.provider.as_ref().map(nexus_providers::InstanceId::as_str),
                 handoff_json(s),
+                s.aside.merged_head,
             ])
             .map_err(name_clash)?;
+        if changed == 0 {
+            // A newer writer can change the identity after this reader loaded the session.
+            self.thread(&s.id)?;
+        }
         Ok(())
     }
 
@@ -1449,10 +1654,13 @@ impl Store {
             .map_err(sql)?;
         tx.execute("delete from linked_reports where thread_id = ?1", [id])
             .map_err(sql)?;
+        tx.execute("delete from pushed_branches where thread_id = ?1", [id])
+            .map_err(sql)?;
         tx.execute("delete from cloud_children where parent_thread_id = ?1", [id])
             .map_err(sql)?;
         tx.execute("delete from events where thread_id = ?1", [id])
             .map_err(sql)?;
+        startup_memory::delete(&tx, id)?;
         tx.execute("delete from threads where id = ?1", [id]).map_err(sql)?;
         tx.commit().map_err(sql)
     }
@@ -1462,7 +1670,7 @@ impl Store {
         archived, effort, worktree, account, fork_from, seed, automatic_title, parent_thread_id, spawned_by, group_id,
         depth, delivered_seq, orchestration, halt, listed_at, pinned, source_thread_id, limit_stop, snoozed_until,
         settled_at, settled_by, keep_listed, side_chat, name, pull_requests, fast, acted_at, provider, handoff_from,
-        cross_project";
+        cross_project, merged_head";
 
     fn read_thread(row: &rusqlite::Row) -> rusqlite::Result<ThreadRecord> {
         let sessions: String = row.get(12)?;
@@ -1476,12 +1684,12 @@ impl Store {
                 project_id: row.get(1)?,
                 title: row.get(3)?,
                 name: row.get(40)?,
-                agent: SessionAgent::parse(&agent).unwrap_or(SessionAgent::Claude),
+                agent: SessionAgent::parse(&agent).ok_or_else(|| identity::unknown(&agent, &via))?,
                 model: row.get(5)?,
                 permission_mode: PermissionMode::parse(&mode).unwrap_or(PermissionMode::Default),
                 effort: row.get::<_, Option<String>>(18)?.as_deref().and_then(Effort::parse),
                 fast: row.get(42)?,
-                via: Via::parse(&via).unwrap_or(Via::Nexus),
+                via: Via::parse(&via).ok_or_else(|| identity::unknown(&agent, &via))?,
                 provider: row.get::<_, Option<String>>(44)?.map(nexus_providers::InstanceId::new),
                 status: ThreadStatus::parse(&status),
                 cost_usd: row.get(9)?,
@@ -1519,6 +1727,7 @@ impl Store {
                 waits_on: vec![],
                 pending_results: 0,
                 start_choices: vec![],
+                action_requests: vec![],
                 // The halt the chips read, from the row (an unknown value reads as "fault").
                 halt: row
                     .get::<_, Option<String>>(30)?
@@ -1540,6 +1749,7 @@ impl Store {
                     settled_at: row.get(36)?,
                     settled_by: row.get::<_, Option<i64>>(37)?.map(|number| number as u64),
                     keep_listed: row.get(38)?,
+                    merged_head: row.get(47)?,
                 },
             },
             native_id: row.get(10)?,
@@ -1595,7 +1805,7 @@ impl Store {
         let mut statement = self
             .db
             .prepare_cached(
-                "select id, limit_stop from threads where scope = ?1 and archived = 0 and limit_stop is not null",
+                "select id, limit_stop from known_threads where scope = ?1 and archived = 0 and limit_stop is not null",
             )
             .map_err(sql)?;
         let rows = statement
@@ -1618,7 +1828,10 @@ impl Store {
     pub fn children(&self, parent_id: &str) -> Result<Vec<ThreadRecord>> {
         let mut statement = self
             .db
-            .prepare_cached(&format!("select {} from threads {CHILDREN}", Store::THREAD_COLUMNS))
+            .prepare_cached(&format!(
+                "select {} from known_threads {CHILDREN}",
+                Store::THREAD_COLUMNS
+            ))
             .map_err(sql)?;
         let rows = statement.query_map([parent_id], Store::read_thread).map_err(sql)?;
         rows.collect::<std::result::Result<Vec<_>, _>>().map_err(sql)
@@ -1657,10 +1870,14 @@ impl Store {
         tx.commit().map_err(sql)
     }
 
-    /// The session's halt (`ThreadRecord::halt`), None to clear it. Only that column: `updated_at` stays.
+    /// Sets or clears the halt without changing `updated_at`. Halting revokes an idle resume.
     pub fn set_halt(&self, id: &str, halt: Option<&str>) -> Result<()> {
         self.db
-            .execute("update threads set halt = ?2 where id = ?1", params![id, halt])
+            .execute(
+                "update threads set halt = ?2, idle_reaped = case when ?2 is null then idle_reaped else 2 end
+                 where id = ?1",
+                params![id, halt],
+            )
             .map_err(sql)?;
         Ok(())
     }
@@ -1671,7 +1888,7 @@ impl Store {
             .execute(
                 "with recursive crew(id) as (select id from threads where id = ?1
              union select t.id from threads t join crew c on t.parent_thread_id = c.id)
-             update threads set halt = case when id = ?1 then 'person' else coalesce(halt, 'parent') end
+             update threads set halt = case when id = ?1 then 'person' else coalesce(halt, 'parent') end, idle_reaped = 2
              where id in (select id from crew)",
                 [id],
             )
@@ -1679,18 +1896,20 @@ impl Store {
         Ok(())
     }
 
-    /// A person's message clears its own halt and inherited halts below it in one write.
-    pub fn clear_halts(&self, id: &str) -> Result<()> {
-        self.db
-            .execute(
+    /// Clears the session's halt and inherited halts below it. Returns the sessions whose halts changed.
+    pub(crate) fn clear_halts(&self, id: &str) -> Result<Vec<String>> {
+        let mut statement = self
+            .db
+            .prepare_cached(
                 "with recursive crew(id) as (select id from threads where id = ?1
              union select t.id from threads t join crew c on t.parent_thread_id = c.id)
-             update threads set halt = null where id = ?1
-             or (id in (select id from crew) and halt = 'parent')",
-                [id],
+             update threads set halt = null where (id = ?1 and halt is not null)
+             or (id in (select id from crew) and halt = 'parent')
+             returning id",
             )
             .map_err(sql)?;
-        Ok(())
+        let rows = statement.query_map([id], |row| row.get(0)).map_err(sql)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(sql)
     }
 
     /// Delete promotes every descendant to a root, with its halt cleared and its worktree kept. A root is no
@@ -1714,7 +1933,7 @@ impl Store {
         let mut statement = self
             .db
             .prepare(&format!(
-                "select {} from threads where parent_thread_id is not null",
+                "select {} from known_threads where parent_thread_id is not null",
                 Store::THREAD_COLUMNS
             ))
             .map_err(sql)?;
@@ -1727,7 +1946,7 @@ impl Store {
         let mut statement = self
             .db
             .prepare(&format!(
-                "select {} from threads where status in ('starting', 'running', 'approval')",
+                "select {} from known_threads where status in ('starting', 'running', 'approval')",
                 Store::THREAD_COLUMNS
             ))
             .map_err(sql)?;
@@ -1792,12 +2011,7 @@ impl Store {
     /// Setup scripts whose last event says they still run: `(thread id, the last event)`. Called at start-up, when
     /// none can be running any more.
     pub fn unfinished_setups(&self) -> Result<Vec<(String, WbEvent)>> {
-        let mut statement = self
-            .db
-            .prepare(
-                "select thread_id, body from events where body like '{\"kind\":\"setup\"%' order by thread_id, seq",
-            )
-            .map_err(sql)?;
+        let mut statement = self.db.prepare(SETUP_EVENTS).map_err(sql)?;
         let rows = statement
             .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
             .map_err(sql)?;
@@ -1850,7 +2064,12 @@ impl Store {
     pub fn open_sessions(&self) -> Result<Vec<(String, i64)>> {
         let open = self
             .ledger()
-            .prepare("select session_id, started_at from open_sessions")
+            .prepare(if self.ledger.is_some() {
+                "select session_id, started_at from open_sessions"
+            } else {
+                "select session_id, started_at from open_sessions o where not exists
+                    (select 1 from threads t where t.id=o.thread_id and not known_identity(t.agent,t.via))"
+            })
             .map_err(sql)?
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
             .map_err(sql)?
@@ -1917,7 +2136,7 @@ fn read_git(project: &mut Project) {
 fn threads(db: &Connection, scope: &str) -> Result<Vec<ThreadRecord>> {
     let mut statement = db
         .prepare(&format!(
-            "select {} from threads {THREADS_IN_SCOPE}",
+            "select {} from known_threads {THREADS_IN_SCOPE}",
             Store::THREAD_COLUMNS
         ))
         .map_err(sql)?;
@@ -1989,7 +2208,7 @@ pub struct EventText {
 
 fn logged_threads(db: &Connection) -> Result<Vec<LoggedThread>> {
     let mut statement = db
-        .prepare("select id, archived, (select max(seq) from events where events.thread_id = threads.id) from threads")
+        .prepare("select id, archived, (select max(seq) from events where events.thread_id = threads.id) from known_threads threads")
         .map_err(sql)?;
     let rows = statement
         .query_map([], |row| {
@@ -2012,7 +2231,7 @@ fn logged_threads(db: &Connection) -> Result<Vec<LoggedThread>> {
 
 fn event_texts_after(db: &Connection, thread_id: &str, after: i64, limit: usize) -> Result<Vec<EventText>> {
     let mut statement = db
-        .prepare_cached("select seq, at, body from events where thread_id = ?1 and seq > ?2 order by seq limit ?3")
+        .prepare_cached("select seq, at, body from events where thread_id = ?1 and seq > ?2 and exists (select 1 from known_threads where id=?1) order by seq limit ?3")
         .map_err(sql)?;
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
     let rows = statement
@@ -2072,7 +2291,8 @@ mod tests {
         let db = Connection::open_in_memory().unwrap_or_else(|e| panic!("{e}"));
         let old_schema = SCHEMA
             .replace(
-                "  archived integer not null default 0,\n  effort text,\n  worktree text,\n  account text,\n  fork_from text,\n  seed text,\n  automatic_title integer not null default 0,\n  parent_thread_id text,\n  spawned_by text,\n  group_id text,\n  depth integer not null default 0,\n  delivered_seq integer not null default 0,\n  orchestration integer not null default 0,\n  halt text,\n  listed_at integer,\n  pinned integer not null default 0,\n  source_thread_id text,\n  limit_stop text,\n  snoozed_until integer,\n  settled_at integer,\n  settled_by integer,\n  keep_listed integer not null default 0,\n  side_chat integer not null default 0,\n  name text,\n  pull_requests text,\n  fast integer not null default 0,\n  acted_at integer,\n  provider text,\n  handoff_from text,\n  handoff_at integer,\n  cross_project integer not null default 0\n",
+                "  archived integer not null default 0,\n  effort text,\n  worktree text,\n  account text,\n  fork_from text,\n  seed text,\n  automatic_title integer not null default 0,\n  parent_thread_id text,\n  spawned_by text,\n  group_id text,\n  depth integer not null default 0,\n  delivered_seq integer not null default 0,\n  orchestration integer not null default 0,\n  halt text,\n  listed_at integer,\n  pinned integer not null default 0,\n  source_thread_id text,\n  limit_stop text,\n  snoozed_until integer,\n  settled_at integer,\n  settled_by integer,\n  keep_listed integer not null default 0,\n  side_chat integer not null default 0,\n  name text,\n  pull_requests text,\n  fast integer not null default 0,\n  acted_at integer,\n  provider text,\n  handoff_from text,\n  handoff_at integer,\n  cross_project integer not null default 0,\n  -- Durable permission to resume a non-live parent for child results.
+  idle_reaped integer not null default 0,\n  merged_head text\n",
                 "  archived integer not null default 0\n",
             )
             .replace(
@@ -2091,7 +2311,9 @@ mod tests {
                 && !old_schema.contains("provider")
                 && !old_schema.contains("handoff_from")
                 && !old_schema.contains("handoff_at")
-                && !old_schema.contains("cross_project"),
+                && !old_schema.contains("cross_project")
+                && !old_schema.contains("idle_reaped")
+                && !old_schema.contains("merged_head"),
             "the test strips the newer columns"
         );
         db.execute_batch(&old_schema).unwrap_or_else(|e| panic!("{e}"));
@@ -2168,6 +2390,7 @@ mod tests {
             pull_request: Some("https://github.com/o/r/pull/1".into()),
             pull_requests: Vec::new(),
             review: None,
+            changes: None,
         });
         old.summary.parent_thread_id = Some("t_parent".into());
         old.summary.source_thread_id = Some("t_source".into());
@@ -2195,6 +2418,7 @@ mod tests {
             settled_at: Some(8_000),
             settled_by: Some(42),
             keep_listed: true,
+            merged_head: None,
         };
         store.save_thread(&old).unwrap_or_else(|e| panic!("{e}"));
         old.delivered_seq = 7;
@@ -2218,7 +2442,7 @@ mod tests {
         assert_eq!(store.linked_threads().unwrap_or_else(|e| panic!("{e}")).len(), 1);
     }
 
-    fn record(id: &str, scope: &str) -> ThreadRecord {
+    pub(super) fn record(id: &str, scope: &str) -> ThreadRecord {
         ThreadRecord {
             summary: ThreadSummary {
                 name: None,
@@ -2260,6 +2484,7 @@ mod tests {
                 waits_on: vec![],
                 pending_results: 0,
                 start_choices: vec![],
+                action_requests: vec![],
                 halt: None,
                 crew_paused: false,
                 crew_tripped: false,
@@ -2310,6 +2535,7 @@ mod tests {
                 thread_id: old.summary.id.clone(),
                 title: old.summary.title.clone(),
             }),
+            inbox_ids: vec![],
         };
         let before_transfer = store.append("child", next.summary.created_at + 1, &message)?;
         store.replace_for_handoff(&old, &next, None)?;
@@ -2483,6 +2709,7 @@ mod tests {
             settled_at: Some(8_000),
             settled_by: Some(42),
             keep_listed: true,
+            merged_head: Some("a1b2".into()),
         };
         store.insert_thread(&session)?;
         assert_eq!(store.thread("a")?, Some(session.clone()), "insert");
@@ -2495,6 +2722,7 @@ mod tests {
             settled_at: Some(6_000),
             settled_by: Some(43),
             keep_listed: false,
+            merged_head: Some("c3d4".into()),
         };
         store.save_thread(&session)?;
         assert_eq!(store.thread("a")?, Some(session), "save");
@@ -2564,6 +2792,7 @@ mod tests {
             text: text.into(),
             images: vec![],
             from: None,
+            inbox_ids: vec![],
         };
         let first = store.append("a", 5, &user("hi"))?;
         let second = store.append(
@@ -2728,6 +2957,29 @@ mod tests {
         Ok(())
     }
 
+    /// Every start looks for setup scripts left running. It reads their partial index, not every event's body: on a
+    /// large store that the disk cache no longer held, the full read froze the app's window for seconds.
+    #[test]
+    fn the_start_reads_setup_events_through_their_index() -> Result<()> {
+        let store = Store::in_memory()?;
+        let mut statement = store
+            .db
+            .prepare(&format!("explain query plan {SETUP_EVENTS}"))
+            .map_err(sql)?;
+        let mut rows = statement.raw_query();
+        let mut details = Vec::new();
+        while let Some(row) = rows.next().map_err(sql)? {
+            details.push(row.get::<_, String>(3).map_err(sql)?);
+        }
+        let plan = details.join(" | ");
+        assert!(plan.contains("USING INDEX events_setup"), "{plan}");
+        assert!(
+            plan.contains("SEARCH threads") && !plan.contains("SCAN threads"),
+            "{plan}"
+        );
+        Ok(())
+    }
+
     /// The queries that run per event or per click (the shipped text, unbound parameters read as null). Not every
     /// query: `busy_threads` scans `threads`, which is fine because it runs once at launch.
     #[test]
@@ -2748,8 +3000,8 @@ mod tests {
             PROJECT_BY_ID,
             PROJECT_BY_PATH,
             ARCHIVE_PROJECT_THREADS,
-            &format!("select id from threads {THREADS_IN_SCOPE}"),
-            &format!("select id from threads {CHILDREN}"),
+            &format!("select id from known_threads {THREADS_IN_SCOPE}"),
+            &format!("select id from known_threads {CHILDREN}"),
         ] {
             let plan = plan(query)?;
             assert!(
@@ -2757,6 +3009,153 @@ mod tests {
                 "{query} scans a table: {plan}"
             );
         }
+        for query in [
+            linked_reports::ARMED_PARENTS_WITH_RESULTS,
+            linked_reports::HAS_PARENT_MESSAGE,
+        ] {
+            let plan = plan(query)?;
+            assert!(
+                plan.contains("SEARCH m USING COVERING INDEX events_session_messages"),
+                "session messages fall back to the full event log: {plan}"
+            );
+        }
+        for query in [
+            linked_reports::ARMED_PARENTS_WITH_RESULTS,
+            linked_reports::WATCH_CHAIN_AFTER,
+            linked_reports::UNREAD_WATCH_ENDS,
+        ] {
+            let plan = plan(query)?;
+            assert!(
+                plan.contains("SEARCH n USING COVERING INDEX events_watch_turns"),
+                "watch turns fall back to the full event log: {plan}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn armed_parent_discovery_finds_a_completed_watch_after_a_receipt() -> Result<()> {
+        let store = Store::in_memory()?;
+        store.insert_thread(&record("parent", "scope"))?;
+        let mut child = record("child", "scope");
+        child.summary.parent_thread_id = Some("parent".into());
+        child.delivered_seq = 1;
+        store.insert_thread(&child)?;
+        assert!(store.arm_result_resume("parent")?);
+        let reader = store.reader();
+        let end = |id: &str| WbEvent::TurnEnd {
+            turn_id: id.into(),
+            status: crate::event::TurnStatus::Completed,
+            cost_usd: None,
+            duration_ms: 0,
+            error: None,
+            cursor: None,
+        };
+        store.append("child", 1, &end("first"))?;
+        store.append(
+            "child",
+            2,
+            &WbEvent::WatchTurn {
+                turn_id: "watch".into(),
+                chain_after: 0,
+            },
+        )?;
+        assert!(reader.armed_parents_with_results("scope")?.is_empty());
+        store.append("child", 3, &end("watch"))?;
+        assert_eq!(reader.armed_parents_with_results("scope")?, ["parent"]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_startup_arms_only_parents_nothing_held() -> Result<()> {
+        let store = Store::in_memory()?;
+        for id in ["unset", "held", "halted", "archived", "childless"] {
+            store.insert_thread(&record(id, "scope"))?;
+            if id != "childless" {
+                let mut child = record(&format!("{id}-child"), "scope");
+                child.summary.parent_thread_id = Some(id.into());
+                store.insert_thread(&child)?;
+            }
+        }
+        store.disarm_result_resume("held")?;
+        store.set_halt("halted", Some("person"))?;
+        store
+            .db
+            .execute("update threads set archived = 1 where id = 'archived'", [])
+            .map_err(sql)?;
+        // A failed first launch holds a session that was never armed, and leaves an armed one armed.
+        store.hold_unarmed_result_resume("childless")?;
+        assert_eq!(store.arm_parents_left_with_crew()?, 1);
+        let reader = store.reader();
+        let armed = |id: &str| reader.result_resume_armed(id);
+        assert!(armed("unset")?);
+        for id in ["held", "halted", "archived", "childless"] {
+            assert!(!armed(id)?, "{id}");
+        }
+        store.hold_unarmed_result_resume("unset")?;
+        assert!(armed("unset")?);
+        // Clearing the halt does not arm it: only its next run does.
+        store.set_halt("halted", None)?;
+        assert_eq!(store.arm_parents_left_with_crew()?, 0);
+        assert!(store.arm_result_resume("halted")?);
+        assert!(armed("halted")?);
+        Ok(())
+    }
+
+    #[test]
+    fn session_message_index_skips_malformed_event_bodies() -> Result<()> {
+        let store = Store::in_memory()?;
+        store.insert_thread(&record("parent", "scope"))?;
+        let mut child = record("child", "scope");
+        child.summary.parent_thread_id = Some("parent".into());
+        child.delivered_seq = 1;
+        store.insert_thread(&child)?;
+        assert!(store.arm_result_resume("parent")?);
+
+        // The lasting-event index validates JSON. Leave the session-message index in place.
+        store
+            .db
+            .execute_batch("drop index events_lasting_rewind")
+            .map_err(sql)?;
+        let append_malformed = |seq: i64| {
+            store
+                .db
+                .execute(
+                    "insert into events (thread_id, seq, at, body) values ('child', ?1, ?1, 'not json')",
+                    [seq],
+                )
+                .map_err(sql)
+        };
+        append_malformed(2)?;
+        store.append(
+            "child",
+            3,
+            &WbEvent::User {
+                text: "check the build".into(),
+                images: vec![],
+                from: Some(crate::event::Sender::Session {
+                    thread_id: "parent".into(),
+                    title: "Parent".into(),
+                }),
+                inbox_ids: vec![],
+            },
+        )?;
+        append_malformed(4)?;
+        store.append(
+            "child",
+            5,
+            &WbEvent::TurnEnd {
+                turn_id: "turn".into(),
+                status: crate::event::TurnStatus::Completed,
+                cost_usd: None,
+                duration_ms: 0,
+                error: None,
+                cursor: None,
+            },
+        )?;
+        let reader = store.reader();
+        assert!(reader.has_parent_message("child", "parent", 1, 5)?);
+        assert_eq!(reader.armed_parents_with_results("scope")?, ["parent"]);
         Ok(())
     }
 
@@ -2765,6 +3164,7 @@ mod tests {
             text: text.into(),
             images: vec![],
             from: None,
+            inbox_ids: vec![],
         }
     }
 
@@ -2937,6 +3337,7 @@ mod tests {
                     name: Some("migration.png".into()),
                 }],
                 from: None,
+                inbox_ids: vec![],
             },
             // A linked session's message is not the person's: search leaves it out.
             WbEvent::User {
@@ -2946,6 +3347,7 @@ mod tests {
                     thread_id: "t_lead".into(),
                     title: "Lead".into(),
                 }),
+                inbox_ids: vec![],
             },
             WbEvent::Notice {
                 text: "migration notice".into(),

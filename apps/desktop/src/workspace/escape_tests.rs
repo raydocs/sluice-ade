@@ -89,6 +89,7 @@ fn every_overlay(window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Works
         Overlay::PanelMenu,
         Overlay::ProjectMenu("project".into()),
         Overlay::SectionMenu("section".into()),
+        Overlay::SubsessionMenu("child".into()),
         Overlay::SessionMenu(SessionMenu {
             id: "session".into(),
             page: MenuPage::Main,
@@ -119,6 +120,7 @@ fn every_overlay(window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Works
         )),
         Overlay::ImageViewer(ImageViewer::sample()),
         Overlay::Feedback(crate::workspace::feedback_dialog::FeedbackOpen::sample(window, cx)),
+        Overlay::NewBot(crate::workspace::org_scope::NewBotOpen::sample(window, cx)),
         Overlay::AssistantMenu,
         Overlay::ConversationList,
         Overlay::CardMenu(crate::workspace::page_card_menu::CardMenu {
@@ -134,7 +136,7 @@ fn every_overlay(window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Works
     every
 }
 
-const KINDS: usize = 25;
+const KINDS: usize = 27;
 
 fn kind(overlay: &Overlay) -> usize {
     match overlay {
@@ -163,6 +165,8 @@ fn kind(overlay: &Overlay) -> usize {
         Overlay::CardMenu(_) => 22,
         Overlay::LocalHeadMenu => 23,
         Overlay::SectionMenu(_) => 24,
+        Overlay::SubsessionMenu(_) => 25,
+        Overlay::NewBot(_) => 26,
     }
 }
 
@@ -186,6 +190,27 @@ fn esc_closes_every_overlay_before_it_stops_the_answer(cx: &mut TestAppContext) 
         assert_eq!(
             workspace.chat_turns.asking, None,
             "with nothing open, Esc stops the answer"
+        );
+    });
+}
+
+/// New bot's Add menu and trigger sheets sit beside the dialog, outside it: the first Esc closes only the panel
+/// (the e2e run found one Esc closing the whole dialog), the second closes the dialog.
+#[gpui_kit::test]
+fn esc_closes_the_new_bot_panel_before_the_dialog(cx: &mut TestAppContext) {
+    let (workspace, cx) = fixture(cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        let open = crate::workspace::org_scope::NewBotOpen::sample(window, cx);
+        let form = open.entity.clone();
+        workspace.open_overlay(Overlay::NewBot(open));
+        form.update(cx, |form, cx| form.open_add_menu(cx));
+        workspace.on_keystroke(&escape(), window, cx);
+        assert!(!form.read(cx).panel_open(), "the first Esc closes the Add menu");
+        assert!(workspace.overlay.new_bot().is_some(), "and leaves the dialog open");
+        workspace.on_keystroke(&escape(), window, cx);
+        assert!(
+            workspace.overlay.new_bot().is_none(),
+            "the second Esc closes the dialog"
         );
     });
 }
@@ -225,7 +250,7 @@ fn a_typed_pull_request_form_outlives_a_popup_opened_over_it(cx: &mut TestAppCon
     use crate::workspace::{code_title::TopPanel, link_menu::LinkPopup};
     let (workspace, cx) = fixture(cx);
     workspace.update_in(cx, |workspace, window, cx| {
-        workspace.archived_code = vec![crate::workspace::session_keys::tests::session("session")];
+        workspace.code_list.archived = vec![crate::workspace::session_keys::tests::session("session")];
         // The person opens the pull request form, types a description and sends the create.
         workspace.open_pr_form("session", window, cx);
         let form = workspace.pr_form.as_mut().expect("the form opens");

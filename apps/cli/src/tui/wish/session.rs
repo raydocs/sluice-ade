@@ -1,0 +1,523 @@
+//! A local checkpoint beside terminal sessions. Never put the queue in synced chat history.
+
+use super::super::agent::{sessions, stdio};
+use nexus_agent_memory::Repository;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::fs::{self, File};
+use std::io::{self, Error, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+pub(in crate::tui) type Waiting = (u64, String, Vec<Value>);
+pub(in crate::tui) const OMITTED: &str = "[private or attached wish: /drop and re-enter]";
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct State {
+    id: String,
+    folder: PathBuf,
+    instance: String,
+    repository: Option<String>,
+    wave: u64,
+    serial: u64,
+    waiting: Vec<(u64, Option<String>)>,
+    active: bool,
+    progress: String,
+    artifact: Option<String>,
+    native: bool,
+    writer: Option<String>,
+    chat: Option<String>,
+    review: Option<Review>,
+    marks: Vec<String>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub(super) enum Review {
+    NotStarted,
+    Unconfirmed,
+    Interrupted,
+    Failed,
+}
+
+impl Review {
+    fn description(self) -> &'static str {
+        match self {
+            Self::NotStarted => "review not started",
+            Self::Unconfirmed => "review start unconfirmed",
+            Self::Interrupted => "review outcome unknown",
+            Self::Failed => "review failed",
+        }
+    }
+}
+
+struct FileState {
+    checkpoint: Option<(File, PathBuf)>,
+    data: State,
+}
+
+#[derive(Clone)]
+pub(in crate::tui) struct Journal(Arc<Mutex<FileState>>);
+
+fn directory(config: &Path) -> io::Result<PathBuf> {
+    Ok(stdio::session_file(config, "wishes")
+        .map_err(Error::other)?
+        .with_extension(""))
+}
+
+pub(super) fn projects(config: &Path) -> io::Result<Vec<(String, PathBuf)>> {
+    let dir = directory(config)?;
+    if !dir.try_exists()? {
+        return Ok(Vec::new());
+    }
+    let mut list = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let file = entry?.path();
+        if file.extension().is_some_and(|s| s == "json")
+            && let Ok(bytes) = fs::read(file)
+            && let Ok(saved) = serde_json::from_slice::<State>(&bytes)
+        {
+            list.push((saved.id, saved.folder));
+        }
+    }
+    Ok(list)
+}
+
+// Keep the original request out of completed checkpoints. Omit suspicious pending text entirely.
+pub(super) fn retainable(prompt: &str) -> bool {
+    let lower = prompt.to_lowercase();
+    !prompt.is_empty()
+        && prompt.len() <= 4096
+        && !prompt.chars().any(char::is_control)
+        && !prompt.trim_start().starts_with('/')
+        && prompt != OMITTED
+        && ![
+            "token",
+            "password",
+            "passwd",
+            "secret",
+            "credential",
+            "api_key",
+            "api-key",
+            "apikey",
+            "api key",
+            "bearer",
+            "authorization",
+            "cookie",
+            "private key",
+            "sk-",
+            "ghp_",
+            "github_pat_",
+            "密钥",
+            "密码",
+            "口令",
+            "暗号",
+            "passphrase",
+            "access key",
+            "akia",
+            "xoxb-",
+            "令牌",
+            "凭据",
+            "@",
+            "=",
+        ]
+        .iter()
+        .any(|word| lower.contains(word))
+        && !prompt
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|s| s.len() >= 24)
+}
+
+fn artifact(folder: &Path) -> Option<String> {
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .current_dir(folder)
+            .args(args)
+            .output()
+            .ok()?;
+        output.status.success().then_some(output.stdout)
+    };
+    let head = git(&["rev-parse", "--verify", "HEAD"])?;
+    let status = git(&["--no-optional-locks", "status", "--porcelain", "-z"])?;
+    let mut digest = Sha256::new();
+    digest.update(&head);
+    digest.update(&status);
+    digest.update(git(&["diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"])?);
+    let revision = std::str::from_utf8(&head).ok()?.trim();
+    if !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(format!(
+        "HEAD {} · tracked diff + status {}",
+        revision.get(..12)?,
+        &hex::encode(digest.finalize())[..16]
+    ))
+}
+
+pub(in crate::tui) fn is_control(text: &str) -> bool {
+    matches!(
+        text.split_whitespace().next(),
+        Some("/status" | "/resolve" | "/persist")
+    )
+}
+
+tokio::task_local! {
+    static OUTSTANDING: std::cell::Cell<usize>;
+    static CURRENT: Option<Journal>;
+}
+
+pub(super) fn register(mark: &nexus_workbench::run_mark::RunMark) -> Result<(), String> {
+    CURRENT
+        .try_with(|journal| {
+            if let Some(journal) = journal {
+                journal
+                    .edit(|s| s.marks.push(mark.to_string()))
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
+}
+
+// A cancelled future cannot report completion. Count each parallel child separately.
+pub(super) fn dispatched() {
+    let _ = OUTSTANDING.try_with(|count| count.set(count.get() + 1));
+}
+
+pub(super) fn terminal() {
+    let _ = OUTSTANDING.try_with(|count| count.set(count.get() - 1));
+}
+
+pub(super) fn review_stage(stage: Review) -> Result<(), String> {
+    CURRENT
+        .try_with(|journal| {
+            if let Some(journal) = journal.as_ref().filter(|j| j.pending_review()) {
+                journal.edit(|s| s.review = Some(stage)).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
+}
+
+pub(super) fn tracked(
+    journal: Option<&Journal>,
+    work: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
+    OUTSTANDING.sync_scope(std::cell::Cell::new(0), || {
+        let result = CURRENT.sync_scope(journal.cloned(), work);
+        if let Err(error) = &result
+            && let Some(journal) = journal.filter(|j| j.pending_review())
+        {
+            return Err(format!("{error}\n{}", journal.status()));
+        }
+        if OUTSTANDING.with(std::cell::Cell::get) != 0 {
+            return Err(format!(
+                "{} Outcome unknown. Check /status before continuing.",
+                result.err().unwrap_or_default()
+            ));
+        }
+        finish(journal, result)
+    })
+}
+
+fn finish(journal: Option<&Journal>, result: Result<String, String>) -> Result<String, String> {
+    if let Some(journal) = journal {
+        journal
+            .progress(
+                if result.is_ok() {
+                    "completed"
+                } else {
+                    "failed · inspect edits"
+                },
+                true,
+                true,
+            )
+            .map_err(|_| "Cannot save outcome. Inspect /status. Do not retry automatically.")?;
+    }
+    result
+}
+
+fn identity(path: &Path) -> io::Result<String> {
+    let meta = fs::metadata(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(format!("{}:{}:{:?}", meta.dev(), meta.ino(), meta.created().ok()))
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(format!("{:?}", meta.created()?))
+    }
+}
+
+impl Journal {
+    pub fn in_memory(folder: &Path) -> Self {
+        Self(Arc::new(Mutex::new(FileState {
+            checkpoint: None,
+            data: State {
+                id: sessions::new_id(),
+                folder: folder.to_owned(),
+                ..State::default()
+            },
+        })))
+    }
+
+    pub fn open(config: &Path, folder: &Path) -> io::Result<Self> {
+        let folder = folder.canonicalize()?;
+        let root = Repository::checkout(&folder).unwrap_or_else(|| folder.clone());
+        let mut instance = identity(&folder)?;
+        if root.join(".git").try_exists()? {
+            instance.push_str(&identity(&root.join(".git"))?);
+        }
+        let key = hex::encode(Sha256::digest(root.as_os_str().as_encoded_bytes()));
+        let dir = directory(config)?;
+        fs::create_dir_all(&dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+        }
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(dir.join(format!("{key}.lock")))?;
+        lock.try_lock()
+            .map_err(|_| Error::other("Wish already open for this project. Return to that terminal."))?;
+        let path = dir.join(format!("{key}.json"));
+        let repository = Repository::discover(&folder).map(|r| r.fingerprint());
+        let data = if path.try_exists()? {
+            let mut saved: State = serde_json::from_slice(&fs::read(&path)?)?;
+            // Older checkpoints entered this stage only after a successful writer turn.
+            if saved.active && saved.progress.starts_with("independent review ") && saved.review.is_none() {
+                saved.review = Some(Review::Interrupted);
+            }
+            if saved.repository != repository || saved.folder != folder || saved.instance != instance {
+                return Err(Error::other(format!(
+                    "Project identity changed. Inspect {} before continuing.",
+                    saved.folder.display()
+                )));
+            }
+            #[cfg(unix)]
+            if saved.active {
+                use nexus_workbench::run_mark::{RUN_VAR, end_marked, owner_ended};
+                for mark in &saved.marks {
+                    if owner_ended(mark) {
+                        end_marked(RUN_VAR, mark, Some(std::time::Duration::from_millis(250)));
+                    }
+                }
+            }
+            saved
+        } else {
+            State {
+                id: sessions::new_id(),
+                instance,
+                folder,
+                repository,
+                ..State::default()
+            }
+        };
+        Ok(Self(Arc::new(Mutex::new(FileState {
+            checkpoint: Some((lock, path)),
+            data,
+        }))))
+    }
+
+    fn edit(&self, change: impl FnOnce(&mut State)) -> io::Result<()> {
+        let mut file = self.0.lock().map_err(|_| Error::other("Checkpoint unavailable"))?;
+        let Some((_, path)) = &file.checkpoint else {
+            change(&mut file.data);
+            return Ok(());
+        };
+        let mut next = file.data.clone();
+        change(&mut next);
+        let dir = path.parent().expect("session directory");
+        let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+        serde_json::to_writer(&mut tmp, &next)?;
+        tmp.flush()?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(path)?;
+        #[cfg(unix)]
+        File::open(dir)?.sync_all()?;
+        file.data = next;
+        Ok(())
+    }
+
+    pub fn restore(&self) -> (u64, u64, Vec<Waiting>, bool) {
+        let file = self.0.lock().expect("checkpoint");
+        let s = &file.data;
+        (
+            s.wave,
+            s.serial,
+            s.waiting
+                .iter()
+                .map(|(id, text)| (*id, text.clone().unwrap_or_else(|| OMITTED.into()), vec![]))
+                .collect(),
+            s.active,
+        )
+    }
+
+    pub fn status(&self) -> String {
+        let file = self.0.lock().expect("checkpoint");
+        let s = &file.data;
+        let mut lines = vec![
+            format!("Wish {} · {}", s.id, s.folder.display()),
+            format!(
+                "Wave {} · {} · native history {}",
+                s.wave,
+                s.progress,
+                if s.native { "on" } else { "off" }
+            ),
+        ];
+        if let Some(id) = &s.writer {
+            lines.push(format!("Codex {id} · /continue NEW REQUEST"));
+        }
+        if let Some(id) = &s.chat {
+            lines.push(format!("Read-only Codex {id} · /chat QUESTION"));
+        }
+        if let Some(check) = &s.artifact {
+            lines.push(format!("Checkpoint: {check}"));
+            if artifact(&s.folder).as_ref() != Some(check) {
+                lines.push("Workspace changed since checkpoint. Inspect git status and git diff.".into());
+            }
+        }
+        if let Some(stage) = s.review {
+            lines.push(format!("Writer completed · {}. /verify EXPECTED RESULT retries only review. /resolve {} skips it without approval.", stage.description(), s.wave));
+        } else if s.active {
+            lines.push(format!(
+                "Outcome unknown. Check workers, edits and billing. /resolve {} acknowledges it without replay.",
+                s.wave
+            ));
+        }
+        for (id, text) in &s.waiting {
+            lines.push(format!(
+                "Waiting #{id}: {}",
+                if text.is_some() { "ready" } else { OMITTED }
+            ));
+        }
+        if !s.waiting.is_empty() {
+            lines.push("Paused · /next N · /drop N · /resume starts waiting work only".into());
+        }
+        lines.join("\n")
+    }
+
+    pub fn control(&self, text: &str) -> io::Result<String> {
+        let (wave, serial, mut waiting, active) = self.restore();
+        match text {
+            "/status" => return Ok(self.status()),
+            _ if text.starts_with("/next ") || text.starts_with("/drop ") => {
+                let id = text[6..].trim().parse::<u64>().ok();
+                let index = waiting
+                    .iter()
+                    .position(|(n, _, _)| Some(*n) == id)
+                    .ok_or_else(|| Error::other("No such waiting wish"))?;
+                let item = waiting.remove(index);
+                if text.starts_with("/next ") {
+                    waiting.insert(0, item);
+                }
+                self.update(serial, &waiting, false, None)?;
+            }
+            "/persist on" | "/persist off" if !active && waiting.is_empty() => {
+                if self.0.lock().expect("checkpoint").checkpoint.is_none() {
+                    return Err(Error::other("Local sessions disabled by policy"));
+                }
+                self.edit(|s| {
+                    s.native = text == "/persist on";
+                    if !s.native {
+                        s.writer = None;
+                        s.chat = None;
+                    }
+                })?;
+            }
+            _ if active && text == format!("/resolve {wave}") => {
+                self.edit(|s| {
+                    s.active = false;
+                    s.progress = if s.review.take().is_some() {
+                        "Writer completed · unverified · not retried"
+                    } else {
+                        "acknowledged · not retried"
+                    }
+                    .into();
+                })?;
+            }
+            _ => {
+                return Err(Error::other(
+                    "Check /status. Resolve interrupted work before changing settings.",
+                ));
+            }
+        }
+        Ok(self.status())
+    }
+
+    pub fn update(&self, serial: u64, waiting: &[Waiting], private: bool, start: Option<u64>) -> io::Result<()> {
+        self.edit(|s| {
+            s.serial = serial;
+            s.waiting = waiting
+                .iter()
+                .map(|(id, prompt, files)| {
+                    (
+                        *id,
+                        (s.native && !private && files.is_empty() && retainable(prompt)).then(|| prompt.clone()),
+                    )
+                })
+                .collect();
+            if let Some(wave) = start {
+                s.wave = wave;
+                s.marks.clear();
+                s.active = true;
+                s.progress = if s.review.is_some() { "review retry" } else { "started" }.into();
+            }
+        })
+    }
+
+    pub fn active(&self) -> bool {
+        self.0.lock().expect("checkpoint").data.active
+    }
+    pub fn matches(&self, id: &str) -> bool {
+        self.0.lock().expect("checkpoint").data.id == id
+    }
+    pub fn native(&self) -> bool {
+        self.0.lock().expect("checkpoint").data.native
+    }
+    pub fn writer(&self) -> Option<String> {
+        self.0.lock().expect("checkpoint").data.writer.clone()
+    }
+    pub fn chat(&self) -> Option<String> {
+        self.0.lock().expect("checkpoint").data.chat.clone()
+    }
+    pub fn thread(&self, chat: bool, id: Option<String>) -> io::Result<()> {
+        self.edit(|s| if chat { s.chat = id } else { s.writer = id })
+    }
+    pub fn pending_review(&self) -> bool {
+        self.0.lock().expect("checkpoint").data.review.is_some()
+    }
+    pub fn can_verify(&self, prompt: &str) -> bool {
+        self.pending_review()
+            && prompt.split_whitespace().next() == Some("/verify")
+            && !prompt.trim()[7..].trim().is_empty()
+    }
+    pub fn writer_completed(&self) -> io::Result<()> {
+        self.edit(|s| {
+            s.review = Some(Review::NotStarted);
+            s.progress = "independent review".into();
+        })?;
+        let snapshot = artifact(&self.0.lock().expect("checkpoint").data.folder);
+        self.edit(|s| s.artifact = snapshot)
+    }
+
+    pub fn progress(&self, stage: &str, finished: bool, check: bool) -> io::Result<()> {
+        let snapshot = check.then(|| artifact(&self.0.lock().expect("checkpoint").data.folder));
+        self.edit(|s| {
+            s.active = !finished;
+            s.review = None;
+            if finished {
+                s.marks.clear();
+            }
+            s.progress = stage.to_owned();
+            if let Some(snapshot) = snapshot {
+                s.artifact = snapshot;
+            }
+        })
+    }
+}

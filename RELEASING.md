@@ -35,18 +35,21 @@ releases, with its own token. Each workflow's header comment says what it publis
 | --- | --- | --- |
 | Desktop, stable | `release.yml`, channel `stable` | `v<x.y.z>` |
 | Desktop, beta | `release.yml`, channel `beta` | `v<x.y.z>-beta.<N>`, a prerelease |
-| Desktop, internal or rehearsal | `release.yml`, channel `internal` or `rehearsal` | none |
+| Desktop, rehearsal | `release.yml`, channel `rehearsal` | none |
 | CLI | `cli-release.yml`, `dry_run` off | `cli-v<VERSION>`; a beta (`cli-v<x.y.z>-<pre>`) is a prerelease |
 | Phone app | `mobile-release.yml`, `dry_run` off | `mobile-v<apps/mobile/VERSION>` |
-| Kit | `kit-release.yml`, on its own for each push to `main` that changes `packages/kit` | `kit-<commit sha>`, a prerelease |
+| Kit | `kit-release.yml`, manual on `main` | `kit-<commit sha>`, a prerelease |
 | Crates | none yet | none |
 
-The desktop's release steps, and what the release needs, are in `apps/desktop/packaging/RELEASE.md` and
+To release the desktop app step by step, follow `apps/desktop/packaging/RELEASE-YOURSELF.md`. The desktop's release
+design, and what the release needs, are in `apps/desktop/packaging/RELEASE.md` and
 `apps/desktop/packaging/ON-DEMAND-RELEASE.md`. The phone app's are in `apps/mobile/README.md`, "Releases".
 
 A published version never changes. To fix a release, release the next number.
 
 ## Before you release
+
+Obtain separate release authorization under [fork governance](GOVERNANCE.md). A merge grants no publishing permission.
 
 1. Make sure the commit is on `main` and its checks are green.
 2. For the CLI, the phone app or a crate, raise the version in a pull request first, and merge it.

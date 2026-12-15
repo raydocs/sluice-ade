@@ -199,7 +199,8 @@ pub async fn fetch_catalog_models(state: &BridgeState, presented_token: Option<&
             let owner = item
                 .get("owned_by")
                 .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
+                // The relay hides its upstream. Use the public model family for client compatibility only.
+                .filter(|s| !s.is_empty() && *s != "relay")
                 .map(normalize_owner)
                 .unwrap_or_else(|| infer_owner(id));
             let mut default_for = Vec::new();
@@ -215,6 +216,11 @@ pub async fn fetch_catalog_models(state: &BridgeState, presented_token: Option<&
                 .get("name")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    item.get("display_name")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                })
                 .unwrap_or(id);
             mapped.push(json!({
                 "id": id,

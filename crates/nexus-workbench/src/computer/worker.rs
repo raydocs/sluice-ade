@@ -1,10 +1,20 @@
 use super::*;
 use crate::api::{CreateArgs, WorktreeArgs};
 use crate::event::{PermissionMode, SessionAgent, ThreadStatus, Via};
-use crate::session_sync::{Backend, ContentPolicy};
+use crate::session_sync::Backend;
 use base64::Engine as _;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
+
+/// How often this computer says it is here. Gateway lists a presence for 45 s, so one late heartbeat does not show it
+/// offline. A refused presence waits longer each time, up to a minute: a device Gateway does not trust is refused
+/// until someone approves it.
+const PRESENCE_EVERY: Duration = Duration::from_secs(15);
+
+/// The wait before the next presence, after `refused` presences in a row: 15 s, then 30 s, then a minute.
+fn presence_wait(refused: u32) -> Duration {
+    PRESENCE_EVERY * (1 << refused.min(2))
+}
 
 pub(super) async fn bounded<T>(f: BoxFuture<'_, Result<T>>) -> Result<T> {
     tokio::time::timeout(Duration::from_secs(5), f)
@@ -126,10 +136,12 @@ impl Api {
             let mut listed = false;
             // Without the mailbox, the signed record goes out on start and when it changes, not as a heartbeat.
             let mut published: Option<(String, String, bool, String, i64)> = None;
+            // Presences refused in a row: each doubles the wait, up to `PRESENCE_EVERY` times 4.
+            let mut refused: u32 = 0;
             loop {
                 let serving = self.workbench().inner.host.serves_computer();
                 if !serving && !listed {
-                    tokio::time::sleep(Duration::from_secs(15)).await;
+                    tokio::time::sleep(PRESENCE_EVERY).await;
                     continue;
                 }
                 if let Ok(backend) = self.computer_backend() {
@@ -160,10 +172,26 @@ impl Api {
                             && self.workbench().sync_current(backend.as_ref())
                             && let Some(transport) = backend.computer()
                         {
-                            let sent = bounded(transport.presence(info, enabled)).await;
+                            let mut sent = bounded(transport.presence(info.clone(), enabled)).await;
+                            let new_id = sent
+                                .as_ref()
+                                .is_err_and(|e| e == BINDING_CHANGED)
+                                .then(|| self.workbench().store().computer_new_id().ok())
+                                .flatten();
+                            if let Some(id) = new_id {
+                                eprintln!(
+                                    "nexus-workbench: this computer's id belongs to an earlier device key; it now \
+                                     publishes under a new id"
+                                );
+                                info.computer_id = id;
+                                sent = bounded(transport.presence(info, enabled)).await;
+                            }
                             if sent.is_ok() {
                                 listed = serving;
                                 published = Some(record);
+                                refused = 0;
+                            } else {
+                                refused = refused.saturating_add(1);
                             }
                             // Kept for the Devices page: why the phone can't see this computer, or sees it off.
                             self.workbench().note_presence(&identity, sent.map(|()| enabled));
@@ -173,7 +201,7 @@ impl Api {
                 } else {
                     marker = None;
                 }
-                tokio::time::sleep(Duration::from_secs(15)).await;
+                tokio::time::sleep(presence_wait(refused)).await;
             }
         };
         // The mailbox's request inbox, while the switch keeps it.
@@ -193,6 +221,9 @@ impl Api {
         };
         tokio::select! {_=stop.changed()=>{},_=heartbeats=>{},_=requests=>{},_=link=>{}}
     }
+    /// Whether Remote control is on here. The policy check is the one Phone control and the device link use: a brief
+    /// read failure keeps the last policy read, so a network blip neither turns Remote control off nor moves its
+    /// generation (each change of `enabled` does), which would refuse every request a phone has on its way.
     pub(super) async fn computer_enabled(&self, backend: &dyn Backend) -> bool {
         let wb = self.workbench();
         wb.sync_current(backend)
@@ -201,10 +232,7 @@ impl Api {
                 .store()
                 .control_enabled_in(backend.identity(), backend.device_trust())
                 .unwrap_or(false)
-            && matches!(
-                wb.sync_policy(backend).await,
-                Ok(ContentPolicy::UserOnly | ContentPolicy::UserAndOrgAdmins)
-            )
+            && wb.control_policy_allows(backend).await
     }
     /// Sends the decisions on phones' pairing that wait. A local read when none waits.
     async fn publish_pairings(&self) {
@@ -717,7 +745,10 @@ impl Api {
         let wb = self.workbench();
         let mut choices = Vec::new();
         for project in overview.projects.into_iter().filter(|p| !p.archived).take(100) {
-            let defaults = wb.project_defaults(&project.id)?;
+            let Some(defaults) = crate::project_defaults::phone_defaults(wb.store().project_defaults(&project.id)?)
+            else {
+                continue;
+            };
             let prior = wb
                 .store()
                 .computer_prior(&backend.identity().scope, &backend.identity().user, &project.id)?;
@@ -887,6 +918,12 @@ fn observed_creation(wb: &crate::Workbench, r: &crate::store::ThreadRecord) -> O
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn a_refused_presence_waits_longer_up_to_a_minute() {
+        let waits: Vec<u64> = (0..6).map(|refused| presence_wait(refused).as_secs()).collect();
+        assert_eq!(waits, [15, 30, 60, 60, 60, 60]);
+    }
 
     fn git(repo: &Path, args: &[&str]) {
         let result = crate::process::command("git")

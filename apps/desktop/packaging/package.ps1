@@ -5,6 +5,9 @@
 #   pwsh packaging/package.ps1            build with the `dist` profile (Cargo.toml), then package it
 #   $env:NO_BUILD = 1; pwsh packaging/package.ps1   package the exe already in target\dist
 #
+# Beside the installer: nexus-desktop-<version>-windows-x86_64.pdb.zip, the exe's debug symbols. The linker writes the
+# PDB beside the exe (the `dist` profile keeps line tables), and the exe names it by its GUID and age.
+#
 # It needs NSIS's makensis: on PATH, in its default folder, or installed here with Chocolatey.
 #
 # Signing, as the Nexus app's Windows build (the release workflow): with AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT and
@@ -15,7 +18,7 @@ $callerPwd = (Get-Location).ProviderPath
 $crate = Split-Path -Parent $PSScriptRoot
 Set-Location $crate
 $bin = 'nexus-desktop-gpui'
-# The release sets NEXUS_DESKTOP_BUILD_VERSION (an internal build's `<version>-internal.<n>`); else Cargo.toml's.
+# The release sets NEXUS_DESKTOP_BUILD_VERSION (a beta's `<version>-beta.<n>`); else Cargo.toml's.
 $version = if ($env:NEXUS_DESKTOP_BUILD_VERSION) { $env:NEXUS_DESKTOP_BUILD_VERSION } else {
   (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches[0].Groups[1].Value
 }
@@ -59,9 +62,13 @@ $name = "nexus-desktop-$version-windows-x86_64"
 $stage = Join-Path $out $name
 New-Item -ItemType Directory -Path $stage | Out-Null
 Copy-Item $exe $stage
+$pdb = @("$bin.pdb", "$($bin.Replace('-', '_')).pdb") | ForEach-Object { Join-Path $targetDir "$buildProfile\$_" } |
+  Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $pdb) { throw "no $bin's .pdb in $targetDir\$buildProfile; the profile must keep debug info" }
+Compress-Archive -Path $pdb -DestinationPath (Join-Path $out "$name.pdb.zip")
 
 # CEF's files a running app needs. The rest is for building, or for the Chromium sandbox, which this build turns off.
-# Of the locales, only English: see `locale` in src/web/host.rs.
+# Of the locales, only English: see `locale` in crates/nexus-desktop-web/src/host.rs.
 $skip = @('include', 'libcef_dll', 'cmake', 'CMakeLists.txt', 'archive.json', 'chrome-sandbox', 'locales')
 Get-ChildItem -Path $libcef.DirectoryName | Where-Object {
   ($skip -notcontains $_.Name) -and ($_.Extension -ne '.lib') -and ($_.Name -notlike 'bootstrap*.exe')

@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::sync::{Notify, mpsc};
 
+use crate::default_setup::LocalSetup;
 use crate::event::{Image, SetupStatus, ThreadSummary, WbEvent};
 use crate::process::{self, Shell, Spawn};
 use crate::{AdmittedExecution, Result, Workbench};
@@ -283,7 +284,22 @@ fn running() -> std::sync::MutexGuard<'static, HashMap<String, Running>> {
     RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// The script a new worktree of a project runs: a plain local project's saved one. A Gateway project's own copy has no
+/// worktrees: its setup runs once in its folder (`crate::folder_setup`).
+fn worktree_script(saved: Option<String>, own_copy: bool) -> Option<String> {
+    if own_copy {
+        return None;
+    }
+    LocalSetup::of(saved, false).script().map(str::to_string)
+}
+
 impl Workbench {
+    /// The project's setup: its saved script, else the Nexus default for a Gateway project's own copy, else none
+    /// ([`LocalSetup`]).
+    pub fn local_setup(&self, project_id: &str) -> Result<LocalSetup> {
+        self.store().local_setup(project_id)
+    }
+
     /// The project's setup script, if it has one.
     pub fn project_setup(&self, project_id: &str) -> Result<Option<String>> {
         self.store().project_setup(project_id)
@@ -301,13 +317,20 @@ impl Workbench {
     }
 
     /// Starts the project's setup script in the session's new worktree, when it has both (`project`: the project's
-    /// folder). True when it started: the
+    /// folder; `NEXUS_PROJECT_ROOT` is the worktree's repository, [`crate::worktree_repo`]). True when it started: the
     /// session's messages then wait for it ([`Workbench::wait_for_setup`]).
     pub(crate) fn begin_setup(&self, summary: &ThreadSummary, project: &str) -> Result<bool> {
         let Some(worktree) = summary.worktree.as_ref() else {
             return Ok(false);
         };
-        let Some(command) = self.store().project_setup(&summary.project_id)? else {
+        let (saved, own_copy) = {
+            let store = self.store();
+            (
+                store.project_setup(&summary.project_id)?,
+                store.own_copy(&summary.project_id)?,
+            )
+        };
+        let Some(command) = worktree_script(saved, own_copy) else {
             return Ok(false);
         };
         let update_activity = crate::UpdateActivity::begin(self)?;
@@ -339,7 +362,11 @@ impl Workbench {
 
         let wb = self.clone();
         let login = self.config().shell;
-        let (worktree, project) = (PathBuf::from(&worktree.path), PathBuf::from(project));
+        // The root a script copies from is the worktree's repository: in a folder of repositories, the one it came from.
+        let (worktree, project) = (
+            PathBuf::from(&worktree.path),
+            crate::worktree_repo(Path::new(project), Path::new(&worktree.path)),
+        );
         tokio::spawn(async move {
             let _update_activity = update_activity;
             let spawn = tokio::task::spawn_blocking(move || shell(&script, &worktree, &project, &login)).await;
@@ -399,12 +426,21 @@ impl Workbench {
         admitted: Option<AdmittedExecution>,
     ) {
         let wb = self.clone();
-        tokio::spawn(async move {
+        // The start's timing goes on in the spawned task: its line is written once the first message reached the agent.
+        let timing = crate::start_timing::current();
+        let send = async move {
             if let Err(text) = wb
                 .send_creation_message(&thread_id, &text, images, &context, admitted.as_ref())
                 .await
             {
+                crate::start_timing::failed();
                 let _ = wb.append(&thread_id, WbEvent::Error { text, detail: None });
+            }
+        };
+        tokio::spawn(async move {
+            match timing {
+                Some(timing) => timing.scope(send).await,
+                None => send.await,
             }
         });
     }
@@ -413,6 +449,18 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gateway_copy_runs_nothing_in_a_worktree_and_a_plain_project_its_saved_script() {
+        assert_eq!(worktree_script(Some("npm ci".into()), false).as_deref(), Some("npm ci"));
+        assert_eq!(worktree_script(None, false), None, "a plain project with no script");
+        assert_eq!(
+            worktree_script(Some("npm ci".into()), true),
+            None,
+            "a copy sets up its folder"
+        );
+        assert_eq!(worktree_script(None, true), None);
+    }
 
     fn sh(script: &str) -> Spawn {
         shell(script, &std::env::temp_dir(), &std::env::temp_dir(), &Shell::sh())

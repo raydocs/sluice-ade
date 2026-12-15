@@ -179,7 +179,8 @@ fn executor_threads() -> HashSet<String> {
         };
         let name = match fs::read_to_string(task.path().join("comm")) {
             Ok(name) => name,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            // A task can exit before open (ENOENT) or between open and read (ESRCH).
+            Err(error) if matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) => continue,
             Err(error) => panic!("failed to read thread name: {error}"),
         };
         assert!(

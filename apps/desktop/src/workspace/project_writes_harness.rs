@@ -65,6 +65,11 @@ pub(super) fn folder(id: &str, remote: Option<&str>) -> CodeProject {
 
 pub(super) fn fixture(cx: &mut TestAppContext) -> (Entity<Workspace>, Arc<BackendFixture>, &mut VisualTestContext) {
     cx.update(gpui_kit::init);
+    // The page's dialogs read the agents (`code_run::read_agents`). Without the fixture, that read runs on the
+    // `nexus-code` runtime thread, and its answer wakes a task outside the test scheduler, which then panics
+    // ("Your test is not deterministic"; seen on Windows). The catalog is thread-local, and each test has its own
+    // thread, so the fixture lasts the whole test.
+    std::mem::forget(crate::code_run::fixture_agents(Vec::new()));
     let backend = BackendFixture::new();
     let (_, events) = mpsc::unbounded();
     let (_, arrivals) = mpsc::unbounded();
@@ -72,6 +77,7 @@ pub(super) fn fixture(cx: &mut TestAppContext) -> (Entity<Workspace>, Arc<Backen
     let (workspace, cx) = cx.add_window_view(move |window, cx| {
         let mut workspace =
             Workspace::with_machine_source(gate, events, arrivals, false, MachineSource::isolated(), window, cx);
+        workspace.fixture_terminal_views();
         workspace._code_poll = Task::ready(());
         workspace._subscriptions.clear();
         // The window follows its projects model, as it does outside tests.

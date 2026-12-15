@@ -10,6 +10,11 @@ use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+pub mod editor;
+mod force_remove;
+
+pub(crate) use force_remove::force_drop_worktree;
+
 /// The checked-out branch of the repository at `path` (a worktree too), or None for a detached HEAD or no repository.
 pub fn branch(path: &Path) -> Option<String> {
     let head = std::fs::read_to_string(git_dir(path)?.join("HEAD")).ok()?;
@@ -230,21 +235,27 @@ pub(crate) const OUTPUT_CAP: usize = 4 * 1024 * 1024;
 pub(crate) const GIT_LISTING_CAP: usize = 64 * 1024 * 1024;
 
 /// Reads `pipe` to its end, keeping at most `cap` bytes: the rest is read and dropped so the writer never blocks.
-fn read_capped(mut pipe: impl std::io::Read, cap: usize) -> Vec<u8> {
+fn read_capped(pipe: impl std::io::Read, cap: usize) -> Vec<u8> {
+    capture_capped(pipe, cap).0
+}
+
+fn capture_capped(mut pipe: impl std::io::Read, cap: usize) -> (Vec<u8>, bool) {
     let mut kept = Vec::new();
     let mut chunk = [0u8; 64 * 1024];
+    let mut complete = true;
     loop {
         match pipe.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => {
                 let room = cap.saturating_sub(kept.len());
+                complete &= n <= room;
                 kept.extend_from_slice(&chunk[..n.min(room)]);
             }
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(_) => break,
+            Err(_) => return (kept, false),
         }
     }
-    kept
+    (kept, complete)
 }
 
 /// Runs `command` to its end with nothing on its input, each output kept to [`GIT_LISTING_CAP`] (stderr on a thread of
@@ -267,6 +278,7 @@ fn output_capped(mut command: std::process::Command) -> std::io::Result<Ran> {
     let stderr = stderr.and_then(|reader| reader.join().ok()).unwrap_or_default();
     let status = child.wait()?;
     Ok(Ran {
+        complete: false,
         success: status.success(),
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
@@ -944,18 +956,15 @@ pub fn remove_worktree_beyond(repo: &Path, dir: &Path, pushed: Option<&str>) -> 
 
 /// [`remove_worktree`] without its check for work: for a caller that made it. git still refuses a folder that is not
 /// one of the repository's worktrees.
+/// The person's confirmed delete uses [`force_drop_worktree`] instead.
 pub fn drop_worktree(repo: &Path, dir: &Path) -> Result<(), String> {
-    drop_worktree_with_force(repo, dir, false)
-}
-
-pub(crate) fn drop_worktree_with_force(repo: &Path, dir: &Path, discard_uncommitted: bool) -> Result<(), String> {
     if !dir.exists() {
         return changing_worktrees(repo, || git(repo, &["worktree", "prune"])).map(drop);
     }
     let path = dir.to_string_lossy();
     let mut args = vec!["worktree", "remove", path.as_ref()];
     // git refuses to remove a worktree with submodules unless forced; `would_lose_work` checked them already.
-    if discard_uncommitted || dir.join(".gitmodules").exists() {
+    if dir.join(".gitmodules").exists() {
         args.push("--force");
     }
     changing_worktrees(repo, || git(repo, &args)).map(drop)
@@ -980,19 +989,51 @@ pub(crate) const WORKTREE_UNPUSHED: &str = "This worktree has commits that aren'
 /// [`would_lose_work`], with the commits `pushed` reaches counted as pushed too: a merged pull request's head, which
 /// GitHub keeps after a squash merge deleted its branch.
 pub fn would_lose_work_beyond(dir: &Path, pushed: Option<&str>) -> Result<(), String> {
-    // Every submodule looked into, whatever `.gitmodules` or the config says: `--force` would delete what they hide.
-    if !git(dir, &["status", "--porcelain", "--ignore-submodules=none"])?.is_empty() {
+    let lost = lost_work(dir, pushed)?;
+    if lost.uncommitted > 0 {
         return Err(WORKTREE_UNCOMMITTED.into());
+    }
+    if lost.unpushed > 0 {
+        return Err(WORKTREE_UNPUSHED.into());
+    }
+    Ok(())
+}
+
+/// What removing a worktree would lose, counted: the rule [`would_lose_work`] applies, for a page that says how much.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LostWork {
+    /// Files with uncommitted changes, untracked ones too, in it or in its submodules.
+    pub uncommitted: usize,
+    /// Commits on no remote, in it or in its submodules.
+    pub unpushed: usize,
+}
+
+/// [`would_lose_work_beyond`]'s check, counted. Unpushed commits are not counted while uncommitted files are found.
+pub fn lost_work(dir: &Path, pushed: Option<&str>) -> Result<LostWork, String> {
+    let lines = |text: String| text.lines().filter(|line| !line.trim().is_empty()).count();
+    // Every submodule looked into, whatever `.gitmodules` or the config says: `--force` would delete what they hide.
+    let uncommitted = lines(git(dir, &["status", "--porcelain", "--ignore-submodules=none"])?);
+    if uncommitted > 0 {
+        return Ok(LostWork {
+            uncommitted,
+            unpushed: 0,
+        });
     }
     let unpushed = "git log --oneline HEAD --not --remotes";
     let mut log = vec!["log", "--oneline", "HEAD", "--not", "--remotes"];
     log.extend(pushed);
-    if !git(dir, &log)?.is_empty()
-        || !git(dir, &["submodule", "foreach", "--quiet", "--recursive", unpushed])?.is_empty()
-    {
-        return Err(WORKTREE_UNPUSHED.into());
-    }
-    Ok(())
+    let unpushed =
+        lines(git(dir, &log)?) + lines(git(dir, &["submodule", "foreach", "--quiet", "--recursive", unpushed])?);
+    Ok(LostWork { uncommitted, unpushed })
+}
+
+/// Whether the worktree's HEAD is in its remote's default branch (`origin/HEAD`): its work merged.
+pub fn head_merged(dir: &Path) -> bool {
+    git(
+        dir,
+        &["merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/HEAD"],
+    )
+    .is_ok()
 }
 
 /// Deletes the local branch `branch` unless one of its commits is on no remote and no other local branch; false when
@@ -1434,8 +1475,8 @@ pub fn pull_request_template(dir: &Path, max: usize) -> Option<String> {
 pub const NO_IDENTITY: &str = "Git needs your name and email before it can commit.";
 
 /// Commits everything in `dir` that changed, as the person's own git identity (their hooks run). False: nothing to commit.
-/// `marked`: in a nexus-xyz repository the commit names Nexus as a co-author, as a session's own commits do
-/// ([`crate::Host::marks_commits`]). With no name or email for git, it stages nothing and fails with [`NO_IDENTITY`].
+/// `marked`: the commit names Nexus as a co-author, as a session's own commits do ([`crate::Host::marks_commits`]).
+/// With no name or email for git, it stages nothing and fails with [`NO_IDENTITY`].
 pub fn commit_all(dir: &Path, message: &str, marked: bool) -> Result<bool, String> {
     use nexus_client::commit_trailer::{Surface, VARIABLE, parameters};
     let trailer = marked.then(|| parameters(std::env::var(VARIABLE).ok().as_deref(), Surface::Desktop));
@@ -1720,6 +1761,7 @@ pub fn base_tracking(dir: &Path) -> Option<Tracking> {
 
 /// What a command run by [`output_within`] did.
 pub(crate) struct Ran {
+    pub(crate) complete: bool,
     pub(crate) success: bool,
     pub(crate) stdout: String,
     pub(crate) stderr: String,
@@ -1751,6 +1793,15 @@ pub(crate) fn output_within(command: std::process::Command, limit: Duration) -> 
 /// child it left behind (or one that waits for a secret to appear) does not outlive it.
 pub(crate) fn output_ending_all(command: std::process::Command, limit: Duration) -> std::io::Result<Option<Ran>> {
     run_within(command, None, limit, true, OUTPUT_CAP)
+}
+
+/// [`output_ending_all`], with `input` written to the command's input when there is one.
+pub(crate) fn output_ending_all_with_input(
+    command: std::process::Command,
+    input: Option<Vec<u8>>,
+    limit: Duration,
+) -> std::io::Result<Option<Ran>> {
+    run_within(command, input, limit, true, OUTPUT_CAP)
 }
 
 /// [`output_within`], with `input` written to the command's input (on a thread of its own, so a command that writes
@@ -1788,7 +1839,7 @@ fn run_within(
     let read = |pipe: Option<Box<dyn Read + Send>>| {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let bytes = pipe.map(|pipe| read_capped(pipe, cap)).unwrap_or_default();
+            let bytes = pipe.map(|pipe| capture_capped(pipe, cap)).unwrap_or_default();
             let _ = tx.send(bytes);
         });
         rx
@@ -1818,16 +1869,21 @@ fn run_within(
         std::thread::sleep(Duration::from_millis(50));
     };
     let drained = Instant::now() + OUTPUT_DRAIN;
-    let take = |rx: std::sync::mpsc::Receiver<Vec<u8>>| {
-        let bytes = rx
+    let take = |rx: std::sync::mpsc::Receiver<(Vec<u8>, bool)>| {
+        let (bytes, complete) = rx
             .recv_timeout(drained.saturating_duration_since(Instant::now()))
             .unwrap_or_default();
-        String::from_utf8_lossy(&bytes).into_owned()
+        let text = String::from_utf8_lossy(&bytes);
+        let complete = complete && matches!(text, std::borrow::Cow::Borrowed(_));
+        (text.into_owned(), complete)
     };
+    let (stdout, stdout_complete) = take(stdout);
+    let (stderr, stderr_complete) = take(stderr);
     Ok(Some(Ran {
         success: status.success(),
-        stdout: take(stdout),
-        stderr: take(stderr),
+        stdout,
+        stderr,
+        complete: stdout_complete && stderr_complete,
     }))
 }
 
@@ -2034,6 +2090,39 @@ pub fn merge_base_branch(dir: &Path, branch: &str) -> Option<String> {
 pub fn pull_request(dir: &Path, base: &str, title: &str, body: &str, path: &str) -> Result<String, String> {
     let host = Host::of_repo(dir);
     pull_request_with(host, Path::new(host.program()), dir, base, title, body, path)
+}
+
+/// Whether a new pull request from `dir` may carry the Nexus footer. Anywhere when the person chose
+/// `always`; else only a GitHub repository, not a fork, whose owner is the person's own login. A repository that cannot be read, a
+/// GitLab project or an unknown login says no: the footer never goes where ownership is not shown.
+pub fn may_carry_footer(dir: &Path, own_repos_only: bool, path: &str) -> bool {
+    if !own_repos_only {
+        return true;
+    }
+    if Host::of_repo(dir) != Host::GitHub {
+        return false;
+    }
+    let host = Host::GitHub;
+    let program = Path::new(host.program());
+    let run = |args: &[&str]| cli_within(host, program, dir, path, args, GH_LIMIT, "");
+    match (
+        run(&[
+            "repo",
+            "view",
+            "--json",
+            "owner,isFork",
+            "--jq",
+            "(.isFork|tostring) + \" \" + .owner.login",
+        ]),
+        run(&["api", "user", "--jq", ".login"]),
+    ) {
+        // A fork of someone else's project: its pull request goes into their repository, so no footer there.
+        (Ok(repo), Ok(login)) => match repo.trim().split_once(' ') {
+            Some(("false", owner)) => crate::attribution::owns(owner, &login),
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 fn pull_request_with(

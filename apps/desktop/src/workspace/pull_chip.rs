@@ -41,6 +41,32 @@ pub(in crate::workspace) struct PullsCard {
     picked: Option<String>,
 }
 
+/// What a click on a row of the card's list does.
+#[derive(Debug, PartialEq, Eq)]
+enum RowClick {
+    /// Show that pull request's details in the card.
+    Show,
+    /// Open the pull request the card already shows. `page_url` is None for the chip's own one.
+    Open { page_url: Option<String> },
+}
+
+/// A click on `clicked`, while the card shows `picked` and the chip shows `shown`.
+fn row_click(clicked: &str, picked: &str, shown: &str) -> RowClick {
+    if clicked != picked {
+        return RowClick::Show;
+    }
+    RowClick::Open {
+        page_url: (clicked != shown).then(|| clicked.to_string()),
+    }
+}
+
+/// Whether the card offers "Push changes": one of the session's pull requests is open, the session has its own branch,
+/// and it does not review someone else's. Where the session runs does not matter: the form pushes from this computer,
+/// a server or a cloud machine (`git_relay.rs`).
+fn offers_push(any_open: bool, branch: bool, review: bool) -> bool {
+    any_open && branch && !review
+}
+
 /// A quiet button beside the card's main one.
 fn second_button(id: &'static str, label: &'static str, palette: Palette) -> Stateful<Div> {
     div()
@@ -84,13 +110,18 @@ impl Workspace {
         palette: Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        // This computer watches its own sessions and its SSH servers'; a cloud session has only its link.
+        // This computer watches its own sessions and the machine sessions it has read; any other has only its link.
         let watched = self.watches_pull(session);
         let watch = watched.then(|| crate::pr_watch::known(&session.id)).flatten();
-        let shown = watch.as_ref().and_then(|watch| watch.status.clone());
-        if let (false, Some(shown)) = (session.review, shown) {
+        let linked = watch.as_ref().and_then(|watch| watch.status.clone());
+        if let (false, Some(linked)) = (session.review, linked) {
             let pulls = watch.as_ref().map(chip::session_pulls).unwrap_or_default();
-            return Some(self.render_chip(session, shown, pulls, palette, cx));
+            // The chip stands for all of them (`nexus_pull_requests::aggregate`): never Merged while one is open.
+            let shown = watched
+                .then(|| crate::pr_watch::aggregate(&session.id))
+                .flatten()
+                .map_or_else(|| linked.clone(), |all| all.lead.clone());
+            return Some(self.render_chip(session, shown, &linked.url, pulls, palette, cx));
         }
         if let Some(url) = session.pull_request.clone() {
             return Some(self.render_pull_link(session, url, palette, cx));
@@ -209,10 +240,12 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// `shown`: the pull request the chip draws; `linked`: the session's own one, which the page opens with no URL.
     fn render_chip(
         &self,
         session: &CodeSession,
         shown: PullRequestStatus,
+        linked: &str,
         pulls: Vec<PullRequestStatus>,
         palette: Palette,
         cx: &mut Context<Self>,
@@ -288,7 +321,7 @@ impl Workspace {
                     .find(|pull| Some(pull.url.as_str()) == picked)
                     .cloned()
                     .unwrap_or_else(|| shown.clone());
-                Some(self.render_pulls_card(session, &shown, &pull, &pulls, palette, cx))
+                Some(self.render_pulls_card(session, linked, &pull, &pulls, palette, cx))
             }
             _ => None,
         };
@@ -298,7 +331,7 @@ impl Workspace {
     fn render_pulls_card(
         &self,
         session: &CodeSession,
-        shown: &PullRequestStatus,
+        linked: &str,
         pull: &PullRequestStatus,
         pulls: &[PullRequestStatus],
         palette: Palette,
@@ -337,17 +370,31 @@ impl Workspace {
                     cx.notify();
                 }
             }));
-        // Several: as stacks, top first, the picked one on a fill.
+        // Several: as stacks, top first, the picked one on a fill. A click shows a row; a click on the one shown
+        // opens it, as its main button does.
         if pulls.len() > 1 {
             let this = cx.entity().downgrade();
             let card_id = id.clone();
-            let pick: Pick = std::rc::Rc::new(move |url, _, cx| {
-                this.update(cx, |this, cx| {
-                    if let Some(TopPanel::Pulls(card)) = this.overlay.code_top_mut()
-                        && card.id == card_id
-                    {
-                        card.picked = Some(url);
+            let picked_url = pull.url.clone();
+            let shown_url = linked.to_string();
+            let pick: Pick = std::rc::Rc::new(move |url, window, cx| {
+                this.update(cx, |this, cx| match row_click(&url, &picked_url, &shown_url) {
+                    RowClick::Open { page_url } => {
+                        this.overlay.close_code_top();
+                        if crate::pull_page::has_page(&url) {
+                            this.open_pull_at(&card_id, page_url, window, cx);
+                        } else {
+                            crate::external_link::open(&url, cx);
+                        }
                         cx.notify();
+                    }
+                    RowClick::Show => {
+                        if let Some(TopPanel::Pulls(card)) = this.overlay.code_top_mut()
+                            && card.id == card_id
+                        {
+                            card.picked = Some(url);
+                            cx.notify();
+                        }
                     }
                 })
                 .ok();
@@ -497,7 +544,7 @@ impl Workspace {
         }
         // Push changes to the branch, and the page with checks, comments and merge.
         let any_open = pulls.iter().any(|entry| entry.state == "OPEN");
-        let pushes = any_open && session.branch.is_some() && !session.review && session.machine.is_none();
+        let pushes = offers_push(any_open, session.branch.is_some(), session.review);
         let mut actions = h_flex().justify_end().gap(px(8.));
         if pushes {
             let push_id = id.clone();
@@ -510,7 +557,7 @@ impl Workspace {
                 )),
             );
         }
-        let page_url = (pull.url != shown.url).then(|| pull.url.clone());
+        let page_url = (pull.url != linked).then(|| pull.url.clone());
         let url = pull.url.clone();
         actions = actions.child(if crate::pull_page::has_page(&pull.url) {
             submit_button("pulls-card-page", "Checks, comments and merge", true, palette).on_click(cx.listener(
@@ -530,5 +577,44 @@ impl Workspace {
         });
         details = details.child(actions);
         popover(body.child(details), palette)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RowClick, offers_push, row_click};
+
+    #[test]
+    fn push_changes_shows_for_an_open_pull_request_on_the_sessions_own_branch_wherever_it_runs() {
+        assert!(offers_push(true, true, false));
+        assert!(!offers_push(false, true, false), "nothing open to push to");
+        assert!(!offers_push(true, false, false), "no branch of its own");
+        assert!(
+            !offers_push(true, true, true),
+            "a review of someone else's pull request"
+        );
+    }
+
+    const CHIP: &str = "https://github.com/example/repo/pull/3";
+    const OTHER: &str = "https://github.com/example/repo/pull/2";
+
+    #[test]
+    fn a_row_the_card_does_not_show_is_shown() {
+        assert_eq!(row_click(OTHER, CHIP, CHIP), RowClick::Show);
+    }
+
+    #[test]
+    fn the_shown_row_opens_the_chips_pull_request() {
+        assert_eq!(row_click(CHIP, CHIP, CHIP), RowClick::Open { page_url: None });
+    }
+
+    #[test]
+    fn the_shown_row_opens_its_own_pull_request_not_the_chips() {
+        assert_eq!(
+            row_click(OTHER, OTHER, CHIP),
+            RowClick::Open {
+                page_url: Some(OTHER.to_string())
+            }
+        );
     }
 }
