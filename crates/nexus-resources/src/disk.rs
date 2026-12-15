@@ -181,19 +181,8 @@ pub fn output_changed(dir: &Path) -> Option<std::time::SystemTime> {
 }
 
 /// The space free for this user on the disk that holds `path`. None where it can't be read.
-// `fsblkcnt_t` is a u64 on Linux and a u32 on macOS.
-#[allow(clippy::useless_conversion)]
 pub fn free_bytes(path: &Path) -> Option<u64> {
-    #[cfg(unix)]
-    {
-        let stat = nix::sys::statvfs::statvfs(path).ok()?;
-        Some(u64::from(stat.blocks_available()) * stat.fragment_size())
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        None
-    }
+    fs4::available_space(path).ok()
 }
 
 /// Sizes measured, each with when: a page that opens again shows them at once, and measures a folder again only

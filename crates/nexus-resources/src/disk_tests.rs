@@ -46,9 +46,7 @@ fn a_folder_with_no_output_has_none_and_a_missing_one_is_empty() {
     assert_eq!(output_changed(&dir), None);
     assert_eq!(worktree_size(&dir.join("gone")), WorktreeSize::default());
     assert_eq!(dir_size(&dir.join("gone")), 0);
-    if cfg!(unix) {
-        assert!(free_bytes(&dir).is_some_and(|free| free > 0));
-    }
+    assert!(free_bytes(&dir).is_some_and(|free| free > 0));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
