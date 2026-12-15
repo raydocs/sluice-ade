@@ -80,6 +80,13 @@ Nexus maintainers approve every change before it merges.
 
 The rules in `.review-bot/rules/` outside `shared/` belong to this repository.
 
+### Daily Rust work
+
+- Use `just dev <build|check|test> <package>` for one package. Follow [the Subrosa pin and Cargo fallback](CONTRIBUTING.md#daily-rust-work).
+- Keep Cargo manifests and the lockfile. Do not run `sr import`.
+- Report cached test passes separately from executions. The recipe uses `--verify-reuse` to rerun cached passes with Subrosa.
+- Use the [Cargo checks](CONTRIBUTING.md#tests-and-checks) for full validation. Keep CLI features separate from Desktop.
+
 ### Where new code goes
 
 - Keep sorting, grouping, labels, defaults and parsing in plain functions with unit tests.

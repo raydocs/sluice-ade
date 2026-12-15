@@ -94,14 +94,15 @@ If many tests fail with "too many open files", raise the limit first: `ulimit -n
 
 | Part | Command | CI workflow |
 | --- | --- | --- |
-| One shared crate | `cargo test --locked -p nexus-agents` | `crates.yml` |
+| One shared crate | `just dev test nexus-agents` | `crates.yml` |
 | All shared crates | `cargo test --locked --workspace --exclude nexus-desktop-gpui --exclude nexus-cli` | `crates.yml` |
 | Desktop app | `cargo test --locked -p nexus-desktop-gpui` | `desktop.yml` |
 | CLI | `cargo test --locked -p nexus-cli --no-default-features` | `cli.yml` |
 | Kit and phone app | `npm ci`, then `npm test` | `mobile.yml` |
 | Architecture check | `python3 apps/desktop/scripts/architecture_check.py` | `architecture.yml` |
 
-CI runs the Rust tests with `cargo nextest run`. Either runner works locally.
+See [daily Rust work](../../CONTRIBUTING.md#daily-rust-work) for Subrosa setup and the Cargo fallback.
+CI runs the Rust tests with `cargo nextest run`.
 
 How to write each kind of test:
 
@@ -129,7 +130,7 @@ Every fix lands with a test that fails before the change.
 Point the app at a local Gateway like this:
 
 ```sh
-NEXUS_URL=http://localhost:8080 NEXUS_LOG=debug cargo run --locked --profile fast -p nexus-desktop-gpui
+NEXUS_URL=http://localhost:8080 NEXUS_LOG=debug cargo run --locked --profile fast -p nexus-desktop-gpui --bin sluice-desktop
 ```
 
 A page that does not open on Linux often means CEF is missing. The build prints a warning when it finds no `libcef` under `CEF_PATH`.

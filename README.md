@@ -35,10 +35,22 @@ This repository holds the native desktop app (`sluice-desktop` / `Sluice.app` / 
 
 ## Quick Start
 
+For daily Rust work, use [the single-package commands](CONTRIBUTING.md#daily-rust-work) from the repository root:
+
+```sh
+just dev build sluice-bridge
+just dev check sluice-bridge
+just dev test sluice-bridge
+```
+
+These commands prefer pinned Subrosa on verified Linux packages and use Cargo elsewhere.
+Use Cargo for native binaries, custom profiles and releases.
+
 Build the fast binaries (`sluice`, `sluice-desktop`, `sluice-desktop-helper`, and `sluice-bridge`) from the repository root:
 
 ```sh
-cargo build -p sluice-bridge -p nexus-cli -p nexus-desktop-gpui --locked --profile fast
+cargo build -p sluice-bridge -p nexus-desktop-gpui --locked --profile fast
+cargo build -p nexus-cli --locked --profile fast
 ```
 
 Start the local Sluice bridge daemon (listens on loopback and persists state in `~/.sluice` with `0700`/`0600` permissions):
