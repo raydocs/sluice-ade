@@ -214,8 +214,8 @@ The bundled `develop-in-layerfs` skill and its MIT license match commit `1a8d46c
 ## Integration baseline
 
 The fork started at `8fda2ec8` with Nexus base `f2c0ef6a`.
-Desktop includes the [Nexus main delta](https://github.com/nexus-xyz/nexus/compare/031d23a0...4c0b2c25) after v0.15.1 (`031d23a0`, MIT).
-The upstream commit is `4c0b2c25af530c1e51dca3308f9555dbf1fed9f7`. Its manifest says 0.15.2, not a published release.
+Desktop includes the [Nexus main delta](https://github.com/nexus-xyz/nexus/compare/031d23a0...f9710cfc) after v0.15.1 (`031d23a0`, MIT).
+The upstream commit is `f9710cfc2e8aa2d635809398b0ffca1950284bb6`. Its manifest says 0.15.2, not a published release.
 Open More → Resources to filter sessions, stop an agent or archive a session.
 The Disk tab shows a total but does not list individual worktrees yet.
 ADE keeps its own contribution rules, workflow triggers and Linux sandbox checks.
