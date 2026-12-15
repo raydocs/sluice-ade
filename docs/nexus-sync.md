@@ -10,7 +10,7 @@ Disable this workflow in Actions to pause the schedule.
 Only the [checkpoint](../.github/nexus-base) on `main` counts. PR #19 integrated `f9710cfc` as a delta, without importing its ancestry.
 The job compares that checkpoint with upstream main. Identical tips need no model, PR or notification.
 Git merges the checkpoint, fork main and incoming tip without checking out incoming code.
-Only regular Rust source files in selected directories and Markdown under `docs` qualify. The job excludes sensitive names.
+Only listed CLI views, desktop UI primitives and Markdown under `docs` qualify. The job excludes sensitive names.
 Review changes inside allowed files for permissions, signing, publication and data handling. Stop automation for sensitive behavior.
 
 The scheduled job reserves `automation/nexus-batch-<checkpoint>` and reproduces the commit before merging.
@@ -23,11 +23,20 @@ GitHub must permit Actions to create PRs. The job uses the repository token with
 GitHub can require **Approve workflows to run** on [automation PRs](https://docs.github.com/en/actions/concepts/security/github_token).
 Inspect the diff before allowing CI. Keep credentials out of PR tests.
 The owner must independently review the complete change and approve that head in GitHub.
-Include the SHA, scope, findings and verdict in the approval. Never approve your own implementation.
+Use three lines in the approval. Replace each placeholder. Never approve your own implementation.
+
+```text
+Approve FULL_HEAD_SHA
+Scope: FILES_AND_BEHAVIOR_REVIEWED
+Findings: RESULT_AND_REMAINING_RISKS
+```
+
 The next scheduled run checks provenance, approval, main, security scans, applicable CI and other reported checks.
 It requests a normal GitHub merge pinned to the head and reports the result on the PR.
 GitHub can suppress push checks after a token merge. The job then checks the identical tested parent tree.
-Use branch protection for server-side enforcement. The GitHub merge API pins the head but cannot atomically pin the base.
+The GitHub merge API pins the head but cannot atomically pin the base.
+Automatic merging requires an active repository ruleset on main with no bypass actors and strict up-to-date checks.
+Require `leak-gate` from GitHub Actions. If the job cannot verify these rules, merge manually after review.
 
 ## Resolve a stop
 

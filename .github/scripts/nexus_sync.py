@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 
+from gates_nexus_sync import protected, verified
+
 REPO = 'raydocs/sluice-ade'
 UPSTREAM = 'https://github.com/nexus-xyz/nexus.git'
 BASE = '.github/nexus-base'
@@ -36,7 +38,9 @@ def changes(start, end):
     for meta, path in zip(raw[::2], raw[1::2]):
         modes = meta[1:].split()[:2]
         if (not set(modes) <= {'100644', '000000'}
-                or not re.fullmatch(r'(apps/(cli|desktop)|crates/nexus-[a-z0-9-]+)/src/[\w/]+\.rs|docs/[\w/-]+\.md', path)
+                or not re.fullmatch(r'apps/cli/src/tui/(view|list|markdown)\.rs|'
+                                    r'crates/nexus-desktop-ui/src/(badge|bounds|buttons|format|motion|palette|tokens)\.rs|'
+                                    r'docs/[\w/-]+\.md', path)
                 or re.search('auth|privileg|permission|sign|release|deploy|secret|sandbox|policy|credential|token|security|gateway|cloud|debug_driver', path, re.I)):
             raise Manual('Sensitive or unsupported paths require maintainer review.')
         paths.append(path)
@@ -70,49 +74,17 @@ def candidate(main, base, target):
     return head, paths
 
 
-def required(paths):
-    names = {'leak-gate', 'verify'}
-    if any(p.startswith(('apps/cli/', 'crates/')) for p in paths):
-        names.add('cli')
-    if any(p.startswith('crates/') for p in paths):
-        names.add('crates')
-    if any(p.startswith('apps/desktop/') for p in paths):
-        names.add('ratchet')
-    if any(p.startswith(('apps/desktop/', 'crates/')) for p in paths):
-        names.update(f'desktop ({os_name}-latest)' for os_name in ('ubuntu', 'windows', 'macos'))
-    return names
-
-
-def ready(pr, main, head, branch, paths, reviews, checks, statuses):
+def ready(pr, main, head, branch, reviews):
     if (pr['user']['login'] != BOT or pr['head']['repo']['full_name'] != REPO
             or pr['head']['ref'] != branch or pr['head']['sha'] != head
             or pr['base']['ref'] != 'main' or pr['base']['sha'] != main
             or pr['state'] != 'open' or pr['draft'] or pr['mergeable_state'] != 'clean'
             or pr['review_comments'] or pr['comments'] or len(reviews) >= 100):
         return False
-    if not reviews or any(r['user']['login'] != 'raydocs' or r['state'] != 'APPROVED'
-                          or r['commit_id'] != head or not (r['body'] or '').strip() for r in reviews):
-        return False
-    return green(head, paths, checks, statuses)
-
-
-def green(head, paths, checks, statuses):
-    runs = checks['check_runs']
-    if checks['total_count'] != len(runs) or statuses['total_count'] != len(statuses['statuses']):
-        return False
-    if any(s['state'] != 'success' for s in statuses['statuses']):
-        return False
-    passed = set()
-    for run in runs:
-        if run['head_sha'] != head or run['status'] != 'completed':
-            return False
-        if run['name'] == 'sync' and run['conclusion'] == 'skipped' and run['app']['id'] == 15368:
-            continue  # The scheduled write job never runs on PRs.
-        if run['conclusion'] != 'success':
-            return False
-        if run['app']['id'] == 15368:  # GitHub Actions
-            passed.add(run['name'])
-    return required(paths) <= passed
+    return bool(reviews) and all(
+        r['user']['login'] == 'raydocs' and r['state'] == 'APPROVED' and r['commit_id'] == head
+        and re.fullmatch(rf'Approve {head}\nScope: \S[^\n]*\nFindings: \S.*',
+                         (r['body'] or '').replace('\r', '').strip(), re.S) for r in reviews)
 
 
 def reconcile(main, base, tip, apply):
@@ -158,24 +130,12 @@ def reconcile(main, base, tip, apply):
     number = batches[0]['number']
     endpoint = f'pulls/{number}'
     reviews = api(f'{endpoint}/reviews?per_page=100')
-    checks = api(f'commits/{head}/check-runs?per_page=100')
-    statuses = api(f'commits/{head}/status?per_page=100')
-    if not ready(api(endpoint), main, head, branch, paths, reviews, checks, statuses):
+    if not ready(api(endpoint), main, head, branch, reviews):
         raise Manual(f'Check PR #{number}: CI, review or provenance is incomplete. Do not merge automatically.')
-    runs = api(f'actions/runs?event=push&head_sha={main}&per_page=100')
-    if (runs['total_count'] != len(runs['workflow_runs'])
-            or any(r['conclusion'] != 'success' for r in runs['workflow_runs'])):
-        raise Manual('Check the current main branch CI before merging.')
-    if not runs['total_count']:
-        # GITHUB_TOKEN merges suppress push workflows. Accept only the identical tested tree.
-        parents = git('show', '-s', '--format=%P', main).split()
-        if len(parents) != 2 or git('rev-parse', main + '^{tree}') != git('rev-parse', parents[1] + '^{tree}'):
-            raise Manual('Missing main CI.')
-        previous = parents[1]
-        files = git('diff', '--name-only', '-z', parents[0], previous).split('\0')
-        if not green(previous, files, api(f'commits/{previous}/check-runs?per_page=100'),
-                     api(f'commits/{previous}/status?per_page=100')):
-            raise Manual('Missing checks for the previous batch.')
+    if not verified(api, git, main, head, branch, number, paths):
+        raise Manual(f'Incomplete or failing CI for PR #{number} or main.')
+    if not protected(api):
+        raise Manual('Strict main rules without bypass are required for automatic merging.')
     if api('git/ref/heads/main')['object']['sha'] != main:
         raise Manual('Main moved during review.')
     result = api(f'{endpoint}/merge', 'PUT', sha=head, merge_method='merge',
@@ -203,7 +163,7 @@ def run(apply):
         if apply:
             title = f'Nexus sync needs review from {base[:12]}'
             issues = api('issues?state=open&creator=github-actions%5Bbot%5D&per_page=100')
-            if not any(i['title'] == title and 'pull_request' not in i for i in issues):
+            if len(issues) < 100 and not any(i['title'] == title and 'pull_request' not in i for i in issues):
                 api('issues', 'POST', title=title, body=f'@raydocs {reason}\n\n'
                     f'https://github.com/nexus-xyz/nexus/compare/{base}...{tip}\n\n'
                     f'https://github.com/{REPO}/actions/runs/{os.environ["GITHUB_RUN_ID"]}\n\n'

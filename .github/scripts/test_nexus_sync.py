@@ -29,7 +29,7 @@ class Sync(unittest.TestCase):
         git('config', 'user.email', 'tests@example.org')
         git('init', '--bare', '-q', 'remote.git')
         git('remote', 'add', 'origin', str(Path('remote.git').resolve()))
-        self.file = 'apps/cli/src/view.rs'
+        self.file = 'apps/cli/src/tui/view.rs'
         self.lines = 'Nexus\n1\n2\n3\n4\n5\nold\n'
         self.base = commit(self.file, self.lines)
         git('switch', '-qc', 'upstream')
@@ -59,7 +59,9 @@ class Sync(unittest.TestCase):
         clash = commit(self.file, self.lines.replace('Nexus', 'Other'))
         with self.assertRaisesRegex(Manual, 'conflict'):
             candidate(self.main, self.base, clash)
-        for path in ['.github/workflows/cli.yml', 'apps/cli/src/permissions.rs', 'build.rs']:
+        for path in ['.github/workflows/cli.yml', 'apps/cli/src/permissions.rs', 'build.rs',
+                     'crates/nexus-desktop-services/src/keychain.rs',
+                     'crates/nexus-desktop-services/src/updates/install.rs']:
             git('reset', '--hard', self.tip)
             with self.assertRaisesRegex(Manual, 'Sensitive'):
                 candidate(self.main, self.base, commit(path, 'change'))
@@ -87,27 +89,56 @@ class Sync(unittest.TestCase):
               'user': {'login': sync.BOT}, 'comments': 0, 'review_comments': 0,
               'base': {'ref': 'main', 'sha': self.main},
               'head': {'ref': self.branch, 'sha': head, 'repo': {'full_name': sync.REPO}}}
-        approval = {'user': {'login': 'raydocs'}, 'state': 'APPROVED', 'commit_id': head, 'body': 'Reviewed'}
-        runs = [{'head_sha': head, 'app': {'id': 15368}, 'name': name, 'status': 'completed', 'conclusion': 'success'}
-                for name in ['cli', 'leak-gate', 'verify']]
+        approval = {'user': {'login': 'raydocs'}, 'state': 'APPROVED', 'commit_id': head,
+                    'body': f'Approve {head}\nScope: view\nFindings: No blockers'}
+        runs = [{'head_sha': head, 'app': {'id': 15368}, 'name': name, 'status': 'completed',
+                 'conclusion': 'success', 'check_suite': {'id': i}}
+                for i, name in enumerate(['cli', 'leak-gate', 'verify'])]
+        workflows = [{'head_sha': head, 'event': 'pull_request', 'head_branch': self.branch,
+                      'check_suite_id': i, 'path': f'.github/workflows/{name}.yml',
+                      'pull_requests': [pr], 'conclusion': 'success'}
+                     for i, name in enumerate(['cli', 'leak-gate', 'nexus-sync'])]
+        push = {'total_count': 1, 'workflow_runs': [{'event': 'push', 'head_branch': 'main',
+                'head_sha': self.main, 'conclusion': 'success', 'check_suite_id': 1,
+                'path': '.github/workflows/leak-gate.yml'}]}
+        status = {'total_count': 0, 'statuses': []}
+        main_checks = {'total_count': 1, 'check_runs': [runs[1] | {'head_sha': self.main}]}
+        rules = [{'type': 'required_status_checks', 'ruleset_source_type': 'Repository', 'ruleset_id': 1,
+                  'parameters': {'strict_required_status_checks_policy': True,
+                                 'required_status_checks': [{'context': 'leak-gate', 'integration_id': 15368}]}}]
         for review, checks, pull in [([], runs, pr), ([approval | {'commit_id': self.base}], runs, pr),
+                                     ([approval | {'body': 'Reviewed'}], runs, pr),
+                                     ([approval], [runs[0] | {'check_suite': {'id': 1}}, *runs[1:]], pr),
                                      ([approval], runs[1:], pr), ([approval], runs + [runs[0] | {'conclusion': 'failure'}], pr),
                                      ([approval], runs, pr | {'user': {'login': 'someone'}}),
                                      ([approval], runs, pr | {'head': pr['head'] | {'sha': self.tip}}),
                                      ([approval], runs, pr | {'base': {'sha': self.tip, 'ref': 'main'}}),
                                      ([approval], runs, pr)]:
-            responses = [[pr], main, review, {'total_count': len(checks), 'check_runs': checks},
-                         {'total_count': 0, 'statuses': []}, pull,
-                         {'total_count': 1, 'workflow_runs': [{'conclusion': 'success'}]}, main,
+            responses = [[pr], main, review, pull, {'total_count': 3, 'workflow_runs': workflows},
+                         {'total_count': len(checks), 'check_runs': checks}, status, push, main_checks, status,
+                         rules, {'bypass_actors': [], 'enforcement': 'active'}, main,
                          {'merged': True, 'sha': 'merged'}, {'object': {'sha': 'merged'}}, {}]
             with patch.object(sync, 'api', side_effect=responses) as api:
                 if review == [approval] and checks == runs and pull == pr:
                     reconcile(self.main, self.base, self.tip, True)
-                    self.assertEqual(api.call_args_list[8].kwargs['sha'], head)
+                    self.assertEqual(api.call_args_list[-3].kwargs['sha'], head)
                 else:
                     with self.assertRaises(Manual):
                         reconcile(self.main, self.base, self.tip, True)
                     self.assertTrue(all(len(c.args) == 1 for c in api.call_args_list))
+
+        for index, replacement in [(10, []), (11, {'enforcement': 'active', 'bypass_actors': ['someone']}),
+                                   (12, {'object': {'sha': 'moved'}}), (8, {'total_count': 1, 'check_runs': []})]:
+            blocked = responses.copy()
+            blocked[index] = replacement
+            with patch.object(sync, 'api', side_effect=blocked) as api:
+                with self.assertRaises(Manual):
+                    reconcile(self.main, self.base, self.tip, True)
+                self.assertTrue(all(len(c.args) == 1 for c in api.call_args_list))
+
+        from gates_nexus_sync import green
+        with patch.object(sync, 'api', side_effect=[main_checks, status]):
+            self.assertFalse(green(sync.api, push, self.main, ['crates/example/src/lib.rs'], 'main'))
 
 
 if __name__ == '__main__':
