@@ -100,7 +100,7 @@ fn groups_and_items_say_what_they_are() {
     assert_eq!(item_note(&build), "rustc ×7, ld, cargo · since 4 min");
     let mut helper = item("nexus --mcp", 9, usage(38, 0.));
     helper.nexus = true;
-    assert_eq!(item_note(&helper), "Nexus helper");
+    assert_eq!(item_note(&helper), "Sluice helper");
     assert_eq!(age(45), "45s");
     assert_eq!(age(3 * 86_400), "3d");
 }

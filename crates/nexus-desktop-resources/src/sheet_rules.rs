@@ -118,10 +118,10 @@ pub fn group_note(part: Part, items: &[Item]) -> String {
     }
 }
 
-/// An item's second line: "pid 48211 · since 2h 14m", "rustc ×7, ld · 4 min", "Nexus helper".
+/// An item's second line: "pid 48211 · since 2h 14m", "rustc ×7, ld · 4 min", "Sluice helper".
 pub fn item_note(item: &Item) -> String {
     if item.nexus {
-        return "Nexus helper".into();
+        return "Sluice helper".into();
     }
     if item.session.is_some() {
         return format!("{} · subsession", processes(item.usage.procs));

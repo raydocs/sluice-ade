@@ -368,8 +368,7 @@ impl ResourcesPage {
                                 {
                                     let path = path.clone();
                                     move |this, _, _, cx| {
-                                        this.disk_ui.menu = None;
-                                        this.clear_output(path.clone(), cx);
+                                        this.ask_to_free(crate::free_plan::clear(path.clone(), output), cx);
                                     }
                                 },
                             )),

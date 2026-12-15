@@ -80,7 +80,7 @@ impl Plan {
         if self.steps.iter().any(|step| matches!(step, Step::Remove { .. })) {
             "Branches stay, so every session can be opened again. Its worktree is made again from the branch."
         } else {
-            "Each worktree stays. The next build makes its output again."
+            "Each worktree stays. Only Git-ignored output is deleted. Check for personal files before continuing."
         }
     }
 
@@ -177,6 +177,19 @@ pub fn suggestions(rows: &[WorktreeRow], safe: &SafeToFree, which: Option<Which>
         plan.kept = safe.kept.line();
     }
     plan
+}
+
+pub fn clear(path: String, bytes: u64) -> Plan {
+    Plan {
+        lines: vec![Line {
+            kind: LineKind::Clear,
+            text: format!("Clear build output in {path}"),
+            sub: None,
+            bytes,
+        }],
+        steps: vec![Step::Clear { path, bytes }],
+        kept: None,
+    }
 }
 
 /// "Free disk…" on worktrees: remove each that can go. `stop` lists sessions to stop first ("Stop and free disk…"),

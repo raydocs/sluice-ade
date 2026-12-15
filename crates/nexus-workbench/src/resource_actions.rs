@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::git::git;
 use crate::{Result, Workbench};
 
 /// The variable every process of a session inherits from its harness.
@@ -45,9 +46,31 @@ impl Workbench {
 fn clear_output(dir: &Path) -> Result<u64> {
     let mut freed = 0;
     for output in nexus_resources::disk::output_dirs(dir) {
+        // A folder name alone does not make its contents disposable. Leave mixed folders intact.
+        let relative = output
+            .strip_prefix(dir)
+            .ok()
+            .and_then(Path::to_str)
+            .ok_or("Invalid output path")?;
+        let files = git(
+            dir,
+            &[
+                "--literal-pathspecs",
+                "ls-files",
+                "-z",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "--",
+                relative,
+            ],
+        )?;
+        if !files.is_empty() {
+            continue;
+        }
         let bytes = nexus_resources::disk::dir_size(&output);
-        std::fs::remove_dir_all(&output).map_err(|error| format!("Could not remove {}: {error}", output.display()))?;
-        freed += bytes;
+        git(dir, &["--literal-pathspecs", "clean", "-fdXq", "--", relative])?;
+        freed += bytes.saturating_sub(nexus_resources::disk::dir_size(&output));
     }
     Ok(freed)
 }
@@ -75,9 +98,15 @@ mod tests {
     #[test]
     fn clearing_removes_only_build_and_dependency_folders() {
         let dir = std::env::temp_dir().join(format!("nexus-clear-output-{}", std::process::id()));
-        for folder in ["target/debug", "web/node_modules/x", "src"] {
+        for folder in ["target/debug", "web/node_modules/x", "src", "dist", "other/dist"] {
             std::fs::create_dir_all(dir.join(folder)).expect("test setup");
         }
+        git(&dir, &["init", "-q"]).expect("init");
+        std::fs::write(dir.join(".gitignore"), "target/\nnode_modules/\n/dist/\n").expect("ignore outputs");
+        std::fs::write(dir.join("dist/index.js"), "original").expect("write source");
+        git(&dir, &["add", "-f", "dist/index.js"]).expect("track source");
+        std::fs::write(dir.join("dist/index.js"), "edited").expect("edit source");
+        std::fs::write(dir.join("other/dist/source.js"), "untracked").expect("untracked source");
         std::fs::write(dir.join("target/debug/big"), vec![0u8; 64 * 1024]).expect("test setup");
         std::fs::write(dir.join("src/main.rs"), "fn main() {}").expect("test setup");
         let freed = clear_output(&dir).expect("test setup");
@@ -86,6 +115,14 @@ mod tests {
         assert!(!dir.join("web/node_modules").exists());
         assert!(dir.join("web").exists());
         assert!(dir.join("src/main.rs").exists());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("dist/index.js")).expect("tracked"),
+            "edited"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("other/dist/source.js")).expect("untracked"),
+            "untracked"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

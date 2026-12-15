@@ -32,8 +32,6 @@ pub struct Sheet {
     pub metric: SheetMetric,
     /// Groups the person opened or closed, against the default (the largest open).
     pub toggled: HashSet<Part>,
-    /// Clearing build output is under way.
-    pub clearing: bool,
     /// What the last action said, when it failed.
     pub error: Option<String>,
 }
@@ -83,30 +81,6 @@ impl ResourcesPage {
             .cloned()
     }
 
-    pub(crate) fn clear_output(&mut self, path: String, cx: &mut Context<Self>) {
-        if let Some(sheet) = &mut self.sheet {
-            sheet.clearing = true;
-            sheet.error = None;
-        }
-        let reply = self.host.clear_output(path.clone(), cx);
-        cx.spawn(async move |this, cx| {
-            let result = reply
-                .await
-                .unwrap_or_else(|_| Err("The app closed the request.".into()));
-            this.update(cx, |this, cx| {
-                if let Some(sheet) = &mut this.sheet {
-                    sheet.clearing = false;
-                    sheet.error = result.err();
-                }
-                crate::disk_scan::forget(&path);
-                this.rescan(cx);
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
     fn stop_command(&mut self, id: String, pid: u32, cx: &mut Context<Self>) {
         let reply = self.host.stop_process(id, pid, cx);
         cx.spawn(async move |this, cx| {
@@ -149,7 +123,7 @@ impl ResourcesPage {
                     cx,
                 )
                 .into_any_element(),
-            None => self.render_disk_split(&sheet, worktree, palette, cx).into_any_element(),
+            None => self.render_disk_split(worktree, palette, cx).into_any_element(),
         };
         Some(
             v_flex()
@@ -542,7 +516,6 @@ impl ResourcesPage {
 
     fn render_disk_split(
         &self,
-        sheet: &Sheet,
         worktree: Option<WorktreeRow>,
         palette: Palette,
         cx: &mut Context<Self>,
@@ -632,11 +605,7 @@ impl ResourcesPage {
                 h_flex()
                     .gap(px(6.))
                     .when(output > 0, |acts| {
-                        let label = if sheet.clearing {
-                            "Clearing…".to_string()
-                        } else {
-                            format!("Clear build output · {}", disk_size(output))
-                        };
+                        let label = format!("Clear build output · {}…", disk_size(output));
                         acts.child(
                             h_flex()
                                 .id("resources-sheet-clear")
@@ -649,10 +618,12 @@ impl ResourcesPage {
                                 .border_color(palette.border)
                                 .text_size(px(12.))
                                 .font_weight(FontWeight::MEDIUM)
-                                .when(live || sheet.clearing, |button| button.opacity(0.5))
-                                .when(!live && !sheet.clearing, |button| {
+                                .when(live, |button| button.opacity(0.5))
+                                .when(!live, |button| {
                                     button.cursor_pointer().hover(|style| style.bg(palette.hover)).on_click(
-                                        cx.listener(move |this, _, _, cx| this.clear_output(path.clone(), cx)),
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.ask_to_free(crate::free_plan::clear(path.clone(), output), cx)
+                                        }),
                                     )
                                 })
                                 .child(glyph(Lucide::Eraser, palette.icon))

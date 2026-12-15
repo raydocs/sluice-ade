@@ -116,8 +116,8 @@ impl ResourcesPage {
         let breakdown = disk_rules::breakdown(disk.rows(), disk.folders());
         let total = breakdown.total();
         let caption = match disk.folders().free {
-            Some(free) => format!("used by Nexus · {} free on this disk", disk_size(free)),
-            None => "used by Nexus".to_string(),
+            Some(free) => format!("used by Sluice · {} free on this disk", disk_size(free)),
+            None => "used by Sluice".to_string(),
         };
         let parts = breakdown.parts();
         v_flex()
@@ -274,13 +274,7 @@ impl ResourcesPage {
                             )
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let plan = this.suggestion_plan(Some(which), cx);
-                                // Clearing build output loses nothing and keeps each worktree: it runs at once.
-                                if which == Which::IdleOutput {
-                                    this.ask_to_free(plan, cx);
-                                    this.run_free(cx);
-                                } else {
-                                    this.ask_to_free(plan, cx);
-                                }
+                                this.ask_to_free(plan, cx);
                             })),
                         ),
                 );

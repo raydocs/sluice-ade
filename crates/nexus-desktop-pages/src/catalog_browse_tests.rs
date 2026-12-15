@@ -41,7 +41,14 @@ fn reads_cards_and_drops_the_ones_that_name_no_item() {
     let list = cards(&value);
     assert_eq!(list.len(), 2);
     assert_eq!(list[0].byline(), "By maya · 1.2k installs");
-    assert_eq!(list[0].install_link(), "nexus://install/maya/review-kit");
+    let link = list[0].install_link();
+    assert_eq!(link, "sluice://install/maya/review-kit");
+    assert_eq!(
+        nexus_desktop_core::install_link::read(&link)
+            .expect("install link")
+            .name(),
+        "maya/review-kit"
+    );
     assert_eq!(list[1].byline(), "By nexus");
     assert_eq!(list[1].note.as_deref(), Some("Errors in your chat."));
     assert!(cards(&json!({ "error": {} })).is_empty());

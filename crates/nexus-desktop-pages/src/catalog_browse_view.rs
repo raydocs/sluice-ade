@@ -25,7 +25,7 @@ impl Render for BrowsePage {
                 v_flex()
                     .gap(px(8.))
                     .child(ui::note(
-                        "Browsing reads the public catalog from Nexus. It sends nothing about you.",
+                        "Sluice sends search terms and filters to your Gateway without account credentials.",
                         palette,
                     ))
                     .child(

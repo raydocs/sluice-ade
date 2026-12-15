@@ -175,5 +175,7 @@ fn disk_space_clears_build_output_of_a_stopped_session(cx: &mut TestAppContext) 
         )
     });
     click(&mut cx, "resources-sheet-clear");
+    assert!(!host.asked().contains(&"clear /w/b".to_string()));
+    click(&mut cx, "resources-free-confirm");
     assert!(host.asked().contains(&"clear /w/b".to_string()));
 }
