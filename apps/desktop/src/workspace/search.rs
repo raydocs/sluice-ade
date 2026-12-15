@@ -71,6 +71,7 @@ pub(super) struct Entry {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Go {
     NewChat,
+    GatewayChat,
     ToggleSidebar,
     /// A page of Nexus UI, opened in the browser (under `/app/<org>/`).
     Page(&'static str),
@@ -85,7 +86,13 @@ pub(super) enum Go {
 }
 
 const PAGES: &[Entry] = &[
-    entry("Chat", None, "home new session", Lucide::MessageSquare, Go::NewChat),
+    entry(
+        "Chat",
+        Some("Sluice Gateway · billed to this account"),
+        "home new session sluice",
+        Lucide::MessageSquare,
+        Go::GatewayChat,
+    ),
     entry(
         "Artifacts",
         None,

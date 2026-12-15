@@ -253,6 +253,9 @@ fn pays_line(entry: &AgentEntry) -> String {
             )
         }
         Route::Gateway => {
+            if view.is_some_and(|v| v["payer"] == "sluice_gateway") {
+                return "Your Sluice Gateway account pays for these calls.".into();
+            }
             let payer = agent_setup::payer_label(view);
             let mut chars = payer.chars();
             let payer: String = match chars.next() {
@@ -922,6 +925,7 @@ impl AgentsPage {
                     }
                 });
             let title_text = match provider {
+                _ if step.id == "nexus_login" => "Sign in to Sluice".into(),
                 Some(agent) if step.id == "plan_login" => {
                     format!("Connect your {} plan", super::subscriptions::vendor(agent))
                 }

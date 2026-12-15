@@ -235,14 +235,14 @@ pub async fn fetch_catalog_models(state: &BridgeState, presented_token: Option<&
                 "surfaces": ["chat", "agents"],
                 "context_window": item.get("context_window").and_then(Value::as_u64).unwrap_or(200_000),
                 "max_output_tokens": item.get("max_output_tokens").and_then(Value::as_u64).unwrap_or(16_384),
-                "pricing": item.get("pricing").cloned().unwrap_or_else(|| json!({ "input": 3.0, "output": 15.0, "unit": "1M" })),
+                "pricing": item.get("pricing"),
                 "default_for": default_for,
             }));
         }
     }
 
     if mapped.is_empty() {
-        mapped = fallback_models();
+        return mapped;
     }
 
     let mut inner = state.inner.lock().await;
@@ -264,15 +264,24 @@ pub async fn list_models(
         Err(resp) => return resp,
     };
     let models = fetch_catalog_models(&state, Some(&token)).await;
+    if models.is_empty() {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "models_unavailable",
+            "No models are available from Sluice Gateway.",
+        );
+    }
     Json(json!({ "object": "list", "data": models })).into_response()
 }
 
 pub async fn get_agent_access(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
+    let scope = match access_scope(&state, &headers).await {
+        Ok(scope) => scope,
+        Err(resp) => return resp,
+    };
     let inner = state.inner.lock().await;
-    let payload = build_agent_access_json(&inner.agent_access.routes);
+    let routes = inner.agent_access.scoped_routes.get(&scope);
+    let payload = build_agent_access_json(routes.unwrap_or(&HashMap::new()));
     let etag = etag_string(inner.agent_access.etag_version);
     drop(inner);
     let mut resp = Json(payload).into_response();
@@ -282,14 +291,20 @@ pub async fn get_agent_access(State(state): State<BridgeState>, headers: HeaderM
     resp
 }
 
+async fn access_scope(state: &BridgeState, headers: &HeaderMap) -> Result<String, Response> {
+    let token = state.authenticate(headers).await?;
+    state.scope_for(&token).await
+}
+
 pub async fn put_agent_access(
     State(state): State<BridgeState>,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
+    let scope = match access_scope(&state, &headers).await {
+        Ok(scope) => scope,
+        Err(resp) => return resp,
+    };
     let Some(obj) = body.as_object() else {
         return api_error(StatusCode::BAD_REQUEST, "invalid_request", "Expected JSON object.");
     };
@@ -306,6 +321,12 @@ pub async fn put_agent_access(
         );
     }
 
+    let mut routes = inner
+        .agent_access
+        .scoped_routes
+        .get(&scope)
+        .cloned()
+        .unwrap_or_default();
     for (agent, value) in obj {
         if !matches!(
             agent.as_str(),
@@ -334,10 +355,11 @@ pub async fn put_agent_access(
                 "Route must be string or null.",
             );
         };
-        inner.agent_access.routes.insert(agent.clone(), next_route);
+        routes.insert(agent.clone(), next_route);
     }
+    let payload = build_agent_access_json(&routes);
+    inner.agent_access.scoped_routes.insert(scope, routes);
     inner.agent_access.etag_version += 1;
-    let payload = build_agent_access_json(&inner.agent_access.routes);
     let new_etag = etag_string(inner.agent_access.etag_version);
     let snapshot = inner.agent_access.clone();
     drop(inner);
@@ -361,6 +383,13 @@ pub async fn check_agent_model(
     };
     let agent = body.agent.as_deref().unwrap_or("claude");
     let models = fetch_catalog_models(&state, Some(&token)).await;
+    if models.is_empty() {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "models_unavailable",
+            "No models are available from Sluice Gateway.",
+        );
+    }
     let picked = if body
         .model
         .as_deref()
@@ -378,7 +407,7 @@ pub async fn check_agent_model(
             })
             .or_else(|| models.first())
             .and_then(|m| m.get("id").and_then(Value::as_str))
-            .unwrap_or("claude-sonnet-4-6")
+            .unwrap_or_default()
             .to_string()
     } else {
         body.model.unwrap_or_default()
@@ -403,7 +432,7 @@ pub async fn route_agent(State(state): State<BridgeState>, headers: HeaderMap, J
     };
     let agent = body.get("agent").and_then(Value::as_str).unwrap_or("claude");
     let models = fetch_catalog_models(&state, Some(&token)).await;
-    let model = models
+    let Some(model) = models
         .iter()
         .find(|m| {
             let owner = m.get("owned_by").and_then(Value::as_str).unwrap_or("");
@@ -415,7 +444,13 @@ pub async fn route_agent(State(state): State<BridgeState>, headers: HeaderMap, J
         })
         .or_else(|| models.first())
         .and_then(|m| m.get("id").and_then(Value::as_str))
-        .unwrap_or("claude-sonnet-4-6");
+    else {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "models_unavailable",
+            "No models are available from Sluice Gateway.",
+        );
+    };
     Json(json!({
         "model": model,
         "effort": Value::Null,
@@ -664,11 +699,20 @@ async fn account_snapshot(state: &BridgeState, token: &str) -> Value {
     let quota = quota::fetch_sluice_quota(state, key.as_deref(), false).await;
     let identity = state.identity_for_token(token).await;
     let inner = state.inner.lock().await;
+    let mut recent = Vec::new();
     let calls = key.map(|key| {
         let scope = state.scope(&key);
-        inner.spend.calls.iter().filter(|c| c.scope == scope).count()
+        let matching = inner.spend.calls.iter().filter(|c| c.scope == scope);
+        recent.extend(matching.clone().take(3).map(|call| {
+            json!({
+                "at": call.at, "model": call.model, "status": call.status
+            })
+        }));
+        matching.count()
     });
     json!({"sluiceQuota": quota, "sluiceCalls": calls,
+        "sluiceRecent": recent,
+        "sluicePortal": state.config.resolved_portal_url(),
         "sluiceAccount": (identity.auth_source == "portal").then_some(identity.name)})
 }
 
@@ -1201,7 +1245,7 @@ fn build_agent_access_json(overrides: &HashMap<String, Option<String>>) -> Value
                 _ => (default_route, "default"),
             };
             let gw_view = match provider {
-                Some(p) => json!({ "route": "gateway", "access": "nexus", "available": true, "provider": p }),
+                Some(p) => json!({ "route": "gateway", "access": "nexus", "payer": "sluice_gateway", "available": true, "provider": p }),
                 None => json!({ "route": "gateway", "access": Value::Null, "available": false, "reason": "Runs on its own plan." }),
             };
             json!({
@@ -1264,63 +1308,6 @@ fn infer_owner(id: &str) -> String {
     } else {
         "sluice".to_string()
     }
-}
-
-fn fallback_models() -> Vec<Value> {
-    vec![
-        json!({
-            "id": "claude-sonnet-4-6",
-            "name": "Claude Sonnet 4.6",
-            "owned_by": "anthropic",
-            "provider": "sluice",
-            "status": "supported",
-            "allowed": true,
-            "surfaces": ["chat", "agents"],
-            "context_window": 200_000,
-            "max_output_tokens": 16_384,
-            "pricing": { "input": 3.0, "output": 15.0, "unit": "1M" },
-            "default_for": ["chat", "claude"],
-        }),
-        json!({
-            "id": "claude-opus-4-6",
-            "name": "Claude Opus 4.6",
-            "owned_by": "anthropic",
-            "provider": "sluice",
-            "status": "supported",
-            "allowed": true,
-            "surfaces": ["chat", "agents"],
-            "context_window": 200_000,
-            "max_output_tokens": 16_384,
-            "pricing": { "input": 15.0, "output": 75.0, "unit": "1M" },
-            "default_for": [],
-        }),
-        json!({
-            "id": "gpt-5.4",
-            "name": "GPT-5.4",
-            "owned_by": "openai",
-            "provider": "sluice",
-            "status": "supported",
-            "allowed": true,
-            "surfaces": ["chat", "agents"],
-            "context_window": 200_000,
-            "max_output_tokens": 16_384,
-            "pricing": { "input": 2.5, "output": 10.0, "unit": "1M" },
-            "default_for": ["codex"],
-        }),
-        json!({
-            "id": "gemini-2.5-pro",
-            "name": "Gemini 2.5 Pro",
-            "owned_by": "google",
-            "provider": "sluice",
-            "status": "supported",
-            "allowed": true,
-            "surfaces": ["chat", "agents"],
-            "context_window": 1_000_000,
-            "max_output_tokens": 65_536,
-            "pricing": { "input": 1.25, "output": 10.0, "unit": "1M" },
-            "default_for": [],
-        }),
-    ]
 }
 
 use std::collections::HashMap;

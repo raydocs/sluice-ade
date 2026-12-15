@@ -251,6 +251,8 @@ fn sanitize_id_slug(raw: &str) -> String {
 pub struct AgentAccessPrefs {
     pub etag_version: u64,
     pub routes: HashMap<String, Option<String>>,
+    #[serde(default)]
+    pub scoped_routes: HashMap<String, HashMap<String, Option<String>>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -286,6 +288,8 @@ pub struct ChatMessageRecord {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatSessionRecord {
+    #[serde(default)]
+    pub scope: String,
     pub id: String,
     pub title: String,
     pub archived: bool,
@@ -387,6 +391,7 @@ pub struct BridgeInner {
     pub org_settings_version: u64,
     pub models_cache: Option<CachedModels>,
     pub quota_cache: Option<crate::quota::CachedQuota>,
+    pub quota_refreshes: HashMap<String, std::sync::Weak<tokio::sync::OnceCell<crate::quota::SluiceQuotaSnapshot>>>,
     pub observed_header_quota: Option<(String, Instant, Vec<crate::quota::SluiceQuotaWindow>)>,
 }
 
@@ -437,6 +442,7 @@ impl BridgeState {
                 org_settings_version: 1,
                 models_cache: None,
                 quota_cache: None,
+                quota_refreshes: HashMap::new(),
                 observed_header_quota: None,
             })),
         })

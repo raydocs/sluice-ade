@@ -16,6 +16,7 @@ use sluice_bridge::{AuthMode, BridgeConfig, BridgeState, router};
 #[derive(Clone, Default)]
 struct MockUpstream {
     seen_requests: Arc<Mutex<Vec<(String, Value, HeaderMap)>>>,
+    quota_calls: Arc<Mutex<Vec<&'static str>>>,
     oauth_usage: Arc<Mutex<Option<Value>>>,
     v1_usage: Arc<Mutex<Option<Value>>>,
     ratelimit_headers: Arc<Mutex<Vec<(String, String)>>>,
@@ -107,6 +108,10 @@ async fn mock_anthropic_messages(
 }
 
 async fn mock_oauth_usage(State(mock): State<MockUpstream>, headers: HeaderMap) -> Response {
+    mock.quota_calls.lock().expect("calls").push("oauth");
+    if headers.get("x-api-key").is_some_and(|key| key == "sk-fixture-fallback") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     if headers.get("x-api-key").is_some_and(|key| key == "sk-fixture-a") {
         return Json(json!({"limits":[{"kind":"session","percent":17.5}]})).into_response();
     }
@@ -118,6 +123,7 @@ async fn mock_oauth_usage(State(mock): State<MockUpstream>, headers: HeaderMap) 
 }
 
 async fn mock_v1_usage(State(mock): State<MockUpstream>) -> Response {
+    mock.quota_calls.lock().expect("calls").push("v1");
     let payload = mock.v1_usage.lock().expect("lock").clone();
     match payload {
         Some(val) => Json(val).into_response(),
@@ -409,6 +415,37 @@ async fn a_missing_key_is_not_an_empty_history_and_a_broken_body_is_not_success(
 }
 
 #[tokio::test]
+async fn spend_and_billing_share_a_cold_quota_refresh_per_credential() {
+    let state_dir = std::env::temp_dir().join(format!("sluice-refresh-{}", uuid::Uuid::new_v4()));
+    let (sluice_url, mock) = spawn_mock_sluice().await;
+    *mock.v1_usage.lock().expect("usage") =
+        Some(json!({"rate_limit":{"primary_window":{"used_percent":27.0,"limit_window_seconds":18000}}}));
+    let url = serve_bridge(BridgeConfig {
+        sluice_url,
+        state_dir: state_dir.clone(),
+        ..Default::default()
+    })
+    .await;
+    for (key, percent, expected) in [
+        ("sk-fixture-a", 17.5, vec!["oauth"]),
+        ("sk-fixture-fallback", 27.0, vec!["oauth", "v1"]),
+    ] {
+        let client = Client::new(ClientOptions {
+            api_key: Some(key.into()),
+            ..ClientOptions::new(&url)
+        });
+        let (spend, billing) = tokio::try_join!(client.get("/v1/spend"), client.get("/v1/billing")).expect("snapshot");
+        assert_eq!(spend["sluiceQuota"], billing["sluiceQuota"]);
+        assert_eq!(spend["sluiceQuota"]["windows"][0]["usedPercent"], percent);
+        client.get("/v1/spend").await.expect("warm");
+        assert_eq!(std::mem::take(&mut *mock.quota_calls.lock().expect("calls")), expected);
+        client.get("/v1/sluice/usage?refresh=1").await.expect("force");
+        assert_eq!(std::mem::take(&mut *mock.quota_calls.lock().expect("calls")), expected);
+    }
+    std::fs::remove_dir_all(state_dir).expect("cleanup");
+}
+
+#[tokio::test]
 async fn switching_credentials_scopes_requests_quota_and_history() {
     let state_dir = std::env::temp_dir().join(format!("sluice-switch-{}", uuid::Uuid::new_v4()));
     let (sluice_url, mock) = spawn_mock_sluice().await;
@@ -426,6 +463,40 @@ async fn switching_credentials_scopes_requests_quota_and_history() {
     };
     let a = client("sk-fixture-a");
     let b = client("sk-fixture-b");
+    let access = nexus_client::agent_routes::ACCESS;
+    let original = b.get(access).await.expect("B defaults");
+    let chosen = a.put(access, json!({"claude":"subscription"})).await.expect("A plan");
+    assert_ne!(chosen, original);
+    assert_eq!(b.get(access).await.expect("B unchanged"), original);
+    assert_eq!(a.get(access).await.expect("A retained"), chosen);
+    let created = a
+        .post(nexus_client::chat::SESSIONS, json!({"title":"private"}))
+        .await
+        .expect("chat A");
+    let id = created["id"].as_str().expect("chat id");
+    assert_eq!(
+        b.get(nexus_client::chat::SESSIONS).await.expect("chat B")["sessions"],
+        json!([])
+    );
+    assert!(b.get(&nexus_client::chat::session(id)).await.is_err());
+    assert!(
+        b.post(&nexus_client::chat::messages(id), json!({"content":"wrong account"}))
+            .await
+            .is_err()
+    );
+    assert!(
+        a.post(
+            &nexus_client::chat::messages(id),
+            json!({"model":"unlisted","content":"wrong model"})
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(
+        a.get(&nexus_client::chat::session(id)).await.expect("unchanged")["messages"],
+        json!([])
+    );
+    assert!(mock.seen_requests.lock().expect("requests").is_empty());
     let spend = a.get("/v1/spend").await.expect("A");
     assert_eq!(spend["sluiceQuota"]["windows"][0]["usedPercent"], 17.5);
     reqwest::Client::new()
@@ -444,6 +515,7 @@ async fn switching_credentials_scopes_requests_quota_and_history() {
     let other = b.get("/v1/spend").await.expect("B");
     assert_eq!(other["sluiceQuota"]["windows"], json!([]));
     assert_eq!(other["sluiceCalls"], 0);
+    assert_eq!(other["sluiceRecent"], json!([]));
     assert_eq!(b.get("/v1/spend/calls").await.expect("history")["calls"], json!([]));
     assert_eq!(b.get("/v1/analytics/usage").await.expect("usage")["totals"]["calls"], 0);
     assert!(
@@ -468,6 +540,7 @@ async fn switching_credentials_scopes_requests_quota_and_history() {
     let child = client(derived["token"].as_str().expect("key"));
     assert_eq!(child.get("/v1/spend").await.expect("derived A")["sluiceCalls"], 1);
     assert_eq!(billing["sluiceCalls"], 1);
+    assert_eq!(billing["sluiceRecent"][0]["model"], "test-a");
     assert_eq!(billing["sluiceQuota"]["windows"][0]["usedPercent"], 17.5);
     assert_eq!(
         a.get("/v1/spend/calls").await.expect("history A")["calls"][0]["model"],
@@ -530,6 +603,7 @@ async fn end_to_end_gateway_privacy_chat_and_permissions() {
     let models = authed.get(nexus_client::models::ALL).await.expect("models");
     assert!(models["data"].as_array().expect("models array").len() >= 2);
     assert_eq!(models["data"][0]["name"], "Claude Sonnet 4.6");
+    assert!(models["data"][0]["pricing"].is_null());
     assert_eq!(models["data"][1]["default_for"], json!(["codex"]));
     let claude = authed.get("/v1/anthropic/v1/models").await.expect("Claude catalog");
     assert_eq!(claude["data"].as_array().expect("Claude models array").len(), 1);

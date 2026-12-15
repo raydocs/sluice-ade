@@ -96,7 +96,7 @@ impl Workspace {
             .model
             .as_ref()
             .map_or_else(|| "Auto".into(), |choice| choice.name.clone().into());
-        let tip: SharedString = format!("{label} · the Sluice agent on Gateway").into();
+        let tip: SharedString = format!("{label} · billed to your Gateway account").into();
         let choice = self.model.as_ref();
         let maker = provider_model_maker(
             choice.map(|choice| choice.id.as_str()),
@@ -152,14 +152,16 @@ impl Workspace {
         if let Some(price) = choice.and_then(|choice| choice.output_usd) {
             facts = facts.child(fact("Output", format!("${price:.2} per million tokens")));
         }
-        if let Some(cap) = self.free_start_cap(cx)
+        if self.gateway.url() == nexus_client::config::DEFAULT_URL {
+            facts = facts.child(fact("Pays", "Sluice account".into()));
+        } else if let Some(cap) = self.free_start_cap(cx)
             && choice.is_some_and(|choice| choice.free_start_pays(cap))
         {
             facts = facts.child(fact("Pays", "Your free start".into()));
         } else {
             facts = facts.child(fact("Pays", format!("{org}'s credits")));
         }
-        facts = facts.child(fact("Runs on", "Cloud · the Sluice agent".into()));
+        facts = facts.child(fact("Runs on", "Gateway".into()));
         if let Some(hint) = choice.and_then(|choice| choice.hint.clone()) {
             facts = facts.child(div().text_size(px(12.)).text_color(palette.faint).child(hint));
         }

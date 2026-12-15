@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use reqwest::header::HeaderMap;
@@ -295,16 +296,31 @@ pub async fn fetch_sluice_quota(state: &BridgeState, upstream_key: Option<&str>,
         };
     };
     let scope = state.scope(key);
-    if !force {
-        let inner = state.inner.lock().await;
-        if let Some(cached) = &inner.quota_cache
+    let refresh = {
+        let mut inner = state.inner.lock().await;
+        if !force
+            && let Some(cached) = &inner.quota_cache
             && cached.scope == scope
             && cached.fetched_at.elapsed() < QUOTA_CACHE_TTL
         {
             return cached.snapshot.clone();
         }
-    }
+        // Spend and Billing load together. Share only live requests, never credentials or completed failures.
+        inner.quota_refreshes.retain(|_, cell| cell.strong_count() > 0);
+        let entry = inner.quota_refreshes.entry(scope.clone()).or_default();
+        entry.upgrade().unwrap_or_else(|| {
+            let cell = Arc::new(tokio::sync::OnceCell::new());
+            *entry = Arc::downgrade(&cell);
+            cell
+        })
+    };
+    refresh
+        .get_or_init(|| refresh_quota(state, key, scope, host))
+        .await
+        .clone()
+}
 
+async fn refresh_quota(state: &BridgeState, key: &str, scope: String, host: String) -> SluiceQuotaSnapshot {
     let mut last_err: Option<String> = None;
 
     // 1. Primary: GET <SLUICE_URL>/api/oauth/usage
