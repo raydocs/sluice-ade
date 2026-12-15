@@ -1,17 +1,42 @@
-# Shortcuts for the commands in README.md and CONTRIBUTING.md. Optional: plain cargo and npm work the same.
+# Shortcuts for the commands in README.md and CONTRIBUTING.md.
 # Run `just --list` to see them.
 
 [private]
 default:
     @just --list
 
+# Build, check or test one package with Subrosa where verified, otherwise Cargo.
+[positional-arguments]
+dev action package:
+    #!/bin/sh
+    set -eu
+    case "$1" in
+        build|check|test) ;;
+        *) echo 'Usage: just dev <build|check|test> <package>' >&2; exit 2 ;;
+    esac
+    tool=cargo
+    package=$2
+    set -- "$1" --locked -p "$package"
+    case "$package" in
+        sluice-bridge|nexus-agents|nexus-credentials|nexus-providers)
+            if [ -z "${CARGO_BUILD_TARGET:-}" ] && command -v sr >/dev/null &&
+                [ "$(rustc --print host-tuple)" = x86_64-unknown-linux-gnu ] &&
+                [ "$(sr --version)" = 'subrosa 0.2.0 (02146cb950750e4c58e775708b0b5304ec02d020)' ]; then
+                tool=sr
+                if [ "$1" = test ]; then set -- "$@" --verify-reuse; fi
+            fi
+            ;;
+    esac
+    echo "$tool $*" >&2
+    exec "$tool" "$@"
+
 # Run the desktop app in the fast profile, for the edit loop.
 run:
-    cargo run -p nexus-desktop-gpui --locked --profile fast
+    cargo run -p nexus-desktop-gpui --bin sluice-desktop --locked --profile fast
 
 # Run the desktop app in release, to judge how it feels.
 release:
-    cargo run -p nexus-desktop-gpui --locked --release
+    cargo run -p nexus-desktop-gpui --bin sluice-desktop --locked --release
 
 # Format the Rust code.
 fmt:

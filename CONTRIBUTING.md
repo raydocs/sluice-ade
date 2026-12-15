@@ -37,6 +37,40 @@ These settings help while you work:
 The [contributor guide](docs/guides/contributing.md) says where code goes, how state moves, and the rules that keep frames cheap.
 [ARCHITECTURE.md](ARCHITECTURE.md) maps the repository.
 
+## Daily Rust work
+
+Run `just dev <build|check|test> <package>` from the root with [just](https://github.com/casey/just) and a POSIX shell.
+On x86-64 Linux with glibc, the recipe prefers Subrosa for `sluice-bridge`, `nexus-agents`, `nexus-credentials` and `nexus-providers`.
+The recipe uses Cargo for other packages, other hosts and explicit `CARGO_BUILD_TARGET` values.
+It also uses Cargo if `sr` is missing or differs from the pinned release.
+The recipe prints the selected command and returns its exit status. It never retries a failure with another tool.
+
+On x86-64 Linux with glibc, install the [signed Subrosa release](https://subrosa.sh/docs-text/install.md) with `curl`, `tar`, `sha256sum` and OpenSSH:
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  cd "$work"
+  curl -fsSLO https://github.com/rebasedinc/subrosa/releases/download/subrosa-v0.2.0/install.sh
+  echo '1af52f007c80b77625e330ce24010228ae36e787e2f547617ae380e92b0e62a1  install.sh' | sha256sum -c -
+  sh install.sh 0.2.0 02146cb950750e4c58e775708b0b5304ec02d020
+)
+export PATH="$HOME/.local/bin:$PATH"
+sr --version
+```
+
+The installer verifies the archive signature, version and revision. Check the signing key fingerprint: `SHA256:tJ8Cd3aEWFm3WQuXiLyqhyb9VSo1W2c5AzXv+ZvXOXA`.
+Use Cargo trial mode. Keep `Cargo.toml`, `Cargo.lock` and `rust-toolchain.toml`. Do not run `sr import`.
+Trial outputs live under `target/.subrosa/`. Subrosa reports unsupported `deny.toml` settings, so keep the Cargo policy checks below.
+
+`just dev test nexus-agents` passes `--verify-reuse` to Subrosa to rerun cached passes.
+Plain `sr test` can report cached passes without running those tests.
+To bypass Subrosa, run `cargo test --locked -p nexus-agents`. Substitute `build` or `check` for `test` as needed.
+Use Cargo directly for feature changes, custom profiles, native builds and releases.
+Keep `just check`, `just test` and the CI commands below for full validation.
+
 ## Tests and checks
 
 CI checks each package on its own, never with `--workspace`. The desktop app turns on features of shared crates
