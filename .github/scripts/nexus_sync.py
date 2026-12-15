@@ -14,6 +14,7 @@ UPSTREAM = 'https://github.com/nexus-xyz/nexus.git'
 BASE = '.github/nexus-base'
 BOT = 'github-actions[bot]'
 PREFIX = 'automation/nexus-batch-'
+QUEUE = 'issues/29'
 SHA = re.compile('[0-9a-f]{40}')
 
 
@@ -74,11 +75,32 @@ def candidate(main, base, target):
     return head, paths
 
 
+def trusted(pr, main, head, branch):
+    return (pr['user']['login'] == BOT and pr['head']['repo']['full_name'] == REPO
+            and pr['head']['ref'] == branch and pr['head']['sha'] == head
+            and pr['base']['ref'] == 'main' and pr['base']['sha'] == main
+            and pr['state'] == 'open' and not pr['draft'])
+
+
+def enqueue(pr, main, head, branch, target):
+    if not trusted(pr, main, head, branch):
+        raise Manual('Cannot route an untrusted candidate.')
+    queue = api(QUEUE)
+    if not queue['locked'] or queue['state'] != 'open':
+        raise Manual('The review queue must be open and locked.')
+    body = f'Nexus batch {pr["number"]} {main} {head} {target}'
+    for page in range(1, queue['comments'] // 100 + 2):
+        comments = api(f'{QUEUE}/comments?per_page=100&page={page}')
+        if any(c['user']['login'] == BOT and c['body'] == body for c in comments):
+            return
+        if len(comments) < 100:
+            api(f'{QUEUE}/comments', 'POST', body=body)
+            return
+    raise Manual('Review queue changed. Check for an existing delivery.')
+
+
 def ready(pr, main, head, branch, reviews):
-    if (pr['user']['login'] != BOT or pr['head']['repo']['full_name'] != REPO
-            or pr['head']['ref'] != branch or pr['head']['sha'] != head
-            or pr['base']['ref'] != 'main' or pr['base']['sha'] != main
-            or pr['state'] != 'open' or pr['draft'] or pr['mergeable_state'] != 'clean'
+    if (not trusted(pr, main, head, branch) or pr['mergeable_state'] != 'clean'
             or pr['review_comments'] or pr['comments'] or len(reviews) >= 100):
         return False
     return bool(reviews) and all(
@@ -124,11 +146,14 @@ def reconcile(main, base, tip, apply):
         created = api('pulls', 'POST', head=branch, base='main', title=f'Sync Nexus through {target[:12]}',
                       body=f'Compare https://github.com/nexus-xyz/nexus/compare/{base}...{target}.\n\n'
                            f'Approve CI runs if prompted. Review `{head}` against `{main}` before approving. '
+                           'Independent review queue: #29. See docs/nexus-sync.md for approval requirements. '
                            'No deployment or release. No new agent interface or CI job.')
         print(created['html_url'])
+        enqueue(created, main, head, branch, target)
         return
     number = batches[0]['number']
     endpoint = f'pulls/{number}'
+    enqueue(batches[0], main, head, branch, target)
     reviews = api(f'{endpoint}/reviews?per_page=100')
     if not ready(api(endpoint), main, head, branch, reviews):
         raise Manual(f'Check PR #{number}: CI, review or provenance is incomplete. Do not merge automatically.')
