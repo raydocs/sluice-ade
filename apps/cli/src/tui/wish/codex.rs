@@ -53,6 +53,34 @@ struct Checks {
     failure: Option<String>,
 }
 
+fn ran_tests(output: &str) -> bool {
+    let mut empty = output.trim().is_empty();
+    for line in output.lines().map(str::trim) {
+        if line.contains("[no test files]") || line.contains("[no tests to run]") {
+            empty = true;
+            continue;
+        }
+        if line.split_whitespace().next() == Some("ok") && line.contains('\t') {
+            return true;
+        }
+        if let Some(summary) = ["test result: ok.", "# pass ", "ℹ pass ", "Ran "]
+            .iter()
+            .find_map(|prefix| line.strip_prefix(prefix))
+            && let Some(count) = summary.split_whitespace().next().and_then(|n| n.parse::<usize>().ok())
+        {
+            if count > 0 {
+                return true;
+            }
+            empty = true;
+        }
+        empty |= line.starts_with("running 0 tests")
+            || line.starts_with("0 passed")
+            || line.contains("no tests ran")
+            || line.contains("No tests found");
+    }
+    !empty
+}
+
 impl Checks {
     fn record(&mut self, item: &Value) {
         let Some(command) = item["command"].as_str() else {
@@ -87,7 +115,7 @@ impl Checks {
             return;
         }
         let output = item["aggregated_output"].as_str().unwrap_or_default();
-        let success = item["exit_code"] == 0 && !output.trim().is_empty() && !output.contains("no tests ran");
+        let success = item["exit_code"] == 0 && ran_tests(output);
         // Retain only the allowlisted test runner. Arguments and output may contain credentials.
         let suite = cmd
             .split_whitespace()
@@ -634,6 +662,35 @@ async fn run_with_history(
     }
     super::session::terminal();
     Ok((message, checks))
+}
+
+#[test]
+fn wish_empty_test_suites_are_not_verification() {
+    for (command, empty, passed) in [
+        (
+            "cargo test missing",
+            "running 0 tests\ntest result: ok. 0 passed; 0 failed",
+            "test result: ok. 10 passed; 0 failed",
+        ),
+        (
+            "go test ./...",
+            "?   \tpkg\t[no test files]\nok  \tother\t0.1s [no tests to run]",
+            "ok  \tchecked\t0.1s",
+        ),
+        ("node --test", "# pass 0", "# pass 1"),
+        ("python -m unittest", "Ran 0 tests in 0s\nOK", "Ran 1 test in 0s"),
+    ] {
+        for (output, expected) in [
+            (empty.to_owned(), false),
+            (format!("{empty}\n{passed}"), true),
+            (format!("{passed}\n{empty}"), true),
+        ] {
+            let mut checks = Checks::default();
+            checks.record(&serde_json::json!({"command":command,"exit_code":0,"aggregated_output":output}));
+            assert_eq!(checks.passed, expected, "{output}");
+            assert_eq!(checks.suite.is_some(), expected);
+        }
+    }
 }
 
 #[test]

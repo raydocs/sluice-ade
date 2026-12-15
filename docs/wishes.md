@@ -53,6 +53,8 @@ Ordinary requests start fresh writers. Reviews, repairs, swarm workers, attachme
 Codex manages its own history. `/persist off` forgets both references without deleting Codex history. Empty the queue first.
 
 Checkpoints live under `agent-sessions/wishes` beside CLI configuration. Managed cache restrictions disable them. Analysis stays temporary.
+With caching disabled, the coding composer still pauses uncertain work. Use `/status`, `/resolve N` and `/resume` before closing it.
+Closing the composer discards this queue. You cannot enable `/persist` in this mode.
 Git checkpoints record HEAD and a digest of tracked changes and status. They exclude untracked file contents.
 Keep the original checkout. A digest detects changes but cannot restore lost files or reverse external operations.
 

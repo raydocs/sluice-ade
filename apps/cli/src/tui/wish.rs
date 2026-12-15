@@ -81,6 +81,8 @@ fn launch(args: &[String], ctx: &Context) -> Result<(), String> {
             return Err("Session identity changed. Nothing sent.".into());
         }
         Some(journal)
+    } else if !analyze && args.is_empty() && ctx.picker {
+        Some(Journal::in_memory(&cwd))
     } else {
         None
     };

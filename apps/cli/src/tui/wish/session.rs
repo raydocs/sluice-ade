@@ -52,8 +52,7 @@ impl Review {
 }
 
 struct FileState {
-    _lock: File,
-    path: PathBuf,
+    checkpoint: Option<(File, PathBuf)>,
     data: State,
 }
 
@@ -252,6 +251,17 @@ fn identity(path: &Path) -> io::Result<String> {
 }
 
 impl Journal {
+    pub fn in_memory(folder: &Path) -> Self {
+        Self(Arc::new(Mutex::new(FileState {
+            checkpoint: None,
+            data: State {
+                id: sessions::new_id(),
+                folder: folder.to_owned(),
+                ..State::default()
+            },
+        })))
+    }
+
     pub fn open(config: &Path, folder: &Path) -> io::Result<Self> {
         let folder = folder.canonicalize()?;
         let root = Repository::checkout(&folder).unwrap_or_else(|| folder.clone());
@@ -309,22 +319,25 @@ impl Journal {
             }
         };
         Ok(Self(Arc::new(Mutex::new(FileState {
-            _lock: lock,
-            path,
+            checkpoint: Some((lock, path)),
             data,
         }))))
     }
 
     fn edit(&self, change: impl FnOnce(&mut State)) -> io::Result<()> {
         let mut file = self.0.lock().map_err(|_| Error::other("Checkpoint unavailable"))?;
+        let Some((_, path)) = &file.checkpoint else {
+            change(&mut file.data);
+            return Ok(());
+        };
         let mut next = file.data.clone();
         change(&mut next);
-        let dir = file.path.parent().expect("session directory");
+        let dir = path.parent().expect("session directory");
         let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
         serde_json::to_writer(&mut tmp, &next)?;
         tmp.flush()?;
         tmp.as_file().sync_all()?;
-        tmp.persist(&file.path)?;
+        tmp.persist(path)?;
         #[cfg(unix)]
         File::open(dir)?.sync_all()?;
         file.data = next;
@@ -406,6 +419,9 @@ impl Journal {
                 self.update(serial, &waiting, false, None)?;
             }
             "/persist on" | "/persist off" if !active && waiting.is_empty() => {
+                if self.0.lock().expect("checkpoint").checkpoint.is_none() {
+                    return Err(Error::other("Local sessions disabled by policy"));
+                }
                 self.edit(|s| {
                     s.native = text == "/persist on";
                     if !s.native {

@@ -1475,6 +1475,50 @@ mod tests {
     }
 
     #[test]
+    fn wish_without_cache_holds_uncertain_work_until_resolved() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        for outcome in ["cancelled", "review failed", "completed"] {
+            let mut state = app();
+            state.wishes = true;
+            let journal = Journal::in_memory(dir.path());
+            state.restore_wishes(journal.clone(), 80);
+            let enter = |state: &mut App, text: &str| {
+                typed(state, text);
+                state.key(Key::Enter, 80, 0)
+            };
+            assert!(journal.control("/persist on").is_err());
+            assert!(!journal.native());
+            enter(&mut state, "running");
+            enter(&mut state, "next");
+            let result = match outcome {
+                "completed" => {
+                    journal.progress(outcome, true, true)?;
+                    Ok(json!({}))
+                }
+                "review failed" => {
+                    journal.writer_completed()?;
+                    Err(CliError::new(outcome))
+                }
+                _ => {
+                    state.key(Key::Esc, 80, 0);
+                    Err(CliError::new(outcome))
+                }
+            };
+            let mut next = state.event(1, TurnEvent::Done(result), 80, 1);
+            if outcome != "completed" {
+                assert!(next.is_none());
+                assert!(journal.control("/status")?.contains("/resolve 1"));
+                assert!(enter(&mut state, "/resume").is_none());
+                assert!(enter(&mut state, "/resolve 1").is_none());
+                next = enter(&mut state, "/resume");
+            }
+            assert!(matches!(next, Some(Command::Send { turn: 2, prompt, .. }) if prompt == "next"));
+        }
+        assert!(dir.path().read_dir()?.next().is_none());
+        Ok(())
+    }
+
+    #[test]
     fn wish_controls_keep_the_worker_and_queue_ids_stable() {
         let mut app = app();
         app.wishes = true;
