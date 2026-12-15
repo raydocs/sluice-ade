@@ -135,6 +135,13 @@ async fn mock_openai_responses(
         .expect("lock")
         .push(("responses".to_string(), body.clone(), headers));
     let input = body["input"].as_str().unwrap_or("ok");
+    if body["stream"] == false {
+        return if input == "error-frame" {
+            Response::new(Body::from(" \n{\"error\":{\"message\":\"overload\"}}"))
+        } else {
+            Json(json!({"error":null,"output":[{"text":input}]})).into_response()
+        };
+    }
     if input == "error-frame" {
         return Response::new(Body::from("data: {\"type\":\"response.failed\"}\n\n"));
     }
@@ -277,6 +284,16 @@ async fn clean_eof_after_a_provider_error_does_not_complete_a_chat_or_count_as_s
     let http = reqwest::Client::new();
     for (path, body, marker) in [
         (
+            "/v1/openai/v1/responses",
+            json!({"input":"error-frame","stream":false}),
+            "overload",
+        ),
+        (
+            "/v1/openai/v1/responses",
+            json!({"input":"Explain error","stream":false}),
+            "Explain error",
+        ),
+        (
             "/v1/anthropic/v1/messages",
             json!({"model":"error-frame","stream":true}),
             "event: error",
@@ -323,7 +340,7 @@ async fn clean_eof_after_a_provider_error_does_not_complete_a_chat_or_count_as_s
     let report = client.get("/v1/analytics/usage").await.expect("report");
     assert_eq!(
         report["totals"]["callsByStatus"],
-        json!({"ok":1,"failed":3,"refused":0})
+        json!({"ok":2,"failed":4,"refused":0})
     );
     std::fs::remove_dir_all(dir).expect("cleanup");
 }

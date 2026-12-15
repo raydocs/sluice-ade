@@ -331,7 +331,7 @@ async fn forward_inference(
 
     if !status.is_success() || !is_stream {
         let body = upstream_resp.bytes().await;
-        let outcome = if status.is_success() && body.is_ok() {
+        let outcome = if status.is_success() && body.as_ref().is_ok_and(|bytes| !provider_error(bytes)) {
             "ok"
         } else {
             "error"
@@ -398,6 +398,14 @@ fn attach_bridge_headers(
     }
 }
 
+fn provider_error(data: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(data).is_ok_and(|value| {
+        matches!(value["type"].as_str(), Some("response.failed" | "error"))
+            || value["status"] == "failed"
+            || !value["error"].is_null()
+    })
+}
+
 // Providers can report errors inside a clean HTTP 200 stream. Inspect only the envelope,
 // never generated text. Retain at most one bounded line across network chunks.
 #[derive(Default)]
@@ -419,9 +427,7 @@ impl StreamStatus {
                 self.failed = if let Some(event) = line.strip_prefix(b"event:") {
                     matches!(event.trim_ascii(), b"error" | b"response.failed")
                 } else if let Some(data) = line.strip_prefix(b"data:") {
-                    serde_json::from_slice::<Value>(data).is_ok_and(|value| {
-                        matches!(value["type"].as_str(), Some("response.failed" | "error")) || !value["error"].is_null()
-                    })
+                    provider_error(data)
                 } else {
                     false
                 };

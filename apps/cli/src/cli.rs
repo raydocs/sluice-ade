@@ -1245,6 +1245,13 @@ fn login(args: &Args, config: &Config, ctx: &Context, style: &Style, json: bool)
             ])));
             return Ok(0);
         }
+        if let Some(lines) = sluice_lines(&spend) {
+            out(format!("{} Signed in to {url}. Config: {config_path}", style.ok));
+            for line in lines {
+                out(line);
+            }
+            return Ok(0);
+        }
         out(format!(
             "{} Logged in to {} as {} {} {}",
             style.ok,
@@ -1395,6 +1402,7 @@ fn device_login(url: &str, ui: &str, args: &Args, ctx: &Context, style: &Style, 
                 Poll::Granted(granted) => {
                     ctx.io.progress(None);
                     let token = js_string(granted.get("access_token"));
+                    let sluice = token.starts_with("nxp_sluice_");
                     let saved = with_org(
                         Config {
                             url: url.to_string(),
@@ -1456,6 +1464,12 @@ fn device_login(url: &str, ui: &str, args: &Args, ctx: &Context, style: &Style, 
                         style.dim(&format!("({})", js_string(granted.get("role"))))
                     ));
                     ctx.io.out("");
+                    if sluice {
+                        ctx.io
+                            .out(&format!("Sluice Gateway: {url}. Token saved to {config_path}{until}."));
+                        ctx.io.out("Run `sluice spend` to check quota and local calls.");
+                        return Ok(0);
+                    }
                     for line in pairs(
                         style,
                         &[
