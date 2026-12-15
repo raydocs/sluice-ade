@@ -518,7 +518,20 @@ fn settle<T>(slot: &mut Load<T>, next: Load<T>) {
     *slot = next;
 }
 
+fn settle_spend(slot: &mut Load<Spend>, next: Load<Spend>) {
+    if let Load::Ready(Spend {
+        sluice: Some(account), ..
+    }) = slot
+        && matches!(next, Load::Failed(_))
+    {
+        account.mark_unavailable();
+    } else {
+        settle(slot, next);
+    }
+}
+
 struct OverviewPage {
+    marker: Option<String>,
     ctx: Ctx,
     me: Load<Me>,
     spend: Load<Spend>,
@@ -550,6 +563,7 @@ impl OverviewPage {
             }
         });
         let mut page = OverviewPage {
+            marker: ctx.gateway.marker(),
             ctx,
             me: Load::Loading,
             spend: Load::Loading,
@@ -614,7 +628,7 @@ impl OverviewPage {
             )
         };
         self.get(nexus_client::spend::SPEND.into(), cx, |this, a| {
-            settle(&mut this.spend, load_of(a, Spend::parse))
+            settle_spend(&mut this.spend, load_of(a, Spend::parse))
         });
         self.get(usage("product", &yesterday_iso), cx, |this, a| {
             settle(&mut this.two_days, load_of(a, Report::parse))
@@ -727,6 +741,15 @@ impl Render for OverviewPage {
             format!("Every model call in {org}, through one gateway, on your own keys."),
             palette,
         );
+        if self.marker != self.ctx.gateway.marker() {
+            return outer.child(column.child(ui::note("Account changed. Reopen Overview to continue.", palette)));
+        }
+        if let Load::Ready(Spend {
+            sluice: Some(account), ..
+        }) = &self.spend
+        {
+            return outer.child(column.child(account.view(palette, div())));
+        }
         let routes = self.routes();
         let hues: HashMap<String, Option<usize>> = routes
             .as_ref()
@@ -1419,6 +1442,25 @@ mod tests {
     // The gpui_kit glob brings its own `test` macro; this is the standard one.
     use core::prelude::v1::test;
     use serde_json::json;
+
+    #[test]
+    fn a_failed_refresh_removes_the_last_sluice_quota() {
+        let mut spend = Load::Ready(
+            Spend::parse(&json!({"sluiceQuota":{"windows":[{"label":"Session","usedPercent":17.5}]}})).expect("quota"),
+        );
+        settle_spend(&mut spend, Load::Failed("offline".into()));
+        let Load::Ready(Spend {
+            sluice: Some(account), ..
+        }) = spend
+        else {
+            panic!("lost Sluice view")
+        };
+        assert_eq!(
+            Some(account),
+            crate::sluice_account::Account::parse(&json!({"sluiceQuota":{"error":"offline"}}))
+        );
+        assert!(Report::parse(&json!({"scope":"sluice_local_key","totals":{"calls":42}})).is_none());
+    }
 
     fn call(at: &str, status: &str, product: &str, session: Option<&str>, model: Option<&str>, cost: &str) -> Value {
         json!({ "id": "c", "at": at, "status": status, "product": product, "capability": null, "userId": "u1",

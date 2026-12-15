@@ -85,10 +85,9 @@ pub(crate) async fn begin(
     secrets
         .remember_gh_token(crate::provision::github_token_command(&home))
         .await;
-    let gateway = file
-        .gateway_url
-        .filter(|url| !url.trim().is_empty())
-        .unwrap_or_else(|| saved.gateway.clone());
+    let Some(gateway) = file.gateway_for(&saved) else {
+        return;
+    };
     // A wake rewrites the credentials file with a fresh token: each call reads it, so history follows the wake.
     let client = crate::gateway::TokenClient::new(&gateway, Some(saved.token))
         .following(credentials)
@@ -882,7 +881,7 @@ mod tests {
         let secrets = HistorySecrets::default();
         let (url, heads) = crate::test_http::gateway_heads(2, |_, _| json!({ "enabled": true, "threads": [] })).await;
         let saved = |token: &str| Credentials {
-            gateway: "https://gateway.invalid".into(),
+            gateway: url.clone(),
             token: token.into(),
             org: Some("acme".into()),
             label: "box".into(),
@@ -917,8 +916,9 @@ mod tests {
         let folder = tempfile::tempdir().expect("host folder");
         let path = folder.path().join(nexus_credentials::machine_key::CREDENTIALS_FILE);
         let secrets = HistorySecrets::default();
+        let (url, heads) = crate::test_http::gateway_heads(1, |_, _| json!({ "enabled": true, "lastSeq": 1 })).await;
         let saved = |token: &str| Credentials {
-            gateway: "https://gateway.invalid".into(),
+            gateway: url.clone(),
             token: token.into(),
             org: Some("acme".into()),
             label: "box".into(),
@@ -926,7 +926,6 @@ mod tests {
         saved(OLD).save(&path).expect("credentials");
         let log = Memory::with(&[("a", 1, false)]);
         log.threads.lock().expect("threads")[0].1[0] = json!({ "token": FRESH }).to_string();
-        let (url, heads) = crate::test_http::gateway_heads(1, |_, _| json!({ "enabled": true, "lastSeq": 1 })).await;
         let gateway = Gateway {
             client: crate::gateway::TokenClient::new(&url, Some(OLD.into()))
                 .following(path.clone())
@@ -972,9 +971,10 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let answered = calls.clone();
         let rewrite = path.clone();
-        let (url, heads) = crate::test_http::gateway_replies_heads(2, move |_, _| {
+        let (url, heads) = crate::test_http::gateway_replies_heads(2, move |_, url| {
             if answered.fetch_add(1, Ordering::SeqCst) == 0 {
                 let fresh = crate::files::Credentials {
+                    gateway: url.to_string(),
                     token: FRESH.into(),
                     ..saved.clone()
                 };

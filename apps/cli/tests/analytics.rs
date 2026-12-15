@@ -71,6 +71,10 @@ fn route(path: &str, query: &str) -> Response {
             let member = query.contains("team=mine");
             answer(200, by_key(if member { "member" } else { "org" }, member))
         }
+        "/v1/analytics/usage" => answer(
+            200,
+            json!({"scope":"sluice_local_key", "totals":{"calls":3,"callsByStatus":{"failed":1}}}),
+        ),
         _ => answer(
             404,
             json!({ "error": { "message": "no such endpoint", "type": "not_found" } }),
@@ -151,6 +155,20 @@ fn run(argv: &[&str]) -> Run {
         out: capture.0.out.borrow().join("\n"),
         err: capture.0.err.borrow().join("\n"),
         seen,
+    }
+}
+
+#[test]
+fn local_reports_do_not_invent_org_spend_or_tokens() {
+    for argv in [&["analytics"][..], &["spend", "--by", "model"]] {
+        let report = run(argv);
+        assert_eq!(report.code, 0, "{}", report.err);
+        assert!(report.out.contains("Local calls for this key: 3 calls, 1 failed"));
+        assert!(
+            !report.out.contains(['$', '→'])
+                && !report.out.contains("organization")
+                && !report.out.to_lowercase().contains("token")
+        );
     }
 }
 

@@ -351,6 +351,10 @@ fn show(cmd: &Cmd) -> Result<i32> {
     if cmd.json {
         return Ok(cmd.print(&billing));
     }
+    if let Some(lines) = crate::cli::sluice_lines(&billing) {
+        cmd.lines(lines);
+        return Ok(0);
+    }
     cmd.out(format!(
         "{} {} {}",
         style.bold("Billing"),

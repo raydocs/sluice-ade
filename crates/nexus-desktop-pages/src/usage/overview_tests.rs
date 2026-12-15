@@ -50,6 +50,7 @@ fn overview(width: f32, cx: &mut TestAppContext) -> &mut VisualTestContext {
             page.tab = Tab::Overview;
             // No reset date: the pace runs over the current month, so its line always draws.
             page.spend = Load::Ready(Spend {
+                sluice: None,
                 budget: Some(10.),
                 spent: 2.08,
                 reserved: 0.,

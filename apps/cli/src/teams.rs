@@ -1107,6 +1107,21 @@ pub fn analytics_command(cmd: &Cmd, group_by: Option<&str>) -> Result<i32> {
 
 pub fn usage_lines(style: &Style, report: &Value) -> Vec<String> {
     let totals = report.get("totals").cloned().unwrap_or(Value::Null);
+    if s(report, "scope") == Some("sluice_local_key") {
+        let counts = |row: &Value| format!("{} calls, {} failed", row["calls"], row["callsByStatus"]["failed"]);
+        let mut lines = vec![
+            format!("Sluice · Local calls for this key: {}", counts(&totals)),
+            "Last 500 bridge records. Date and team filters are unavailable. Only model grouping is supported.".into(),
+        ];
+        for group in a(report, "groups") {
+            lines.push(format!(
+                "{}: {}",
+                s(group, "label").unwrap_or("Unknown model"),
+                counts(group)
+            ));
+        }
+        return lines;
+    }
     let scope = if s(report, "scope") == Some("org") {
         "the whole organization"
     } else {

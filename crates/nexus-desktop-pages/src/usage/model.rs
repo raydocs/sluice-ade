@@ -79,6 +79,9 @@ pub(crate) struct Report {
 
 impl Report {
     pub(crate) fn parse(value: &Value) -> Option<Report> {
+        if value["scope"] == "sluice_local_key" {
+            return None;
+        }
         let totals_value = value.get("totals")?;
         let groups = value
             .get("groups")
@@ -288,6 +291,7 @@ pub(super) fn rest_of_month(today: i64) -> Vec<String> {
 /// `GET /v1/spend`: the organization's budget (owners and admins) or what is left for you (members).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Spend {
+    pub sluice: Option<crate::sluice_account::Account>,
     /// None for a member, whose answer carries no budget.
     pub budget: Option<f64>,
     pub spent: f64,
@@ -301,6 +305,7 @@ impl Spend {
     pub(crate) fn parse(value: &Value) -> Option<Spend> {
         value.as_object()?;
         Some(Spend {
+            sluice: crate::sluice_account::Account::parse(value),
             budget: amount(value, "budgetUsd"),
             spent: amount(value, "periodSpentUsd")
                 .or_else(|| amount(value, "spentUsd"))

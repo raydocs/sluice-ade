@@ -37,7 +37,7 @@
   "environment": [
     {
       "name": "NEXUS_URL",
-      "description": "The Gateway URL when none is saved (the installer's wrapper sets it; default https://api.nexus.inc)"
+      "description": "The Gateway URL when none is saved (default http://127.0.0.1:3188)"
     },
     {
       "name": "NEXUS_GATEWAY",
@@ -107,7 +107,7 @@
       "description": "Sign in to a Nexus Gateway, check who you are, sign out, and manage your API keys",
       "flags": [],
       "examples": [
-        "nexus auth login --url https://api.nexus.inc",
+        "sluice auth login --url http://127.0.0.1:3188",
         "echo \"$NEXUS_API_KEY\" | nexus auth login --with-token",
         "nexus auth status --json",
         "nexus auth tokens create --label \"CI deploys\""
@@ -121,7 +121,7 @@
             {
               "name": "--url",
               "value": "<core>",
-              "description": "The Gateway to sign in to, saved as the default (default: NEXUS_GATEWAY, else the saved one, else NEXUS_URL, else https://api.nexus.inc)"
+              "description": "The Gateway to sign in to (default: SLUICE_GATEWAY, saved Gateway, SLUICE_URL, then http://127.0.0.1:3188)"
             },
             {
               "name": "--no-browser",

@@ -42,6 +42,22 @@ async fn mock_anthropic_messages(
         .expect("lock")
         .push(("anthropic".to_string(), body.clone(), headers));
 
+    if body["model"] == "error-frame" {
+        return Response::new(Body::from("event: error\r\ndata: {}\r\n\r\n"));
+    }
+    if body["model"] == "broken-stream" {
+        let chunks = stream::unfold(0, |step| async move {
+            match step {
+                0 => Some((Ok(Bytes::from_static(b"data: partial\n\n")), 1)),
+                1 => {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    Some((Err(std::io::Error::other("interrupted")), 2))
+                }
+                _ => None,
+            }
+        });
+        return Response::new(Body::from_stream(chunks));
+    }
     if body.get("model").and_then(Value::as_str) == Some("rate-limit-test") {
         let mut resp = (
             StatusCode::TOO_MANY_REQUESTS,
@@ -90,7 +106,10 @@ async fn mock_anthropic_messages(
     resp
 }
 
-async fn mock_oauth_usage(State(mock): State<MockUpstream>) -> Response {
+async fn mock_oauth_usage(State(mock): State<MockUpstream>, headers: HeaderMap) -> Response {
+    if headers.get("x-api-key").is_some_and(|key| key == "sk-fixture-a") {
+        return Json(json!({"limits":[{"kind":"session","percent":17.5}]})).into_response();
+    }
     let payload = mock.oauth_usage.lock().expect("lock").clone();
     match payload {
         Some(val) => Json(val).into_response(),
@@ -116,6 +135,16 @@ async fn mock_openai_responses(
         .expect("lock")
         .push(("responses".to_string(), body.clone(), headers));
     let input = body["input"].as_str().unwrap_or("ok");
+    if body["stream"] == false {
+        return if input == "error-frame" {
+            Response::new(Body::from(" \n{\"error\":{\"message\":\"overload\"}}"))
+        } else {
+            Json(json!({"error":null,"output":[{"text":input}]})).into_response()
+        };
+    }
+    if input == "error-frame" {
+        return Response::new(Body::from("data: {\"type\":\"response.failed\"}\n\n"));
+    }
     let sse = format!("data: {{\"type\":\"response.output_text.delta\",\"delta\":\"{input}\"}}\n\ndata: [DONE]\n\n");
     let mut resp = Response::new(Body::from(sse));
     resp.headers_mut()
@@ -138,6 +167,11 @@ async fn mock_chat_completions(
         .and_then(|m| m.get("content"))
         .and_then(Value::as_str)
         .unwrap_or("");
+    if user_msg == "error-frame" {
+        return Response::new(Body::from(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\ndata: {\"error\":{\"message\":\"overload\"}}\n\n",
+        ));
+    }
     let sse = format!(
         "data: {{\"choices\":[{{\"delta\":{{\"content\":\"Reply: {}\"}}}}]}}\n\ndata: [DONE]\n\n",
         user_msg.replace('"', "\\\"")
@@ -178,6 +212,10 @@ async fn spawn_bridge(sluice_url: String, state_dir: std::path::PathBuf) -> Stri
         auto_approve: false,
         ..BridgeConfig::default()
     };
+    serve_bridge(cfg).await
+}
+
+async fn serve_bridge(cfg: BridgeConfig) -> String {
     let state = BridgeState::new(cfg).expect("bridge state");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bridge bind");
     let addr = listener.local_addr().expect("bridge addr");
@@ -185,6 +223,257 @@ async fn spawn_bridge(sluice_url: String, state_dir: std::path::PathBuf) -> Stri
         let _ = axum::serve(listener, router(state)).await;
     });
     format!("http://{addr}")
+}
+
+#[tokio::test]
+async fn rotating_the_master_does_not_transfer_api_tokens() {
+    let state_dir = std::env::temp_dir().join(format!("sluice-rotation-{}", uuid::Uuid::new_v4()));
+    let (sluice_url, _) = spawn_mock_sluice().await;
+    let config = |key: &str| BridgeConfig {
+        sluice_url: sluice_url.clone(),
+        state_dir: state_dir.clone(),
+        sluice_api_key: Some(key.into()),
+        ..Default::default()
+    };
+    let client = |url: &str, key: &str| {
+        Client::new(ClientOptions {
+            api_key: Some(key.into()),
+            ..ClientOptions::new(url)
+        })
+    };
+    let first = serve_bridge(config("sk-fixture-a")).await;
+    let grant = client(&first, "sk-fixture-a")
+        .post("/v1/auth/tokens", json!({"label":"test"}))
+        .await
+        .expect("create token");
+    let token = grant["token"].as_str().expect("derived token");
+    assert!(client(&first, token).get("/v1/budgets").await.is_ok());
+    let second = serve_bridge(config("sk-fixture-b")).await;
+    for path in ["/v1/budgets", "/v1/spend", "/v1/auth/tokens"] {
+        assert!(client(&second, token).get(path).await.is_err());
+    }
+    assert_eq!(
+        client(&second, "sk-fixture-b")
+            .get("/v1/auth/tokens")
+            .await
+            .expect("list B")["tokens"],
+        json!([])
+    );
+    let path = state_dir.join("tokens.json");
+    let mut stored: Value = serde_json::from_slice(&std::fs::read(&path).expect("read tokens")).expect("parse tokens");
+    stored["tokens"][0]
+        .as_object_mut()
+        .expect("record")
+        .remove("upstream_scope");
+    std::fs::write(path, stored.to_string()).expect("write legacy state");
+    let legacy = serve_bridge(config("sk-fixture-a")).await;
+    assert!(client(&legacy, token).get("/v1/spend").await.is_err());
+    std::fs::remove_dir_all(state_dir).expect("cleanup");
+}
+
+#[tokio::test]
+async fn clean_eof_after_a_provider_error_does_not_complete_a_chat_or_count_as_success() {
+    let dir = std::env::temp_dir().join(format!("sluice-events-{}", uuid::Uuid::new_v4()));
+    let (upstream, _) = spawn_mock_sluice().await;
+    let url = spawn_bridge(upstream, dir.clone()).await;
+    let key = "sk-ap-master-test-key-123456";
+    let client = Client::new(ClientOptions {
+        api_key: Some(key.into()),
+        ..ClientOptions::new(&url)
+    });
+    let http = reqwest::Client::new();
+    for (path, body, marker) in [
+        (
+            "/v1/openai/v1/responses",
+            json!({"input":"error-frame","stream":false}),
+            "overload",
+        ),
+        (
+            "/v1/openai/v1/responses",
+            json!({"input":"Explain error","stream":false}),
+            "Explain error",
+        ),
+        (
+            "/v1/anthropic/v1/messages",
+            json!({"model":"error-frame","stream":true}),
+            "event: error",
+        ),
+        (
+            "/v1/openai/v1/responses",
+            json!({"input":"error-frame","stream":true}),
+            "response.failed",
+        ),
+        (
+            "/v1/openai/v1/responses",
+            json!({"input":"Explain response.failed","stream":true}),
+            "[DONE]",
+        ),
+    ] {
+        let raw = http
+            .post(format!("{url}{path}"))
+            .bearer_auth(key)
+            .json(&body)
+            .send()
+            .await
+            .expect("response");
+        assert_eq!(raw.status(), StatusCode::OK);
+        assert!(raw.text().await.expect("stream").contains(marker));
+    }
+    let chat = client
+        .post(nexus_client::chat::SESSIONS, json!({"title":"failure"}))
+        .await
+        .expect("chat");
+    let id = chat["id"].as_str().expect("id");
+    let text = http
+        .post(format!("{url}{}", nexus_client::chat::messages(id)))
+        .bearer_auth(key)
+        .json(&json!({"content":"error-frame","model":"gpt-5.4"}))
+        .send()
+        .await
+        .expect("chat")
+        .text()
+        .await
+        .expect("sse");
+    assert!(text.contains("upstream_error") && !text.contains("[DONE]"), "{text}");
+    let detail = client.get(&nexus_client::chat::session(id)).await.expect("detail");
+    assert_eq!(detail["messages"].as_array().expect("messages").len(), 1);
+    let report = client.get("/v1/analytics/usage").await.expect("report");
+    assert_eq!(
+        report["totals"]["callsByStatus"],
+        json!({"ok":2,"failed":4,"refused":0})
+    );
+    std::fs::remove_dir_all(dir).expect("cleanup");
+}
+
+#[tokio::test]
+async fn a_missing_key_is_not_an_empty_history_and_a_broken_body_is_not_success() {
+    let state_dir = std::env::temp_dir().join(format!("sluice-history-{}", uuid::Uuid::new_v4()));
+    let (sluice_url, _) = spawn_mock_sluice().await;
+    let url = serve_bridge(BridgeConfig {
+        sluice_url,
+        state_dir: state_dir.clone(),
+        auto_approve: true,
+        ..Default::default()
+    })
+    .await;
+    let local = Client::new(ClientOptions::new(&url));
+    let start = device::start(&local, "history", None, &url).await.expect("start");
+    let reply = local
+        .post(device::TOKEN_PATH, device::token_body(&start.device_code))
+        .await
+        .expect("grant");
+    let grant = device::Grant::from_answer(&reply);
+    let http = reqwest::Client::new();
+    for path in ["/v1/spend/calls", "/v1/analytics/usage"] {
+        let response = http
+            .get(format!("{url}{path}"))
+            .bearer_auth(&grant.token)
+            .send()
+            .await
+            .expect("history");
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            response.json::<Value>().await.expect("error")["error"]["code"],
+            "provider_key_required"
+        );
+    }
+    for stream in [true, false] {
+        let response = http
+            .post(format!("{url}/v1/anthropic/v1/messages"))
+            .bearer_auth("sk-fixture-a")
+            .json(&json!({"model":"broken-stream","stream":stream,"messages":[]}))
+            .send()
+            .await
+            .expect("headers");
+        if stream {
+            assert_eq!(response.status(), StatusCode::OK);
+            assert!(response.bytes().await.is_err());
+        } else {
+            assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        }
+    }
+    let report = http
+        .get(format!("{url}/v1/analytics/usage"))
+        .bearer_auth("sk-fixture-a")
+        .send()
+        .await
+        .expect("report")
+        .json::<Value>()
+        .await
+        .expect("json");
+    assert_eq!(
+        report["totals"]["callsByStatus"],
+        json!({"ok":0,"failed":2,"refused":0})
+    );
+    std::fs::remove_dir_all(state_dir).expect("cleanup");
+}
+
+#[tokio::test]
+async fn switching_credentials_scopes_requests_quota_and_history() {
+    let state_dir = std::env::temp_dir().join(format!("sluice-switch-{}", uuid::Uuid::new_v4()));
+    let (sluice_url, mock) = spawn_mock_sluice().await;
+    let url = serve_bridge(BridgeConfig {
+        sluice_url,
+        state_dir: state_dir.clone(),
+        ..Default::default()
+    })
+    .await;
+    let client = |key: &str| {
+        Client::new(ClientOptions {
+            api_key: Some(key.into()),
+            ..ClientOptions::new(&url)
+        })
+    };
+    let a = client("sk-fixture-a");
+    let b = client("sk-fixture-b");
+    let spend = a.get("/v1/spend").await.expect("A");
+    assert_eq!(spend["sluiceQuota"]["windows"][0]["usedPercent"], 17.5);
+    reqwest::Client::new()
+        .post(format!("{url}/v1/anthropic/v1/messages"))
+        .bearer_auth("sk-fixture-a")
+        .json(&json!({"model":"test-a","messages":[{"role":"user","content":"hello"}]}))
+        .send()
+        .await
+        .expect("call A")
+        .error_for_status()
+        .expect("accepted");
+    assert_eq!(
+        mock.seen_requests.lock().expect("lock")[0].2["x-api-key"],
+        "sk-fixture-a"
+    );
+    let other = b.get("/v1/spend").await.expect("B");
+    assert_eq!(other["sluiceQuota"]["windows"], json!([]));
+    assert_eq!(other["sluiceCalls"], 0);
+    assert_eq!(b.get("/v1/spend/calls").await.expect("history")["calls"], json!([]));
+    assert_eq!(b.get("/v1/analytics/usage").await.expect("usage")["totals"]["calls"], 0);
+    assert!(
+        b.get("/v1/openai/v1/usage")
+            .await
+            .expect("unseated")
+            .get("credits")
+            .is_none()
+    );
+    let billing = a.get("/v1/billing").await.expect("billing A");
+    assert!(billing.get("credits").is_none());
+    assert!(billing.get("afterTheFact").is_none());
+    assert!(b.get("/v1/budgets").await.is_err());
+    let derived = a
+        .post("/v1/auth/tokens", json!({"label":"fixture"}))
+        .await
+        .expect("create key");
+    assert_eq!(
+        b.get("/v1/auth/tokens").await.expect("other tokens")["tokens"],
+        json!([])
+    );
+    let child = client(derived["token"].as_str().expect("key"));
+    assert_eq!(child.get("/v1/spend").await.expect("derived A")["sluiceCalls"], 1);
+    assert_eq!(billing["sluiceCalls"], 1);
+    assert_eq!(billing["sluiceQuota"]["windows"][0]["usedPercent"], 17.5);
+    assert_eq!(
+        a.get("/v1/spend/calls").await.expect("history A")["calls"][0]["model"],
+        "test-a"
+    );
+    std::fs::remove_dir_all(state_dir).expect("cleanup");
 }
 
 #[tokio::test]
@@ -617,13 +906,16 @@ async fn sluice_usage_limits_quota_and_enforcement() {
 
     let billing = authed.get(nexus_client::billing::SUMMARY).await.expect("billing");
     assert_eq!(billing["afterTheFact"]["limitUsd"], "125.00");
-    assert_eq!(billing["defaultPaymentMethod"]["brand"], "Sluice Node");
+    assert!(billing.get("defaultPaymentMethod").is_none());
+    assert_eq!(billing["sluiceQuota"]["source"], "sluice_headers");
 
     let usage = authed
         .get("/v1/analytics/usage?groupBy=model")
         .await
         .expect("analytics usage");
-    assert_eq!(usage["scope"], "org");
+    assert_eq!(usage["scope"], "sluice_local_key");
+    assert_eq!(usage["groupBy"], "model");
+    assert!(usage["totals"].get("spentUsd").is_none());
     assert!(usage["totals"]["calls"].as_u64().unwrap_or(0) >= 1);
 
     // Clear person limit via Nexus client (handles ETag automatically) and confirm inference unblocks.

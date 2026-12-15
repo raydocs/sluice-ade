@@ -8,6 +8,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
 use crate::privacy_mask::{SessionMasker, random_salt};
@@ -100,6 +101,8 @@ pub struct StoredToken {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upstream_api_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tenant_name: Option<String>,
@@ -107,6 +110,28 @@ pub struct StoredToken {
     pub channel_id: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_source: Option<String>,
+}
+
+impl StoredToken {
+    pub fn upstream_key<'a>(&'a self, state: &'a BridgeState) -> Option<&'a str> {
+        let raw = self
+            .upstream_api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|key| !key.is_empty());
+        if let Some(key) = raw {
+            return self
+                .upstream_scope
+                .as_ref()
+                .is_none_or(|scope| *scope == state.scope(key))
+                .then_some(key);
+        }
+        if self.auth_source.as_deref() != Some("local") || self.username.is_some() {
+            return None;
+        }
+        let master = state.config.sluice_api_key.as_deref()?;
+        (self.upstream_scope.as_ref()? == &state.scope(master)).then_some(master)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -274,6 +299,8 @@ pub struct ChatSessionRecord {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SpendCallRecord {
+    #[serde(default)]
+    pub scope: String,
     pub id: String,
     pub at: String,
     pub status: String,
@@ -335,6 +362,7 @@ impl Default for PersistedLimitsFile {
 
 #[derive(Debug, Clone)]
 pub struct CachedModels {
+    pub scope: String,
     pub fetched_at: Instant,
     pub models: Vec<Value>,
 }
@@ -359,7 +387,7 @@ pub struct BridgeInner {
     pub org_settings_version: u64,
     pub models_cache: Option<CachedModels>,
     pub quota_cache: Option<crate::quota::CachedQuota>,
-    pub observed_header_quota: Vec<crate::quota::SluiceQuotaWindow>,
+    pub observed_header_quota: Option<(String, Instant, Vec<crate::quota::SluiceQuotaWindow>)>,
 }
 
 impl BridgeState {
@@ -409,7 +437,7 @@ impl BridgeState {
                 org_settings_version: 1,
                 models_cache: None,
                 quota_cache: None,
-                observed_header_quota: Vec::new(),
+                observed_header_quota: None,
             })),
         })
     }
@@ -441,7 +469,16 @@ impl BridgeState {
             return Ok(token);
         }
         let inner = self.inner.lock().await;
-        if inner.tokens.iter().any(|t| !t.revoked && t.token == token) {
+        if inner.tokens.iter().any(|t| {
+            !t.revoked
+                && t.token == token
+                && (t.upstream_key(self).is_some()
+                    || (t.kind == "cli"
+                        && self.config.sluice_api_key.is_none()
+                        && t.upstream_scope.is_none()
+                        && t.upstream_api_key.is_none()
+                        && t.auth_source.as_deref() == Some("local")))
+        }) {
             return Ok(token);
         }
         // When no master SLUICE_API_KEY is configured, accept direct Sluice API keys (`sk-...`).
@@ -456,18 +493,10 @@ impl BridgeState {
     }
 
     pub async fn upstream_api_key(&self, presented_token: Option<&str>) -> Option<String> {
-        if let Some(tok) = presented_token {
+        if let Some(tok) = presented_token.filter(|t| t.starts_with("nxp_sluice_")) {
             let inner = self.inner.lock().await;
-            if let Some(key) = inner
-                .tokens
-                .iter()
-                .find(|t| !t.revoked && t.token == tok)
-                .and_then(|t| t.upstream_api_key.as_deref())
-                .map(str::trim)
-                .filter(|k| !k.is_empty())
-            {
-                return Some(key.to_string());
-            }
+            let stored = inner.tokens.iter().find(|t| !t.revoked && t.token == tok)?;
+            return stored.upstream_key(self).map(String::from);
         }
         if let Some(key) = &self.config.sluice_api_key
             && !key.is_empty()
@@ -479,6 +508,30 @@ impl BridgeState {
             .map(String::from)
     }
 
+    /// Scope retained observations to the exact credential and origin used for inference.
+    pub fn scope(&self, key: &str) -> String {
+        hex::encode(
+            Sha256::new()
+                .chain_update(&self.config.sluice_url)
+                .chain_update([0])
+                .chain_update(key)
+                .finalize(),
+        )
+    }
+
+    pub async fn scope_for(&self, token: &str) -> Result<String, Response> {
+        self.upstream_api_key(Some(token))
+            .await
+            .map(|key| self.scope(&key))
+            .ok_or_else(|| {
+                api_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "provider_key_required",
+                    "No inference key is configured.",
+                )
+            })
+    }
+
     pub async fn identity_for_token(&self, presented_token: &str) -> AuthIdentity {
         let inner = self.inner.lock().await;
         if let Some(tok) = inner.tokens.iter().find(|t| !t.revoked && t.token == presented_token)
@@ -487,15 +540,6 @@ impl BridgeState {
             return AuthIdentity::from_portal(tok.username.as_deref(), tok.tenant_name.as_deref(), tok.channel_id);
         }
         AuthIdentity::local_default()
-    }
-
-    pub async fn stored_token_clone(&self, presented_token: &str) -> Option<StoredToken> {
-        let inner = self.inner.lock().await;
-        inner
-            .tokens
-            .iter()
-            .find(|t| !t.revoked && t.token == presented_token)
-            .cloned()
     }
 
     pub async fn persist_tokens(&self, tokens: &[StoredToken]) {
@@ -610,6 +654,7 @@ impl BridgeState {
 
     pub async fn record_spend_call(
         &self,
+        scope: String,
         product: &str,
         capability: Option<&str>,
         model: &str,
@@ -620,6 +665,7 @@ impl BridgeState {
         inner.spend.calls.insert(
             0,
             SpendCallRecord {
+                scope,
                 id: format!("cal_{}", uuid::Uuid::new_v4().simple()),
                 at: now_rfc3339(),
                 status: status.to_string(),

@@ -46,6 +46,22 @@ pub fn spend_calls_command(rest: &[String], cmd: &Cmd) -> Result<Option<i32>> {
     let style = cmd.style;
     let range = format!("{} to {}", s(&page, "from").unwrap_or(""), s(&page, "to").unwrap_or(""));
     let calls = a(&page, "calls");
+    if s(&page, "scope") == Some("sluice_local_key") {
+        cmd.out("Local calls for this key in the last 500 bridge records. Filters are unavailable.");
+        if calls.is_empty() {
+            cmd.out("No local calls for this key.");
+        }
+        for call in calls {
+            cmd.out(format!(
+                "{} · {} · {} · {}",
+                s(call, "at").unwrap_or("-"),
+                s(call, "status").unwrap_or("-"),
+                product_text(call),
+                s(call, "model").unwrap_or("-")
+            ));
+        }
+        return Ok(Some(0));
+    }
     let next = s(&page, "nextCursor").filter(|next| !next.is_empty());
     // A page stops at Gateway's scan bound, so an empty page can still have more calls after it.
     if calls.is_empty() {

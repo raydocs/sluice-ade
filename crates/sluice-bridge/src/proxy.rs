@@ -80,28 +80,28 @@ pub async fn anthropic_oauth_usage(State(state): State<BridgeState>, headers: He
         Err(resp) => return resp,
     };
     let upstream_key = state.upstream_api_key(Some(&token)).await;
-    if let Some(key) = upstream_key {
+    if let Some(key) = upstream_key.as_deref() {
         let url = format!("{}/api/oauth/usage", state.config.sluice_url);
         if let Ok(resp) = state
             .http
             .get(&url)
-            .header("x-api-key", &key)
-            .bearer_auth(&key)
+            .header("x-api-key", key)
+            .bearer_auth(key)
             .timeout(Duration::from_secs(4))
             .send()
             .await
             && resp.status().is_success()
             && let Ok(body) = resp.json::<Value>().await
         {
-            quota::ingest_oauth_usage_json(&state, &body).await;
+            quota::ingest_oauth_usage_json(&state, key, &body).await;
             return Json(body).into_response();
         }
     }
 
-    let inner = state.inner.lock().await;
-    let observed = inner.observed_header_quota.clone();
-    drop(inner);
-    if !observed.is_empty() {
+    if let Some((owner, at, observed)) = state.inner.lock().await.observed_header_quota.clone()
+        && upstream_key.is_some_and(|key| state.scope(&key) == owner)
+        && at.elapsed() < Duration::from_secs(15)
+    {
         let mut out = serde_json::Map::new();
         let mut limits = Vec::new();
         for w in observed {
@@ -131,18 +131,14 @@ pub async fn anthropic_oauth_usage(State(state): State<BridgeState>, headers: He
             }));
         }
         out.insert("limits".to_string(), Value::Array(limits));
-        out.insert(
-            "extra_usage".to_string(),
-            json!({ "is_enabled": false, "spend_limit_reached": false }),
-        );
         return Json(Value::Object(out)).into_response();
     }
 
-    Json(json!({
-        "limits": [],
-        "extra_usage": { "is_enabled": false, "spend_limit_reached": false },
-    }))
-    .into_response()
+    api_error(
+        StatusCode::BAD_GATEWAY,
+        "usage_unavailable",
+        "Sluice usage unavailable.",
+    )
 }
 
 pub async fn openai_usage(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
@@ -162,27 +158,22 @@ pub async fn openai_usage(State(state): State<BridgeState>, headers: HeaderMap) 
             .send()
             .await
             && resp.status().is_success()
-            && let Ok(body) = resp.json::<Value>().await
+            && let Ok(mut body) = resp.json::<Value>().await
         {
-            quota::ingest_v1_usage_json(&state, &body).await;
+            quota::ingest_v1_usage_json(&state, &key, &body).await;
+            // Sluice's compatibility endpoint hardcodes credits.balance to "0".
+            if let Some(object) = body.as_object_mut() {
+                object.remove("credits");
+            }
             return Json(body).into_response();
         }
     }
 
-    Json(json!({
-        "rate_limit": {
-            "allowed": true,
-            "limit_reached": false,
-            "primary_window": Value::Null,
-            "secondary_window": Value::Null,
-        },
-        "credits": {
-            "has_credits": false,
-            "unlimited": false,
-            "balance": "0",
-        }
-    }))
-    .into_response()
+    api_error(
+        StatusCode::BAD_GATEWAY,
+        "usage_unavailable",
+        "Sluice usage unavailable.",
+    )
 }
 
 pub async fn openai_responses(
@@ -232,7 +223,7 @@ async fn forward_inference(
     mut body: Value,
     upstream_path: &str,
     protocol: UpstreamProtocol,
-    product_tag: &str,
+    product_tag: &'static str,
 ) -> Response {
     let presented_token = match state.authenticate(&headers).await {
         Ok(tok) => tok,
@@ -245,7 +236,7 @@ async fn forward_inference(
                 "error": {
                     "code": code,
                     "message": format!(
-                        "Sluice usage limit reached (${spent:.2} / ${limit:.2}). Raise the limit in Settings › Usage."
+                        "Local bridge limit reached (${spent:.2} / ${limit:.2}). Contact the bridge operator."
                     ),
                     "type": "billing_error",
                 }
@@ -306,6 +297,9 @@ async fn forward_inference(
     let upstream_resp = match req.send().await {
         Ok(r) => r,
         Err(err) => {
+            state
+                .record_spend_call(state.scope(&upstream_key), product_tag, None, &model_name, "error", 0.0)
+                .await;
             return api_error(
                 StatusCode::BAD_GATEWAY,
                 "upstream_error",
@@ -330,15 +324,22 @@ async fn forward_inference(
             Some((hdr_name, hdr_val))
         })
         .collect();
-    quota::record_observed_headers(&state, upstream_resp.headers()).await;
-
-    let status_label = if status.is_success() { "ok" } else { "error" };
-    state
-        .record_spend_call(product_tag, None, &model_name, status_label, 0.0)
-        .await;
+    let scope = state.scope(&upstream_key);
+    if status.is_success() {
+        quota::record_observed_headers(&state, &scope, upstream_resp.headers()).await;
+    }
 
     if !status.is_success() || !is_stream {
-        let raw_bytes = match upstream_resp.bytes().await {
+        let body = upstream_resp.bytes().await;
+        let outcome = if status.is_success() && body.as_ref().is_ok_and(|bytes| !provider_error(bytes)) {
+            "ok"
+        } else {
+            "error"
+        };
+        state
+            .record_spend_call(scope, product_tag, None, &model_name, outcome, 0.0)
+            .await;
+        let raw_bytes = match body {
             Ok(b) => b,
             Err(err) => {
                 return api_error(
@@ -370,7 +371,8 @@ async fn forward_inference(
         return response;
     }
 
-    let stream = build_unmasked_stream(upstream_resp, mask_map);
+    let upstream = tracked_stream(state, scope, product_tag, model_name, upstream_resp);
+    let stream = build_unmasked_stream(upstream, mask_map);
     let mut response = Response::new(Body::from_stream(stream));
     *response.status_mut() = status;
     response.headers_mut().insert(
@@ -396,14 +398,90 @@ fn attach_bridge_headers(
     }
 }
 
+fn provider_error(data: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(data).is_ok_and(|value| {
+        matches!(value["type"].as_str(), Some("response.failed" | "error"))
+            || value["status"] == "failed"
+            || !value["error"].is_null()
+    })
+}
+
+// Providers can report errors inside a clean HTTP 200 stream. Inspect only the envelope,
+// never generated text. Retain at most one bounded line across network chunks.
+#[derive(Default)]
+struct StreamStatus {
+    line: Vec<u8>,
+    failed: bool,
+}
+
+impl StreamStatus {
+    fn observe(&mut self, bytes: &[u8]) {
+        for part in bytes.split_inclusive(|b| *b == b'\n') {
+            if self.failed {
+                break;
+            }
+            let room = (96 * 1024usize).saturating_sub(self.line.len());
+            self.line.extend_from_slice(&part[..room.min(part.len())]);
+            if part.ends_with(b"\n") {
+                let line = self.line.trim_ascii();
+                self.failed = if let Some(event) = line.strip_prefix(b"event:") {
+                    matches!(event.trim_ascii(), b"error" | b"response.failed")
+                } else if let Some(data) = line.strip_prefix(b"data:") {
+                    provider_error(data)
+                } else {
+                    false
+                };
+                self.line.clear();
+            }
+        }
+    }
+}
+
+pub(crate) type TrackedStream = futures::stream::BoxStream<'static, std::io::Result<Bytes>>;
+
+pub(crate) fn tracked_stream(
+    state: BridgeState,
+    scope: String,
+    product: &'static str,
+    model: String,
+    response: reqwest::Response,
+) -> TrackedStream {
+    let initial = (state, scope, model, response, StreamStatus::default());
+    futures::stream::unfold(Some(initial), move |input| async move {
+        let (state, scope, model, mut response, mut status) = input?;
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                status.observe(&chunk);
+                Some((Ok(chunk), Some((state, scope, model, response, status))))
+            }
+            result => {
+                status.observe(b"\n");
+                let outcome = if result.is_ok() && !status.failed {
+                    "ok"
+                } else {
+                    "error"
+                };
+                state
+                    .record_spend_call(scope, product, None, &model, outcome, 0.0)
+                    .await;
+                // Native routes already delivered the error frame. The chat adapter needs an explicit failure.
+                if status.failed && product == "chat" {
+                    return Some((Err(std::io::Error::other("Sluice reported a stream error")), None));
+                }
+                result.err().map(|err| (Err(std::io::Error::other(err)), None))
+            }
+        }
+    })
+    .boxed()
+}
+
 fn build_unmasked_stream(
-    upstream_resp: reqwest::Response,
+    upstream_stream: TrackedStream,
     mask_map: HashMap<String, String>,
 ) -> impl futures::Stream<Item = Result<Bytes, std::io::Error>> + Send {
-    let upstream_stream = upstream_resp.bytes_stream();
     let unmasker = StreamingUnmasker::new(mask_map);
     futures::stream::unfold(
-        (Box::pin(upstream_stream), unmasker, false),
+        (upstream_stream, unmasker, false),
         |(mut stream, mut unmasker, done)| async move {
             if done {
                 return None;
@@ -417,7 +495,7 @@ fn build_unmasked_stream(
                         }
                     }
                     Some(Err(err)) => {
-                        return Some((Err(std::io::Error::other(err.to_string())), (stream, unmasker, true)));
+                        return Some((Err(err), (stream, unmasker, true)));
                     }
                     None => {
                         let tail = unmasker.finish();
@@ -430,4 +508,22 @@ fn build_unmasked_stream(
             }
         },
     )
+}
+
+#[test]
+fn stream_errors_survive_every_chunk_boundary() {
+    for frame in [
+        "event: error\r\n",
+        "data: {\"type\":\"response.failed\"}\n",
+        "data: {\"error\":{}}\n",
+    ] {
+        for split in 0..=frame.len() {
+            let mut status = StreamStatus::default();
+            let (first, last) = frame.as_bytes().split_at(split);
+            status.observe(first);
+            status.observe(last);
+            status.observe(b"data: [DONE]\n\n");
+            assert!(status.failed, "{frame} at {split}");
+        }
+    }
 }

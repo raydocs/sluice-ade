@@ -209,11 +209,7 @@ impl Ask {
         let file = CloudFile::load(&paths.cloud())?;
         let grant = file.push.as_ref()?.grant.clone();
         let credentials = Credentials::load(&paths.credentials())?;
-        let gateway = file
-            .gateway_url
-            .clone()
-            .filter(|url| !url.trim().is_empty())
-            .unwrap_or_else(|| credentials.gateway.clone());
+        let gateway = file.gateway_for(&credentials)?;
         let mut options = crate::gateway::client_options(&gateway, Some(credentials.token));
         // git waits on the ask: a short limit and no retry, so a wedged Gateway fails the push in seconds.
         options.timeout = ASK_TIMEOUT;

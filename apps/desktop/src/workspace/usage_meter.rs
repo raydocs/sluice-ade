@@ -308,7 +308,7 @@ impl Workspace {
             if rows.is_empty() {
                 let message = match &quota.error {
                     Some(err) => format!("Sluice node quota unavailable: {err}"),
-                    None => "Connected to Sluice node. Seat window appears after your first turn.".to_string(),
+                    None => "No quota window available for this key.".to_string(),
                 };
                 body = body.child(quiet(message, palette));
             } else {

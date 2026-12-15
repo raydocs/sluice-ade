@@ -43,7 +43,7 @@ pub(super) fn card(spend: &Value, own: Option<&Value>) -> Option<Card> {
     let org = !spend["budgetUsd"].is_null() || !spend["budgetUsdDecimal"].is_null();
     if !org {
         return Some(Card::LeftForYou {
-            left: money(spend, "remainingUsd").unwrap_or(0).max(0),
+            left: money(spend, "remainingUsd")?.max(0),
             resets: spend["resetsAt"].as_str().map(String::from),
         });
     }

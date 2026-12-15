@@ -16,7 +16,7 @@ pub fn enabled(ctx: &Context) -> bool {
         .is_some_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "on" | "1" | "true"))
 }
 
-/// Where a person creates an account: Nexus UI of the Gateway the CLI talks to (`https://nexus.inc/app` in production).
+/// The web UI of the selected Gateway.
 pub fn signup_url(ctx: &Context, config: &Config) -> String {
     config.ui_url.clone().unwrap_or_else(|| {
         ui_url(
@@ -34,6 +34,13 @@ const OWN_PLAN: &str = "Without one, `nexus claude`, `nexus codex` and the other
 
 /// `what` needs an account: sign in, or create one.
 pub fn account_required(what: &str, ctx: &Context, config: &Config) -> CliError {
+    if config.url == DEFAULT_URL {
+        return CliError::hint(
+            format!("{what} needs a Sluice account."),
+            format!("Start sluice-bridge and sign in with `sluice auth login`. {OWN_PLAN}"),
+        )
+        .with_code("account_required");
+    }
     CliError::hint(
         format!("{what} needs a Nexus account."),
         format!(

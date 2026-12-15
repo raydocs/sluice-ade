@@ -473,6 +473,7 @@ impl Allowance {
 /// `GET /v1/billing`.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Billing {
+    pub(super) sluice: Option<crate::sluice_account::Account>,
     pub(super) test_mode: bool,
     pub(super) allowance: Option<Allowance>,
     pub(super) plan_name: Option<&'static str>,
@@ -569,6 +570,7 @@ pub(super) fn parse_billing(answer: &Value) -> Option<Billing> {
         _ => None,
     };
     Some(Billing {
+        sluice: crate::sluice_account::Account::parse(answer),
         test_mode: ui::text(answer, "mode") == "test",
         allowance,
         plan_name,

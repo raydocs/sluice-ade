@@ -14,7 +14,7 @@ use nexus_host::{Listen, Listening, Shell, VERSION, machine_name};
 use serde_json::{Value, json};
 
 /// Where `login` signs in when no Gateway is named and none was used before: the desktop app's default.
-const DEFAULT_GATEWAY: &str = "https://api.nexus.inc";
+const DEFAULT_GATEWAY: &str = nexus_client::config::DEFAULT_URL;
 
 const USAGE: &str = "Usage: nexus-host <command>
 

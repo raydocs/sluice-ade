@@ -362,6 +362,7 @@ pub async fn poll_device_token(State(state): State<BridgeState>, Json(body): Jso
                 created_at: now_rfc3339(),
                 revoked: false,
                 upstream_api_key: None,
+                upstream_scope: state.config.sluice_api_key.as_deref().map(|key| state.scope(key)),
                 username: None,
                 tenant_name: None,
                 channel_id: None,
@@ -525,6 +526,7 @@ pub async fn poll_device_token(State(state): State<BridgeState>, Json(body): Jso
                 kind: "cli".to_string(),
                 created_at: now_rfc3339(),
                 revoked: false,
+                upstream_scope: Some(state.scope(&raw_key)),
                 upstream_api_key: Some(raw_key),
                 username: username.clone(),
                 tenant_name: tenant_name.clone(),
@@ -606,14 +608,16 @@ pub async fn logout(State(state): State<BridgeState>, headers: HeaderMap) -> Res
 }
 
 pub async fn list_tokens(State(state): State<BridgeState>, headers: HeaderMap) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
+    let presented = match state.authenticate(&headers).await {
+        Ok(token) => token,
+        Err(resp) => return resp,
+    };
+    let key = state.upstream_api_key(Some(&presented)).await;
     let inner = state.inner.lock().await;
     let items: Vec<Value> = inner
         .tokens
         .iter()
-        .filter(|t| !t.revoked)
+        .filter(|t| !t.revoked && (t.token == presented || key.is_some() && t.upstream_key(&state) == key.as_deref()))
         .map(|t| {
             let prefix: String = t.token.chars().take(12).collect();
             json!({
@@ -639,7 +643,6 @@ pub async fn create_token(
         Ok(tok) => tok,
         Err(resp) => return resp,
     };
-    let inherited = state.stored_token_clone(&presented).await;
     let label = body
         .label
         .as_deref()
@@ -651,14 +654,40 @@ pub async fn create_token(
     let id = format!("tok_{}", uuid::Uuid::new_v4().simple());
     let created_at = now_rfc3339();
     let mut inner = state.inner.lock().await;
+    let inherited = inner
+        .tokens
+        .iter()
+        .find(|t| !t.revoked && t.token == presented)
+        .cloned();
+    if inherited.is_none() && presented.starts_with("nxp_sluice_") {
+        return api_error(StatusCode::UNAUTHORIZED, "invalid_token", "Sign in again.");
+    }
+    let direct = inherited.is_none() && state.config.sluice_api_key.is_none();
+    let scope = match &inherited {
+        Some(parent) => match parent.upstream_key(&state) {
+            Some(key) => state.scope(key),
+            None => {
+                return api_error(
+                    StatusCode::FORBIDDEN,
+                    "provider_key_required",
+                    "Sign in with a Sluice key first.",
+                );
+            }
+        },
+        None => state.scope(&presented),
+    };
     inner.tokens.push(StoredToken {
         id: id.clone(),
         token: tok.clone(),
         label: label.clone(),
         kind: "api".to_string(),
+        upstream_scope: Some(scope),
         created_at: created_at.clone(),
         revoked: false,
-        upstream_api_key: inherited.as_ref().and_then(|t| t.upstream_api_key.clone()),
+        upstream_api_key: inherited
+            .as_ref()
+            .and_then(|t| t.upstream_api_key.clone())
+            .or_else(|| direct.then_some(presented)),
         username: inherited.as_ref().and_then(|t| t.username.clone()),
         tenant_name: inherited.as_ref().and_then(|t| t.tenant_name.clone()),
         channel_id: inherited.as_ref().and_then(|t| t.channel_id),
@@ -682,13 +711,15 @@ pub async fn create_token(
 }
 
 pub async fn delete_token(State(state): State<BridgeState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
+    let presented = match state.authenticate(&headers).await {
+        Ok(token) => token,
+        Err(resp) => return resp,
+    };
+    let key = state.upstream_api_key(Some(&presented)).await;
     let mut inner = state.inner.lock().await;
     let mut found = false;
     for tok in &mut inner.tokens {
-        if tok.id == id {
+        if tok.id == id && (tok.token == presented || key.is_some() && tok.upstream_key(&state) == key.as_deref()) {
             tok.revoked = true;
             found = true;
         }

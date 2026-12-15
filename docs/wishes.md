@@ -225,7 +225,8 @@ Open More → Resources to select sessions and stop or archive them together.
 Review individual worktrees on the Disk tab before you confirm cleanup. Removing a worktree keeps its branch.
 ADE keeps its own contribution rules, workflow triggers and Linux sandbox checks.
 The CLI version stays `0.45.1`. Mobile uses `0.1.4`.
-The Sluice gateway has no tagged release. The bridge targets its `43a6f94209f8fb3bd58401c1b20694b5cd0f5444` catalog and device protocol.
+Sluice has no stable GitHub release. The bridge targets [the Sluice account and device protocol](https://github.com/raydocs/sluice/commit/dda604b09a2b63552da3651a7993d0ef5fb2b146) at `dda604b0`.
+See [Gateway account data](SLUICE_ADE_ARCHITECTURE.md#gateway-account-data) for quota and balance availability.
 The gateway runs separately. The bridge keeps public model IDs and classifies relay entries for compatible clients.
 No gateway source or credentials ship here. Existing Sluice settings, keychain identifiers and storage paths stay in place.
 

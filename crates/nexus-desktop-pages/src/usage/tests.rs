@@ -220,6 +220,7 @@ fn people_filters_and_initials() {
 #[test]
 fn paces_the_month() {
     let spend = Spend {
+        sluice: None,
         budget: Some(100.),
         spent: 50.,
         reserved: 0.,

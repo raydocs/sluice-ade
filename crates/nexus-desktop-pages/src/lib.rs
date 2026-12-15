@@ -104,6 +104,7 @@ mod overview;
 mod policy;
 mod privacy;
 mod project_editor;
+mod sluice_account;
 pub use nexus_desktop_sessions::project_host;
 /// Settings › Providers, whose rows a setup line opens (`anchor`, `key_added`).
 pub mod providers;

@@ -2,6 +2,7 @@ use super::*;
 use nexus_client::billing as wire;
 
 pub(super) struct BillingPage {
+    pub(super) marker: Option<String>,
     pub(super) ctx: Ctx,
     pub(super) me: Load<Me>,
     /// `None`: billing is off on this Gateway.
@@ -59,6 +60,7 @@ impl BillingPage {
             }),
         ];
         let mut page = BillingPage {
+            marker: ctx.gateway.marker(),
             ctx,
             me: Load::Loading,
             billing: Load::Loading,
@@ -147,6 +149,9 @@ impl BillingPage {
         });
         self.read_seats(cx);
         super::super::read(cx, gateway.query(wire::SUMMARY.into()), |this, answer, cx| {
+            if this.marker != this.ctx.gateway.marker() {
+                return;
+            }
             let first = !matches!(this.billing, Load::Ready(_));
             this.stale = match &answer {
                 Err(error) if !first && !billing_off(error) => Some(error.to_string()),

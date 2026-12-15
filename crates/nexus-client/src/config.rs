@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-/// Production Nexus Gateway.
-pub const GATEWAY_URL: &str = "https://api.nexus.inc";
-/// The Gateway when none is saved and `NEXUS_URL` is unset: production's.
+/// The local Sluice bridge. Its upstream address belongs to the bridge, not the client.
+pub const GATEWAY_URL: &str = "http://127.0.0.1:3188";
+/// The Gateway when none is saved and no environment override is set.
 pub const DEFAULT_URL: &str = GATEWAY_URL;
 /// The API Gateway in local development.
 pub const LOCAL_URL: &str = "http://localhost:3100";
@@ -37,7 +37,7 @@ const DEV_UI_URL: Option<&str> = option_env!("NEXUS_DEV_UI_URL");
 const PROD: Environment = Environment {
     name: "prod",
     url: GATEWAY_URL,
-    ui_url: Some("https://nexus.inc/app"),
+    ui_url: None,
 };
 
 /// Nexus's own Gateways.
@@ -66,15 +66,12 @@ fn environment_at(url: &str) -> Option<&'static Environment> {
     ENVIRONMENTS.iter().find(|env| same_gateway(env.url, url))
 }
 
-/// A saved Gateway URL on a retired host (a `*.nexus.xyz` name outside Nexus's own environments under
-/// `*.factory.nexus.xyz`): production's. Only for a URL a person saved; an env var, a managed URL or a flag is used as
-/// given. The environments are matched by name, not by `ENVIRONMENTS`, so a build without the dev Gateway (the desktop
-/// app's) never moves a dev sign-in to production.
+/// Replace saved Nexus defaults with the bridge. Explicit overrides and development hosts stay separate.
 pub fn moved_gateway(url: &str) -> Option<&'static str> {
     let parsed = reqwest::Url::parse(url).ok()?;
     let host = parsed.host_str()?.to_ascii_lowercase();
     let environment = host.ends_with(".factory.nexus.xyz");
-    let retired = host.ends_with(".nexus.xyz") && !environment;
+    let retired = host == "api.nexus.inc" || (host.ends_with(".nexus.xyz") && !environment);
     retired.then_some(GATEWAY_URL)
 }
 
@@ -147,10 +144,7 @@ pub fn home_dir(env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// The saved config; with none (or one that is not ours), Gateway is `NEXUS_URL` or local. `NEXUS_GATEWAY` picks
-/// another Gateway for this command: its sign-in from `gateways`, if any, and the default stays as it is. A saved
-/// default on a retired host moves to production's, and the file is saved with it (best effort); `NEXUS_GATEWAY` is
-/// used as given.
+/// Read the selected Gateway's own sign-in without rewriting other saved accounts.
 pub fn load_config(path: &Path, env: &dyn Fn(&str) -> Option<String>) -> Config {
     let chosen = chosen_gateway(env);
     let Some(saved) = read_saved(path) else {
@@ -160,7 +154,8 @@ pub fn load_config(path: &Path, env: &dyn Fn(&str) -> Option<String>) -> Config 
         return Config::with_url(&fallback);
     };
     let url = saved_url(&saved);
-    match chosen {
+    // Select the bridge's own entry. Never move a Nexus credential to another origin.
+    match chosen.or_else(|| moved_gateway(&url).map(String::from)) {
         Some(chosen) if !same_gateway(&url, &chosen) => {
             let entry = saved
                 .get("gateways")
@@ -170,18 +165,7 @@ pub fn load_config(path: &Path, env: &dyn Fn(&str) -> Option<String>) -> Config 
                 .unwrap_or_default();
             from_saved(chosen, &entry)
         }
-        Some(_) => from_saved(url, &saved),
-        None => match moved_gateway(&url) {
-            Some(moved) => {
-                let mut saved = saved;
-                saved.insert("url".into(), Value::String(moved.to_string()));
-                let gateways = take_gateways(&mut saved);
-                let config = from_saved(moved.to_string(), &saved);
-                let _ = write_config(path, saved, gateways);
-                config
-            }
-            None => from_saved(url, &saved),
-        },
+        _ => from_saved(url, &saved),
     }
 }
 
@@ -439,8 +423,10 @@ mod tests {
         assert_eq!(chosen.api_key.as_deref(), Some("nx_1"));
         let loaded = load_config(&path, &env(&[("NEXUS_URL", "https://core.example")]));
         assert_eq!(loaded.url, GATEWAY_URL);
-        assert_eq!(loaded.api_key.as_deref(), Some("nx_1"));
-        assert_eq!(load_config(&path, &env(&[])), loaded, "saved with the new URL");
+        assert_eq!(loaded.api_key, None);
+        assert_eq!(load_config(&path, &env(&[])), loaded);
+        assert_eq!(moved_gateway("https://api.nexus.inc"), Some(DEFAULT_URL));
+        assert!(std::fs::read_to_string(&path).expect("saved").contains("nx_1"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -529,7 +515,7 @@ mod tests {
     fn ui_links_follow_the_core() {
         assert_eq!(ui_url(LOCAL_URL, &env(&[])), DEFAULT_UI_URL);
         assert_eq!(ui_url("https://core.example/", &env(&[])), "https://core.example/app");
-        assert_eq!(ui_url("https://api.nexus.inc/", &env(&[])), "https://nexus.inc/app");
+        assert_eq!(ui_url(DEFAULT_URL, &env(&[])), "http://127.0.0.1:3188/app");
         assert_eq!(
             ui_url("http://x", &env(&[("NEXUS_UI_URL", "http://localhost:4000/app/")])),
             "http://localhost:4000/app"
@@ -543,7 +529,7 @@ mod tests {
             ("NEXUS_URL", "https://gateway.dev.test"),
             ("NEXUS_UI_URL", "https://preview.dev.test/app"),
         ]);
-        assert_eq!(ui_url(GATEWAY_URL, &wrapper), "https://nexus.inc/app");
+        assert_eq!(ui_url(GATEWAY_URL, &wrapper), "http://127.0.0.1:3188/app");
         assert_eq!(
             ui_url("https://gateway.dev.test/", &wrapper),
             "https://preview.dev.test/app"

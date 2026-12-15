@@ -203,11 +203,9 @@ async fn send(
         eprintln!("nexus-host: a setup check without the machine's Nexus key; no report");
         return;
     };
-    let gateway = file
-        .gateway_url
-        .clone()
-        .filter(|url| !url.trim().is_empty())
-        .unwrap_or_else(|| credentials.gateway.clone());
+    let Some(gateway) = file.gateway_for(&credentials) else {
+        return;
+    };
     let client = Client::new(crate::gateway::client_options(
         &gateway,
         Some(credentials.token.clone()),

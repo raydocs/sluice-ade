@@ -692,14 +692,13 @@ async fn a_cloud_machine_tells_gateway_its_activity() {
         memory_events: host.root.join("memory.events"),
         vmstat: host.root.join("vmstat"),
     };
-    Credentials {
+    let mut credentials = Credentials {
         gateway: "http://127.0.0.1:1".into(),
         token: "nxs_machine".into(),
         org: Some("org".into()),
         label: "cloud".into(),
-    }
-    .save(&sources.credentials)
-    .unwrap_or_else(|e| panic!("{e}"));
+    };
+    credentials.save(&sources.credentials).expect("machine key");
     std::fs::write(&sources.vmstat, "oom_kill 3\n").unwrap_or_else(|e| panic!("{e}"));
 
     // Not a cloud machine yet: nothing is sent (the credentials' Gateway would refuse the connection).
@@ -712,8 +711,16 @@ async fn a_cloud_machine_tells_gateway_its_activity() {
     .unwrap_or_else(|e| panic!("{e}"));
     host.hub.interacted(1_700_000_000_000);
     let taken = tokio::spawn(take_one(listener));
-    beat(&host.server, &sources).await;
-    let (line, auth, body) = taken.await.unwrap_or_else(|e| panic!("{e}"));
+    let (line, auth, body) = tokio::time::timeout(Duration::from_secs(10), async {
+        beat(&host.server, &sources).await;
+        assert!(!taken.is_finished(), "cloud.json redirected a machine key");
+        credentials.gateway = url;
+        credentials.save(&sources.credentials).expect("matching machine key");
+        beat(&host.server, &sources).await;
+        taken.await.expect("heartbeat listener")
+    })
+    .await
+    .expect("heartbeat deadline");
     assert!(line.starts_with("POST /v1/cloud/machines/m_1/activity "), "{line}");
     assert_eq!(auth, "Bearer nxs_machine");
     assert_eq!(body["busy"], false, "{body}");
