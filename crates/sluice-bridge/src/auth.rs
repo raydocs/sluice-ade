@@ -764,13 +764,15 @@ pub(crate) fn resolve_portal_url(portal_base: &str, raw: Option<&str>, fallback_
     let Some(candidate) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
         return format!("{base}{fallback_path}");
     };
-    if candidate.starts_with("http://") || candidate.starts_with("https://") {
-        candidate.to_string()
-    } else if candidate.starts_with('/') {
-        format!("{base}{candidate}")
-    } else {
-        format!("{base}/{candidate}")
+    if let Ok(origin) = url::Url::parse(base)
+        && let Ok(link) = origin.join(candidate)
+        && link.origin() == origin.origin()
+        && link.username().is_empty()
+        && link.password().is_none()
+    {
+        return link.into();
     }
+    format!("{base}{fallback_path}")
 }
 
 #[cfg(test)]
@@ -793,7 +795,7 @@ mod tests {
                 Some("https://portal.other.test/portal/device"),
                 "/portal/device"
             ),
-            "https://portal.other.test/portal/device"
+            "https://app.sluice.test/portal/device"
         );
         assert_eq!(
             resolve_portal_url("https://app.sluice.test/", None, "/portal/device?code=XYZ"),

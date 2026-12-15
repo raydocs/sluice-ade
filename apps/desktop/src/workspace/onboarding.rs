@@ -282,6 +282,8 @@ impl Workspace {
         self.onboarding.landing = Some(self.onboarding.runs);
         if let Some(project) = open {
             self.open_new_code_in(project, window, cx);
+        } else if self.account_gateway().is_some() && self.gateway.url() == nexus_client::config::DEFAULT_URL {
+            self.new_chat(window, cx);
         }
         cx.notify();
     }
@@ -442,7 +444,7 @@ impl Workspace {
         });
         let skip_label = match step {
             Step::Look => "Skip",
-            Step::Plan => "Use credits for now",
+            Step::Plan => "Skip agent setup",
             Step::Project => "Start without a project",
         };
         let skip = ghost("onboarding-skip", skip_label, palette)
@@ -701,10 +703,9 @@ impl Workspace {
             .child(rise(
                 v_flex()
                     .gap(px(8.))
-                    .child(heading("Use the plan you already pay for", palette))
+                    .child(heading("Optional coding agents", palette))
                     .child(lede(
-                        "Link Claude, ChatGPT or Google AI. Auto uses your plan first, at no extra cost. Sluice never \
-                         sees your password.",
+                        "Chat uses your Sluice Gateway account. You can skip this step and chat without installing an agent.",
                         palette,
                     ))
                     .into_any_element(),
@@ -716,7 +717,7 @@ impl Workspace {
                 div()
                     .text_size(px(12.5))
                     .text_color(palette.faint)
-                    .child("No plan? Sluice credits pay per call. You can link one later from the composer.")
+                    .child("Linked plans and custom providers bill separately. Check the payment source before starting an agent.")
                     .into_any_element(),
                 "foot",
                 2,

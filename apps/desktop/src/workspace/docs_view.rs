@@ -46,6 +46,10 @@ impl DocsState {
 impl Workspace {
     /// Open a docs page by its path under `/docs`.
     pub(super) fn open_docs(&mut self, path: String, cx: &mut Context<Self>) {
+        if self.gateway.url() == nexus_client::config::DEFAULT_URL {
+            crate::external_link::open("https://github.com/raydocs/sluice-ade#readme", cx);
+            return;
+        }
         let Some(account_gateway) = self.account_gateway() else {
             return;
         };

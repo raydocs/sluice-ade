@@ -251,10 +251,24 @@ fn sanitize_id_slug(raw: &str) -> String {
 pub struct AgentAccessPrefs {
     pub etag_version: u64,
     pub routes: HashMap<String, Option<String>>,
+    #[serde(default)]
+    pub scoped_routes: HashMap<String, HashMap<String, Option<String>>>,
+}
+
+impl AgentAccessPrefs {
+    pub fn needs_choice(&self, scope: &str, agent: &str) -> bool {
+        self.routes.get(agent).is_some_and(Option::is_some)
+            && !self
+                .scoped_routes
+                .get(scope)
+                .is_some_and(|routes| routes.get(agent).is_some_and(Option::is_some))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentSessionRecord {
+    #[serde(default)]
+    pub scope: String,
     pub id: String,
     pub agent: String,
     pub via: String,
@@ -286,6 +300,8 @@ pub struct ChatMessageRecord {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatSessionRecord {
+    #[serde(default)]
+    pub scope: String,
     pub id: String,
     pub title: String,
     pub archived: bool,
@@ -374,6 +390,17 @@ pub struct BridgeState {
     pub inner: Arc<Mutex<BridgeInner>>,
 }
 
+pub struct AccountScope(pub String);
+
+impl axum::extract::FromRequestParts<BridgeState> for AccountScope {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &BridgeState) -> Result<Self, Response> {
+        let token = state.authenticate(&parts.headers).await?;
+        state.scope_for(&token).await.map(Self)
+    }
+}
+
 pub struct BridgeInner {
     pub tokens: Vec<StoredToken>,
     pub device_flows: HashMap<String, DeviceFlowEntry>,
@@ -387,6 +414,7 @@ pub struct BridgeInner {
     pub org_settings_version: u64,
     pub models_cache: Option<CachedModels>,
     pub quota_cache: Option<crate::quota::CachedQuota>,
+    pub quota_refreshes: HashMap<String, std::sync::Weak<tokio::sync::OnceCell<crate::quota::SluiceQuotaSnapshot>>>,
     pub observed_header_quota: Option<(String, Instant, Vec<crate::quota::SluiceQuotaWindow>)>,
 }
 
@@ -437,6 +465,7 @@ impl BridgeState {
                 org_settings_version: 1,
                 models_cache: None,
                 quota_cache: None,
+                quota_refreshes: HashMap::new(),
                 observed_header_quota: None,
             })),
         })
@@ -481,8 +510,11 @@ impl BridgeState {
         }) {
             return Ok(token);
         }
-        // When no master SLUICE_API_KEY is configured, accept direct Sluice API keys (`sk-...`).
-        if self.config.sluice_api_key.is_none() && token.starts_with("sk-") {
+        // Direct keys belong to standalone, non-Portal gateways only.
+        if self.config.sluice_api_key.is_none()
+            && self.config.resolved_portal_url().is_none()
+            && token.starts_with("sk-")
+        {
             return Ok(token);
         }
         Err(api_error(

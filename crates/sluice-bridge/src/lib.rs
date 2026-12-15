@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod chat;
 pub mod control_plane;
+pub mod desktop;
 pub mod privacy_mask;
 pub mod proxy;
 pub mod quota;

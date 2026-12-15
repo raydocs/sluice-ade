@@ -24,6 +24,7 @@ default = ["grok"]
 grok = ["nexus-desktop-sessions/grok", "nexus-desktop-pages/grok", "nexus-workbench/grok", "nexus-desktop-agents/grok", "nexus-desktop-setup/grok", "nexus-desktop-models/grok"]
 
 [dependencies]
+sluice-bridge = { path = "../../crates/sluice-bridge" }
 nexus-desktop-sessions = { path = "../../crates/nexus-desktop-sessions" }
 # The native pages: Settings, Overview, Usage and the pull request page (`src/pages` before step 8).
 nexus-desktop-pages = { path = "../../crates/nexus-desktop-pages" }
@@ -233,4 +234,3 @@ raw-window-handle = "0.6"
 # Dictation from a chosen microphone (`crates/nexus-desktop-services/src/dictation.rs`): PipeWire's ALSA device opened with the source's name. The
 # ALSA crate cpal already uses on Linux.
 alsa = "0.9"
-
