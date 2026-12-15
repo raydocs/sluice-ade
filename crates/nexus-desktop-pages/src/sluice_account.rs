@@ -10,11 +10,14 @@ pub(crate) struct Account {
     gateway: String,
     windows: Vec<(String, String, String)>,
     calls: Option<u64>,
+    recent: Vec<(String, String, String)>,
+    portal: Option<String>,
 }
 
 impl Account {
     pub(crate) fn mark_unavailable(&mut self) {
         self.calls = None;
+        self.recent.clear();
         self.windows = vec![(
             "Quota unavailable".into(),
             "Check your connection and sign-in.".into(),
@@ -50,10 +53,36 @@ impl Account {
                 String::new(),
             ));
         }
+        let recent = value["sluiceRecent"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(3)
+            .filter_map(|call| {
+                let at = chrono::DateTime::parse_from_rfc3339(call["at"].as_str()?).ok()?;
+                let status = match call["status"].as_str()? {
+                    "ok" => "Completed",
+                    "error" => "Failed",
+                    _ => return None,
+                };
+                Some((
+                    call["model"].as_str()?.to_owned(),
+                    at.with_timezone(&chrono::Local).format("%b %d, %H:%M:%S").to_string(),
+                    status.into(),
+                ))
+            })
+            .collect();
+        // A gateway response cannot choose a payment destination.
+        let portal = option_env!("SLUICE_DESKTOP_PORTAL")
+            .map(|root| root.trim_end_matches('/'))
+            .filter(|root| value["sluiceAccount"].is_string() && value["sluicePortal"] == *root)
+            .map(|root| format!("{root}/portal/"));
         Some(Self {
             gateway: format!("{name} · {host}"),
             windows,
             calls: value["sluiceCalls"].as_u64(),
+            recent,
+            portal,
         })
     }
 
@@ -78,11 +107,32 @@ impl Account {
                 "Local calls".into(),
                 "For this key in the last 500 bridge records".into(),
                 calls,
-            )]);
-        v_flex().w_full().gap(px(12.))
+            )])
+            .chain(
+                self.recent
+                    .iter()
+                    .cloned()
+                    .map(|(model, at, status)| row(model, at, status)),
+            );
+        v_flex()
+            .w_full()
+            .gap(px(12.))
             .child(ui::setting("Sluice Gateway", self.gateway.clone(), refresh, palette))
             .child(ui::group(rows, palette))
-            .child(ui::settings_notice("Balance and account usage unavailable", "This key does not grant access to Portal billing or account totals. Linked provider plans are separate.", palette))
+            .child(ui::settings_notice(
+                "Balance and account usage unavailable",
+                "Local calls do not show charges. Linked plans and custom providers bill separately.",
+                palette,
+            ))
+            .when_some(self.portal.clone(), |page, link| {
+                page.child(ui::setting(
+                    "Balance, plans and payments",
+                    "Check the account in your browser before paying.",
+                    ui::web_link("sluice-portal", "Open Sluice Portal", palette)
+                        .on_click(move |_, _, cx| crate::external_link::open(&link, cx)),
+                    palette,
+                ))
+            })
     }
 }
 

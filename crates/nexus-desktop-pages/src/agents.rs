@@ -235,6 +235,9 @@ fn provider_name(id: &str) -> String {
 
 /// Who pays on the route the agent takes now, and what Nexus does with the calls.
 fn pays_line(entry: &AgentEntry) -> String {
+    if entry.from == "confirmation_required" {
+        return "Choose a payment source for this account before starting this agent.".into();
+    }
     let view = agent_setup::route_of(&entry.raw, entry.route);
     match entry.route {
         Route::Subscription => format!(
@@ -253,6 +256,9 @@ fn pays_line(entry: &AgentEntry) -> String {
             )
         }
         Route::Gateway => {
+            if view.is_some_and(|v| v["payer"] == "sluice_gateway") {
+                return "Your Sluice Gateway account pays for these calls.".into();
+            }
             let payer = agent_setup::payer_label(view);
             let mut chars = payer.chars();
             let payer: String = match chars.next() {
@@ -522,7 +528,10 @@ impl AgentsPage {
             return;
         };
         // The route it already takes: nothing to save.
-        if entry.route == route || self.saving.is_some() || access.unsupported {
+        if (entry.from != "confirmation_required" && entry.route == route)
+            || self.saving.is_some()
+            || access.unsupported
+        {
             return;
         }
         self.saving = Some(agent.clone());
@@ -574,7 +583,7 @@ impl AgentsPage {
         let saving = self.saving.is_some();
         let mut track = ui::tabs(palette).flex_none();
         for view in &entry.routes {
-            let picked = entry.route == view.route;
+            let picked = entry.from != "confirmation_required" && entry.route == view.route;
             let locked = access.unsupported
                 || saving
                 || (view.route == Route::Subscription && plan_locked(entry, access).is_some());
@@ -922,6 +931,7 @@ impl AgentsPage {
                     }
                 });
             let title_text = match provider {
+                _ if step.id == "nexus_login" => "Sign in to Sluice".into(),
                 Some(agent) if step.id == "plan_login" => {
                     format!("Connect your {} plan", super::subscriptions::vendor(agent))
                 }
@@ -1258,6 +1268,10 @@ mod tests {
 
     #[test]
     fn reads_gateways_answer_in_plain_words() {
+        let unresolved =
+            super::read_entry(&serde_json::json!({"agent":"claude","from":"confirmation_required","route":""}))
+                .expect("agent");
+        assert!(pays_line(&unresolved).starts_with("Choose a payment source"));
         let access = read_access(&answer());
         assert!(access.agent_subscriptions);
         assert!(!access.unsupported);

@@ -35,6 +35,20 @@ This repository holds the native desktop app (`sluice-desktop` / `Sluice.app` / 
 
 ## Quick Start
 
+In a Desktop build with an embedded gateway, choose Sign in and approve the code in your Sluice browser account.
+Choose Set up later to open Chat without a project, CLI or API key.
+Select a model and send a message. Chat uses your Sluice account. Open Chat again from Ctrl+K or Cmd+K.
+Open Settings → Billing for quota and recent local calls. These records do not show charges.
+Open Sluice Portal to check your browser account, balance and available plans before payment.
+If a request fails, check the account and model before retrying. Chat does not switch payment sources.
+
+Packagers must set `SLUICE_DESKTOP_PORTAL` and `SLUICE_DESKTOP_UPSTREAM` to approved HTTPS origins at compile time.
+The embedded gateway uses port 3188 and keeps its own data under the Desktop data directory.
+It requires exclusive access to the port. Stop any standalone bridge first.
+For a standalone bridge, omit both settings and follow the instructions below.
+Chat history and agent payment preferences follow the inference key and upstream.
+The bridge preserves older unscoped records on disk. Confirm older payment preferences in Settings → Agents and plans before launching.
+
 Use [the wish composer](docs/wishes.md) for offline PDF comparisons or a coding request with independent review.
 
 Build the fast binaries (`sluice`, `sluice-desktop`, `sluice-desktop-helper`, and `sluice-bridge`) from the repository root:

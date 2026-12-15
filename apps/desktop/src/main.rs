@@ -265,6 +265,22 @@ fn main() {
             None
         }
     };
+    // Bind before restoring credentials. Never hand a packaged sign-in to another process on the port.
+    let _bridge = if gateway::app_gateway_url() == nexus_client::config::DEFAULT_URL {
+        match sluice_bridge::desktop::start(
+            option_env!("SLUICE_DESKTOP_PORTAL"),
+            option_env!("SLUICE_DESKTOP_UPSTREAM"),
+            paths::own_data_dir(),
+        ) {
+            Ok(bridge) => bridge,
+            Err(error) => {
+                eprintln!("Cannot start Sluice Gateway: {error}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        None
+    };
     // What the app, its agents and their tools use, every 5 s to `resources.jsonl` (`services/resources.rs`).
     services::resources::start();
     // What a later launch brings: its `nexus://` prompt links, or nothing (`services/links.rs`).

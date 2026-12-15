@@ -205,6 +205,13 @@ pub fn choose_route(
         return Ok(choice(route, "env"));
     }
     if let Some(entry) = entry {
+        if entry["from"] == "confirmation_required" {
+            return Err(CliError::hint(
+                "Confirm the payment source for this account before launching the agent.",
+                "Choose a source in Settings > Agents and plans.",
+            )
+            .into());
+        }
         let route = s(entry, "route").and_then(Route::parse).unwrap_or(Route::Gateway);
         return Ok(choice(route, s(entry, "from").unwrap_or("default")));
     }
@@ -3005,6 +3012,8 @@ mod tests {
 
     #[test]
     fn a_flag_wins_then_the_variable_then_the_saved_route() {
+        let unresolved = json!({"route":"", "from":"confirmation_required"});
+        assert!(choose_route(Agent::Claude, None, None, Some(&unresolved)).is_err());
         let saved = json!({ "route": "subscription", "from": "preference" });
         let choose = |flag, variable| choose_route(Agent::Claude, flag, variable, Some(&saved)).expect("a route");
         assert_eq!(choose(Some(Route::Gateway), Some("subscription")).from, "flag");

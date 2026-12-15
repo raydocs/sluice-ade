@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::control_plane::fetch_catalog_models;
 use crate::privacy_mask::StreamingUnmasker;
-use crate::state::{BridgeState, ChatMessageRecord, ChatSessionRecord, api_error, etag_string};
+use crate::state::{AccountScope, BridgeState, ChatMessageRecord, ChatSessionRecord, api_error, etag_string};
 use crate::store::now_rfc3339;
 
 #[derive(Debug, Deserialize)]
@@ -46,18 +46,16 @@ pub struct RewindChatRequest {
 
 pub async fn list_sessions(
     State(state): State<BridgeState>,
-    headers: HeaderMap,
+    AccountScope(scope): AccountScope,
     Query(query): Query<ListChatsQuery>,
 ) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
     let inner = state.inner.lock().await;
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let archived_filter = query.archived.as_deref();
     let sessions: Vec<Value> = inner
         .chat_sessions
         .iter()
+        .filter(|s| s.scope == scope)
         .filter(|s| match archived_filter {
             Some("only") => s.archived,
             Some("exclude") => !s.archived,
@@ -71,12 +69,9 @@ pub async fn list_sessions(
 
 pub async fn create_session(
     State(state): State<BridgeState>,
-    headers: HeaderMap,
+    AccountScope(scope): AccountScope,
     Json(body): Json<CreateChatRequest>,
 ) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
     let now = now_rfc3339();
     let id = format!("chs_{}", uuid::Uuid::new_v4().simple());
     let title = body
@@ -87,6 +82,7 @@ pub async fn create_session(
         .unwrap_or("New Chat")
         .to_string();
     let session = ChatSessionRecord {
+        scope,
         id: id.clone(),
         title,
         archived: false,
@@ -107,12 +103,13 @@ pub async fn create_session(
     (StatusCode::CREATED, Json(summary)).into_response()
 }
 
-pub async fn get_session(State(state): State<BridgeState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
+pub async fn get_session(
+    State(state): State<BridgeState>,
+    AccountScope(scope): AccountScope,
+    Path(id): Path<String>,
+) -> Response {
     let inner = state.inner.lock().await;
-    let Some(session) = inner.chat_sessions.iter().find(|s| s.id == id) else {
+    let Some(session) = inner.chat_sessions.iter().find(|s| s.id == id && s.scope == scope) else {
         return api_error(StatusCode::NOT_FOUND, "session_not_found", "Chat session not found.");
     };
     let etag = etag_string(session.etag_version);
@@ -128,15 +125,13 @@ pub async fn get_session(State(state): State<BridgeState>, headers: HeaderMap, P
 
 pub async fn patch_session(
     State(state): State<BridgeState>,
+    AccountScope(scope): AccountScope,
     headers: HeaderMap,
     Path(id): Path<String>,
     Json(body): Json<PatchChatRequest>,
 ) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
     let mut inner = state.inner.lock().await;
-    let Some(session) = inner.chat_sessions.iter_mut().find(|s| s.id == id) else {
+    let Some(session) = inner.chat_sessions.iter_mut().find(|s| s.id == id && s.scope == scope) else {
         return api_error(StatusCode::NOT_FOUND, "session_not_found", "Chat session not found.");
     };
     let expected = etag_string(session.etag_version);
@@ -173,12 +168,14 @@ pub async fn patch_session(
     resp
 }
 
-pub async fn delete_session(State(state): State<BridgeState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
+pub async fn delete_session(
+    State(state): State<BridgeState>,
+    AccountScope(scope): AccountScope,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
     let mut inner = state.inner.lock().await;
-    let Some(pos) = inner.chat_sessions.iter().position(|s| s.id == id) else {
+    let Some(pos) = inner.chat_sessions.iter().position(|s| s.id == id && s.scope == scope) else {
         return api_error(StatusCode::NOT_FOUND, "session_not_found", "Chat session not found.");
     };
     if let Some(if_match) = headers.get(IF_MATCH).and_then(|v| v.to_str().ok()) {
@@ -200,15 +197,12 @@ pub async fn delete_session(State(state): State<BridgeState>, headers: HeaderMap
 
 pub async fn rewind_session(
     State(state): State<BridgeState>,
-    headers: HeaderMap,
+    AccountScope(scope): AccountScope,
     Path(id): Path<String>,
     Json(body): Json<RewindChatRequest>,
 ) -> Response {
-    if let Err(resp) = state.authenticate(&headers).await {
-        return resp;
-    }
     let mut inner = state.inner.lock().await;
-    let Some(session) = inner.chat_sessions.iter_mut().find(|s| s.id == id) else {
+    let Some(session) = inner.chat_sessions.iter_mut().find(|s| s.id == id && s.scope == scope) else {
         return api_error(StatusCode::NOT_FOUND, "session_not_found", "Chat session not found.");
     };
     let Some(idx) = session.messages.iter().position(|m| m.id == body.message_id) else {
@@ -263,16 +257,22 @@ pub async fn send_message(
         .filter(|s| !s.is_empty())
         .map(String::from);
 
-    let resolved_model = match requested_model.as_deref() {
-        Some(m) if m != "nexus/auto" && m != "auto" => m.to_string(),
-        _ => {
-            let catalog = fetch_catalog_models(&state, Some(&presented_token)).await;
-            catalog
-                .first()
-                .and_then(|m| m.get("id").and_then(Value::as_str))
-                .unwrap_or("claude-sonnet-4-6")
-                .to_string()
-        }
+    let scope = state.scope(&upstream_key);
+    let catalog = fetch_catalog_models(&state, Some(&presented_token)).await;
+    let selected = requested_model
+        .as_deref()
+        .filter(|m| !matches!(*m, "auto" | "nexus/auto"));
+    let Some(resolved_model) = catalog
+        .iter()
+        .filter_map(|model| model["id"].as_str())
+        .find(|id| selected.is_none_or(|m| m == *id))
+        .map(str::to_owned)
+    else {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "model_unavailable",
+            "No matching model is available on this Sluice account. Refresh the model list.",
+        );
     };
 
     let question_id = format!("msg_{}", uuid::Uuid::new_v4().simple());
@@ -291,7 +291,7 @@ pub async fn send_message(
 
     let history_messages: Vec<Value> = {
         let mut inner = state.inner.lock().await;
-        let Some(pos) = inner.chat_sessions.iter().position(|s| s.id == id) else {
+        let Some(pos) = inner.chat_sessions.iter().position(|s| s.id == id && s.scope == scope) else {
             return api_error(StatusCode::NOT_FOUND, "session_not_found", "Chat session not found.");
         };
         inner.chat_sessions[pos].messages.push(question_record);
@@ -316,7 +316,6 @@ pub async fn send_message(
     let (_masked_count, mask_map) = state.mask_payload_for_session(&id, &mut upstream_body).await;
 
     let endpoint = format!("{}/v1/chat/completions", state.config.sluice_url);
-    let scope = state.scope(&upstream_key);
     let upstream_resp = match state
         .http
         .post(&endpoint)
@@ -422,7 +421,7 @@ fn build_chat_sse_stream(
             content: accumulated,
             model: Some(model.clone()),
             requested_model,
-            cost_usd: Some(0.0),
+            cost_usd: None,
             usage: None,
             created_at: now_rfc3339(),
         };
