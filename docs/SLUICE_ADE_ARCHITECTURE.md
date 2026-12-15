@@ -85,6 +85,9 @@ It caches quota for 15 seconds. It can also read recent rate limits from success
 `sluiceQuota` reports windows, reset times and upstream errors. `sluiceAccount` identifies a Portal user when available.
 `sluiceCalls` counts matching entries among the latest 500 bridge records. Older entries without a credential scope stay private.
 Changing the key starts a separate history. Local limits apply to the bridge and do not represent account credit.
+Use `sluice spend --by model` for local call and failure counts. Local reports do not support date or team filters.
+Sign in again after rotating the bridge key. Reissue old local tokens without a verified key binding.
+The bridge keeps existing files. It never assigns an unbound token to a new operator.
 
 Device login grants a key, not a Portal session. Portal balance and account usage require a session cookie.
 The compatibility endpoint returns a fixed zero for credits. Never use that value for billing.

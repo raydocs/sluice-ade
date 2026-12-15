@@ -195,6 +195,52 @@ async fn serve_bridge(cfg: BridgeConfig) -> String {
 }
 
 #[tokio::test]
+async fn rotating_the_master_does_not_transfer_api_tokens() {
+    let state_dir = std::env::temp_dir().join(format!("sluice-rotation-{}", uuid::Uuid::new_v4()));
+    let (sluice_url, _) = spawn_mock_sluice().await;
+    let config = |key: &str| BridgeConfig {
+        sluice_url: sluice_url.clone(),
+        state_dir: state_dir.clone(),
+        sluice_api_key: Some(key.into()),
+        ..Default::default()
+    };
+    let client = |url: &str, key: &str| {
+        Client::new(ClientOptions {
+            api_key: Some(key.into()),
+            ..ClientOptions::new(url)
+        })
+    };
+    let first = serve_bridge(config("sk-fixture-a")).await;
+    let grant = client(&first, "sk-fixture-a")
+        .post("/v1/auth/tokens", json!({"label":"test"}))
+        .await
+        .expect("create token");
+    let token = grant["token"].as_str().expect("derived token");
+    assert!(client(&first, token).get("/v1/budgets").await.is_ok());
+    let second = serve_bridge(config("sk-fixture-b")).await;
+    for path in ["/v1/budgets", "/v1/spend", "/v1/auth/tokens"] {
+        assert!(client(&second, token).get(path).await.is_err());
+    }
+    assert_eq!(
+        client(&second, "sk-fixture-b")
+            .get("/v1/auth/tokens")
+            .await
+            .expect("list B")["tokens"],
+        json!([])
+    );
+    let path = state_dir.join("tokens.json");
+    let mut stored: Value = serde_json::from_slice(&std::fs::read(&path).expect("read tokens")).expect("parse tokens");
+    stored["tokens"][0]
+        .as_object_mut()
+        .expect("record")
+        .remove("upstream_scope");
+    std::fs::write(path, stored.to_string()).expect("write legacy state");
+    let legacy = serve_bridge(config("sk-fixture-a")).await;
+    assert!(client(&legacy, token).get("/v1/spend").await.is_err());
+    std::fs::remove_dir_all(state_dir).expect("cleanup");
+}
+
+#[tokio::test]
 async fn switching_credentials_scopes_requests_quota_and_history() {
     let state_dir = std::env::temp_dir().join(format!("sluice-switch-{}", uuid::Uuid::new_v4()));
     let (sluice_url, mock) = spawn_mock_sluice().await;
@@ -699,7 +745,9 @@ async fn sluice_usage_limits_quota_and_enforcement() {
         .get("/v1/analytics/usage?groupBy=model")
         .await
         .expect("analytics usage");
-    assert_eq!(usage["scope"], "org");
+    assert_eq!(usage["scope"], "sluice_local_key");
+    assert_eq!(usage["groupBy"], "model");
+    assert!(usage["totals"].get("spentUsd").is_none());
     assert!(usage["totals"]["calls"].as_u64().unwrap_or(0) >= 1);
 
     // Clear person limit via Nexus client (handles ETag automatically) and confirm inference unblocks.

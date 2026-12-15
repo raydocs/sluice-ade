@@ -713,6 +713,7 @@ pub async fn get_spend_calls(State(state): State<BridgeState>, headers: HeaderMa
         })
         .collect();
     Json(json!({
+        "scope": "sluice_local_key",
         "from": calls.last().map(|call| &call["at"]),
         "to": now_rfc3339(),
         "calls": calls,
@@ -738,13 +739,8 @@ pub async fn get_analytics_usage(
     let group_by = query.group_by.as_deref().unwrap_or("model");
 
     let mut grouped: HashMap<String, (u64, u64)> = HashMap::new();
-    for call in calls {
-        let key = if group_by == "team" {
-            "default".to_string()
-        } else {
-            call.model.clone()
-        };
-        let entry = grouped.entry(key).or_default();
+    for call in calls.filter(|_| group_by == "model") {
+        let entry = grouped.entry(call.model.clone()).or_default();
         entry.0 += 1;
         if call.status != "ok" {
             entry.1 += 1;
@@ -755,15 +751,10 @@ pub async fn get_analytics_usage(
     let groups: Vec<Value> = grouped
         .into_iter()
         .map(|(key, (calls, failed))| {
-            let label = if group_by == "team" && key == "default" {
-                "Default".to_string()
-            } else {
-                key.clone()
-            };
             let share = calls as f64 / total_calls as f64;
             json!({
                 "key": key,
-                "label": label,
+                "label": key,
                 "share": share,
                 "calls": calls,
                 "callsByStatus": {
@@ -776,7 +767,8 @@ pub async fn get_analytics_usage(
         .collect();
 
     Json(json!({
-        "scope": "org",
+        "scope": "sluice_local_key",
+        "groupBy": (group_by == "model").then_some("model"),
         "totals": {
             "calls": total_calls,
             "callsByStatus": {

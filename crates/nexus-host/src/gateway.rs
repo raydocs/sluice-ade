@@ -107,7 +107,7 @@ impl TokenClient {
         if let Some(fresh) = self
             .credentials
             .as_deref()
-            .and_then(|path| crate::files::changed_credentials(path, &held.token))
+            .and_then(|path| crate::files::changed_credentials(path, &held.token, Some(&self.gateway)))
         {
             if let Some(secrets) = &self.secrets {
                 secrets.remember([fresh.token.as_str()]);
@@ -124,7 +124,7 @@ impl TokenClient {
         let held = self.held.read().unwrap_or_else(|error| error.into_inner());
         self.credentials
             .as_deref()
-            .is_some_and(|path| crate::files::changed_credentials(path, &held.token).is_some())
+            .is_some_and(|path| crate::files::changed_credentials(path, &held.token, Some(&self.gateway)).is_some())
     }
 }
 
@@ -590,7 +590,9 @@ impl HeadlessHost {
         let Some(path) = path else { return false };
         let current = self.current();
         let token = current.token.as_deref().unwrap_or_default();
-        let Some(fresh) = crate::files::changed_credentials(&path, token) else {
+        let Some(fresh) =
+            crate::files::changed_credentials(&path, token, current.token.as_ref().map(|_| current.gateway.as_str()))
+        else {
             return false;
         };
         if let Some(secrets) = &self.history_secrets {

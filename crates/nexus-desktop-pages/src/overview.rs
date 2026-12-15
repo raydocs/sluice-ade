@@ -518,6 +518,14 @@ fn settle<T>(slot: &mut Load<T>, next: Load<T>) {
     *slot = next;
 }
 
+fn settle_spend(slot: &mut Load<Spend>, next: Load<Spend>) {
+    if matches!(slot, Load::Ready(Spend { sluice: Some(_), .. })) {
+        *slot = next;
+    } else {
+        settle(slot, next);
+    }
+}
+
 struct OverviewPage {
     marker: Option<String>,
     ctx: Ctx,
@@ -616,7 +624,7 @@ impl OverviewPage {
             )
         };
         self.get(nexus_client::spend::SPEND.into(), cx, |this, a| {
-            settle(&mut this.spend, load_of(a, Spend::parse))
+            settle_spend(&mut this.spend, load_of(a, Spend::parse))
         });
         self.get(usage("product", &yesterday_iso), cx, |this, a| {
             settle(&mut this.two_days, load_of(a, Report::parse))
@@ -1430,6 +1438,15 @@ mod tests {
     // The gpui_kit glob brings its own `test` macro; this is the standard one.
     use core::prelude::v1::test;
     use serde_json::json;
+
+    #[test]
+    fn a_failed_refresh_removes_the_last_sluice_quota() {
+        let mut spend = Load::Ready(
+            Spend::parse(&json!({"sluiceQuota":{"windows":[{"label":"Session","usedPercent":17.5}]}})).expect("quota"),
+        );
+        settle_spend(&mut spend, Load::Failed("offline".into()));
+        assert!(matches!(spend, Load::Failed(_)));
+    }
 
     fn call(at: &str, status: &str, product: &str, session: Option<&str>, model: Option<&str>, cost: &str) -> Value {
         json!({ "id": "c", "at": at, "status": status, "product": product, "capability": null, "userId": "u1",

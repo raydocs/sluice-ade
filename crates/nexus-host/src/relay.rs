@@ -82,11 +82,12 @@ fn target(sources: &Sources) -> Option<(String, String, String)> {
     let file = CloudFile::load(&sources.cloud)?;
     // A pure read: this runs before every dial, and a write-back could undo a wake's fresh token.
     let credentials = Credentials::read(&sources.credentials)?;
-    let gateway = file
-        .gateway_url
-        .filter(|url| !url.trim().is_empty())
-        .unwrap_or(credentials.gateway);
-    Some((gateway, file.machine_id, credentials.token))
+    if let Some(url) = file.gateway_url.filter(|url| !url.trim().is_empty())
+        && url.trim_end_matches('/') != credentials.gateway.trim_end_matches('/')
+    {
+        return None;
+    }
+    Some((credentials.gateway, file.machine_id, credentials.token))
 }
 
 /// The headers of every dial: the machine's token, and who is dialling.
@@ -326,6 +327,12 @@ mod tests {
             target(&sources),
             Some(("https://gw.example".into(), "m_1".into(), "nx_machine".into()))
         );
+        std::fs::write(
+            &sources.cloud,
+            r#"{"machineId":"m_1","gatewayUrl":"https://other.example"}"#,
+        )
+        .expect("write other gateway");
+        assert!(target(&sources).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

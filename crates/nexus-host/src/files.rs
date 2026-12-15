@@ -241,18 +241,17 @@ impl Credentials {
     /// ([`changed_credentials`]); [`Credentials::load`] is for the start-up read.
     pub fn read(path: &Path) -> Option<Credentials> {
         let text = std::fs::read_to_string(path).ok()?;
-        serde_json::from_str(&text).ok()
+        let credentials: Credentials = serde_json::from_str(&text).ok()?;
+        nexus_client::config::moved_gateway(&credentials.gateway)
+            .is_none()
+            .then_some(credentials)
     }
 
     /// Leave retired credentials on disk without forwarding them. On a cloud machine Gateway writes the file with
     /// the provider's default mode, so a file others can read is made 0600 here (best effort).
     pub fn load(path: &Path) -> Option<Credentials> {
-        let text = std::fs::read_to_string(path).ok()?;
-        let credentials: Credentials = serde_json::from_str(&text).ok()?;
         make_private(path);
-        nexus_client::config::moved_gateway(&credentials.gateway)
-            .is_none()
-            .then_some(credentials)
+        Self::read(path)
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
@@ -265,8 +264,11 @@ impl Credentials {
 /// token when a cloud machine wakes, and the host keeps its memory across a wake. A pure read: the caller may run it
 /// every second, and a write here could race the wake that is writing the fresh token. A file that is gone or
 /// unreadable changes nothing. Each fresh token is the caller's to remember for redaction.
-pub fn changed_credentials(path: &Path, token: &str) -> Option<Credentials> {
-    Credentials::read(path).filter(|credentials| credentials.token != token)
+pub fn changed_credentials(path: &Path, token: &str, gateway: Option<&str>) -> Option<Credentials> {
+    Credentials::read(path).filter(|credentials| {
+        credentials.token != token
+            && gateway.is_none_or(|url| url.trim_end_matches('/') == credentials.gateway.trim_end_matches('/'))
+    })
 }
 
 /// How long [`Lock::take`] waits out a probe's shared lock before it says a host already runs.
@@ -355,7 +357,7 @@ mod tests {
         paths.create().unwrap_or_else(|e| panic!("{e}"));
         let path = paths.credentials();
         let saved = |token: &str| Credentials {
-            gateway: "https://api.nexus.xyz".into(),
+            gateway: "https://gateway.invalid".into(),
             token: token.into(),
             org: Some("acme".into()),
             label: "box".into(),
@@ -364,15 +366,17 @@ mod tests {
             .save(&path)
             .unwrap_or_else(|e| panic!("{e}"));
         let before = std::fs::read(&path).unwrap_or_else(|e| panic!("{e}"));
-        let fresh = changed_credentials(&path, "nx_old_machine_token").expect("a fresh token");
+        let fresh =
+            changed_credentials(&path, "nx_old_machine_token", Some("https://gateway.invalid")).expect("a fresh token");
         assert_eq!(fresh.token, "nx_current_machine_token");
-        assert_eq!(fresh.gateway, "https://api.nexus.xyz", "the file is read as it is");
+        assert_eq!(fresh.gateway, "https://gateway.invalid", "the file is read as it is");
         assert_eq!(
             std::fs::read(&path).unwrap_or_else(|e| panic!("{e}")),
             before,
             "a read leaves the file as it was"
         );
-        assert!(changed_credentials(&path, "nx_current_machine_token").is_none());
+        assert!(changed_credentials(&path, "nx_current_machine_token", None).is_none());
+        assert!(changed_credentials(&path, "old", Some("https://other.invalid")).is_none());
         let _ = std::fs::remove_dir_all(&paths.dir);
     }
 
@@ -523,6 +527,12 @@ mod tests {
             credentials.save(&paths.credentials()).unwrap_or_else(|e| panic!("{e}"));
             let loaded = Credentials::load(&paths.credentials()).map(|c| c.gateway);
             assert_eq!(loaded.as_deref(), now, "{saved}");
+            assert_eq!(
+                changed_credentials(&paths.credentials(), "", None)
+                    .map(|c| c.gateway)
+                    .as_deref(),
+                now
+            );
             let text = std::fs::read_to_string(paths.credentials()).unwrap_or_default();
             assert!(text.contains(saved), "{saved} saved");
         }

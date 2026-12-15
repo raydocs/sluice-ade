@@ -101,6 +101,8 @@ pub struct StoredToken {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upstream_api_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tenant_name: Option<String>,
@@ -111,18 +113,24 @@ pub struct StoredToken {
 }
 
 impl StoredToken {
-    pub fn upstream_key<'a>(&'a self, master: Option<&'a str>) -> Option<&'a str> {
-        self.upstream_api_key
+    pub fn upstream_key<'a>(&'a self, state: &'a BridgeState) -> Option<&'a str> {
+        let raw = self
+            .upstream_api_key
             .as_deref()
             .map(str::trim)
-            .filter(|key| !key.is_empty())
-            .or_else(|| {
-                if self.auth_source.as_deref() == Some("portal") || self.username.is_some() {
-                    None
-                } else {
-                    master
-                }
-            })
+            .filter(|key| !key.is_empty());
+        if let Some(key) = raw {
+            return self
+                .upstream_scope
+                .as_ref()
+                .is_none_or(|scope| *scope == state.scope(key))
+                .then_some(key);
+        }
+        if self.auth_source.as_deref() != Some("local") || self.username.is_some() {
+            return None;
+        }
+        let master = state.config.sluice_api_key.as_deref()?;
+        (self.upstream_scope.as_ref()? == &state.scope(master)).then_some(master)
     }
 }
 
@@ -461,7 +469,16 @@ impl BridgeState {
             return Ok(token);
         }
         let inner = self.inner.lock().await;
-        if inner.tokens.iter().any(|t| !t.revoked && t.token == token) {
+        if inner.tokens.iter().any(|t| {
+            !t.revoked
+                && t.token == token
+                && (t.upstream_key(self).is_some()
+                    || (t.kind == "cli"
+                        && self.config.sluice_api_key.is_none()
+                        && t.upstream_scope.is_none()
+                        && t.upstream_api_key.is_none()
+                        && t.auth_source.as_deref() == Some("local")))
+        }) {
             return Ok(token);
         }
         // When no master SLUICE_API_KEY is configured, accept direct Sluice API keys (`sk-...`).
@@ -479,9 +496,7 @@ impl BridgeState {
         if let Some(tok) = presented_token.filter(|t| t.starts_with("nxp_sluice_")) {
             let inner = self.inner.lock().await;
             let stored = inner.tokens.iter().find(|t| !t.revoked && t.token == tok)?;
-            return stored
-                .upstream_key(self.config.sluice_api_key.as_deref())
-                .map(String::from);
+            return stored.upstream_key(self).map(String::from);
         }
         if let Some(key) = &self.config.sluice_api_key
             && !key.is_empty()

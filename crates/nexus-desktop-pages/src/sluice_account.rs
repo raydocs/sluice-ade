@@ -81,11 +81,11 @@ impl Account {
 fn missing_quota_is_not_zero_usage() {
     use serde_json::json;
     assert!(Account::parse(&json!({"remainingUsd": 0})).is_none());
-    let missing = Account::parse(&json!({"sluiceQuota":{"error":"failed"}})).unwrap();
+    let missing = Account::parse(&json!({"sluiceQuota":{"error":"failed"}})).expect("failed snapshot");
     assert_eq!(missing.calls, None);
     assert_eq!(missing.windows[0].0, "Quota unavailable");
     let zero = Account::parse(&json!({"sluiceCalls":0,"sluiceQuota":{"windows":[{"label":"Weekly","usedPercent":0}]}}))
-        .unwrap();
+        .expect("unused quota");
     assert_eq!(zero.calls, Some(0));
     assert_eq!(zero.windows[0].2, "0.0% used");
 }
