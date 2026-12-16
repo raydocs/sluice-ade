@@ -236,10 +236,28 @@ It optimizes every dependency as `release` does, so GPUI, web frames and images 
 It builds this crate at opt-level 1, incrementally, so a one-line edit rebuilds in about 36 s (36–38 s, measured).
 Measure performance and judge the shipped feel with `--release`.
 
+### Reuse CEF across Mac checkouts
+
+Run the development build from the repository root:
+
+```sh
+sh apps/desktop/scripts/build-dev.sh
+```
+
+The script passes build options such as `--profile fast` to Cargo.
+On macOS it uses `$HOME/.cache/nexus-cef` unless you set `CEF_PATH`. Other platforms keep their Cargo settings.
+Use the same path for each checkout. Share it only between trusted builds.
+The locked `cef-dll-sys` build script downloads and verifies CEF. It watches the directory that it populates.
+After a cold download, the next build can recompile Desktop once. A complete shared cache avoids that download.
+Do not build `cef-dll-sys` separately first. That delayed the first usable build in our Mac test.
+
+If `archive.json` is missing from a partial extraction, stop builds that share the cache.
+Move only the affected platform directory outside the cache and run the build again.
+Never create a replacement manifest or change timestamps to suppress a rebuild.
+
 Two variables skip work that every worktree repeats:
 
-- `CEF_PATH=$HOME/.cache/nexus-cef` keeps one CEF download for all worktrees. Without it, each worktree downloads
-  129 MB and unpacks 339 MB, and its next build compiles CEF and this crate again.
+- `CEF_PATH=$HOME/.cache/nexus-cef` shares CEF across worktrees. The default cache lives under `target/cef`.
 - `NEXUS_BUILD_SHA=local` stops a commit or a checkout from rebuilding this crate and `nexus-host` for the version's
   git sha. The build then reports `+local` as its sha.
 
