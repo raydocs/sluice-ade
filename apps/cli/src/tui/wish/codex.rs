@@ -316,11 +316,14 @@ pub(super) async fn deliver(
         note("Temporary writer for this request. /continue still refers to the last saved writer.".into());
     }
     let prepared;
+    let mut text_account = None;
     let prompt = if (!current.starts_with('/') || batch.is_some()) && (task.is_some() || !files.is_empty()) {
-        prepared = task
-            .unwrap_or(&mut Task::default())
-            .prepare(&bin, prompt, files, native, note)
-            .await?;
+        let mut once = Task::default();
+        let task = task.unwrap_or(&mut once);
+        prepared = task.prepare(&bin, prompt, files, native, note).await?;
+        if files.is_empty() {
+            text_account = task.account;
+        }
         if !files.is_empty()
             && let Some(journal) = journal
         {
@@ -347,6 +350,7 @@ pub(super) async fn deliver(
         note,
         feedback,
         Some(Wave {
+            text_account,
             batch,
             memory,
             journal,
@@ -358,6 +362,7 @@ pub(super) async fn deliver(
 }
 
 struct Wave<'a> {
+    text_account: Option<[u8; 32]>,
     batch: Option<batch::Batch<'a>>,
     memory: Option<Recall>,
     journal: Option<&'a Journal>,
@@ -377,6 +382,7 @@ async fn implement(
     let mut batch = wave.as_mut().and_then(|w| w.batch.take());
     let memory = wave.as_ref().and_then(|w| w.memory.as_ref());
     let journal = wave.as_ref().and_then(|w| w.journal);
+    let text_account = wave.as_ref().and_then(|w| w.text_account);
     let mut failure = None;
     let mut writer = prompt.to_owned();
     let mut reviewer = prompt.to_owned();
@@ -396,6 +402,7 @@ async fn implement(
         if let Some(dir) = &capture {
             task.push_str(&format!("\nFor UI changes render the changed app locally. Save a fresh screenshot of only the affected view without sensitive data for independent comparison at {}. If unavailable report why.", dir.path().join("result.png").display()));
         }
+        visual::check_account(bin, text_account).await?;
         if let Some(j) = journal {
             j.progress(&format!("implementation {attempt}"), false, false)
                 .map_err(|e| e.to_string())?;
@@ -426,6 +433,7 @@ async fn implement(
                 visual_status = "\nNo new render. Visual result unverified.";
             }
         }
+        visual::check_account(bin, text_account).await?;
         let (result, checks) = review(bin, cwd, &request, &review_files, batch.as_ref()).await?;
         if capture.is_some() && journal.is_some_and(Journal::changed_since_write) {
             return Err("Workspace changed during visual review. Inspect the changes before /verify.".into());
@@ -825,6 +833,52 @@ async fn run_with_history(
     }
     super::session::terminal();
     Ok((message, checks))
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn wish_text_review_cannot_send_a_prior_goal_to_a_changed_account() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir()?;
+    let bin = root.path().join("codex");
+    std::fs::write(
+        &bin,
+        r#"#!/bin/sh
+set -eu
+case "$1" in
+  app-server)
+    user=first; if test -f "$0.changed"; then user=second; fi
+    while read -r line; do
+      case "$line" in *account/read*) printf '{"id":2,"result":{"account":{"type":"chatgpt","email":"%s"}}}\n' "$user";; esac
+    done;;
+  login) echo 'Logged in using ChatGPT';;
+  exec)
+    cat >> "$0.sent"; touch "$0.changed"
+    echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
+    echo '{"type":"turn.completed"}';;
+esac
+"#,
+    )?;
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700))?;
+    let mut task = Task::default();
+    for text in ["original goal", "constraint"] {
+        task.prepare(&bin, text, &mut [], false, &|_| {}).await?;
+    }
+    let request = task.prepare(&bin, "third edit", &mut [], false, &|_| {}).await?;
+    let wave = Wave {
+        text_account: task.account,
+        batch: None,
+        memory: None,
+        journal: None,
+        native: false,
+        resume: false,
+    };
+    let result = implement(&bin, root.path(), &request, &[], &|_| {}, String::new(), Some(wave)).await;
+    assert!(result.is_err_and(|e| e.contains("account changed")));
+    let sent = std::fs::read_to_string(bin.with_extension("sent"))?;
+    assert_eq!(sent.matches("original goal").count(), 1);
+    assert!(!sent.contains("Independently review"));
+    Ok(())
 }
 
 #[test]

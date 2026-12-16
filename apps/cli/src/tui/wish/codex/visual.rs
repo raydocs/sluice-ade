@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 
 #[derive(Default)]
 pub(in crate::tui::wish) struct Task {
-    account: Option<[u8; 32]>,
+    pub(super) account: Option<[u8; 32]>,
     goal: String,
     changes: VecDeque<String>,
     pub(in crate::tui::wish) images: Vec<Value>,
@@ -53,6 +53,15 @@ pub(super) async fn probe(bin: &Path, images: bool) -> Result<Vision, String> {
         String::new()
     };
     Ok(Vision { account, model })
+}
+
+pub(super) async fn check_account(bin: &Path, expected: Option<[u8; 32]>) -> Result<(), String> {
+    if let Some(expected) = expected
+        && probe(bin, false).await?.account != expected
+    {
+        return Err("ChatGPT account changed. Stopped before sending task context. Check /status.".into());
+    }
+    Ok(())
 }
 
 impl Task {
