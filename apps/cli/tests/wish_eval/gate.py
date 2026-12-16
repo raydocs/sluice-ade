@@ -78,6 +78,8 @@ def main(args):
     active = state / 'active'
     active.write_text(str(os.getpgrp()))
     try:
+        if (state / 'cancelled').exists():
+            return 124
         if os.getpid() != os.getsid(0) and os.getppid() != os.getsid(0):
             return 93
         return measured([*command, '-'], state / (role + '.json'))

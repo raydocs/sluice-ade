@@ -26,6 +26,8 @@ def bounded(args, root, env, prompt, timeout=600):
             return process.returncode
         except (sp.TimeoutExpired, KeyboardInterrupt) as error:
             active = Path(env['EVAL_STATE']) / 'active'
+            # A gate registering after this snapshot must refuse to launch.
+            active.with_name('cancelled').touch()
             groups = [process.pid]
             try:
                 group = int(active.read_text())
@@ -88,8 +90,9 @@ def trial(args, env, state, case, group):
         root.mkdir()
         env = dict(env, HOME=tmp, TMPDIR=tmp, EVAL_STATE=str(state))
         target, query, expected = fixture(root, case)
-        for cmd in (['init', '-q'], ['config', 'gc.auto', '0'], ['add', '.'],
-                    ['-c', 'user.name=Eval', '-c', 'user.email=eval@example.org', 'commit', '-qm', 'fixture']):
+        for cmd in (['init', '-q'], ['config', 'gc.auto', '0'], ['config', 'maintenance.auto', 'false'],
+                    ['add', '.'], ['-c', 'user.name=Eval', '-c', 'user.email=eval@example.org', 'commit', '-qm', 'fixture'],
+                    ['update-server-info']):
             sp.run(['git', *cmd], cwd=root, env=env, check=True)
         before = snapshot(root, target)
         start = time.monotonic()

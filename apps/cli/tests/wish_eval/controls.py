@@ -21,6 +21,15 @@ class Controls(unittest.TestCase):
         self.root = Path(tmp.name) / 'repo'
         self.root.mkdir()
 
+    def test_gate_registering_after_timeout_never_starts_codex(self):
+        state = self.root.parent
+        (state / 'cancelled').touch()
+        env = dict(PATH=os.environ['PATH'], EVAL_BIN='/usr/bin/false', EVAL_STATE=str(state), EVAL_PHASE='writer')
+        code = bounded([GATE, 'exec', '--sandbox', 'workspace-write', '-'], self.root, env, '')
+        self.assertEqual(code, 124)
+        self.assertTrue((state / 'writer').exists())
+        self.assertFalse((state / 'writer.json').exists())
+
     def test_timeout_stops_wish_worker_group(self):
         state = self.root.parent
         fake = state / 'stall'
