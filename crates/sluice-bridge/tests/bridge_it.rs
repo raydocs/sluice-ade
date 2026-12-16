@@ -1221,12 +1221,30 @@ async fn portal_gw_oauth_usage(State(st): State<MockPortalState>, headers: Heade
     .into_response()
 }
 
+async fn mock_statement(headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    assert_eq!(headers["authorization"], "Bearer sk-ap-portal-user-secret-123");
+    let id = "a".repeat(32);
+    if body["action"] == "start" {
+        return Json(json!({"id":id,"private":"hidden"})).into_response();
+    }
+    if body["id"] != id {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    if body["proof"] != "b".repeat(64) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    Json(json!({"currency":"CNY","balance_micro":3456789,"private":"hidden",
+        "entries":[{"delta_micro":-11,"created_at":1700000000,"memo":"hidden"}]}))
+    .into_response()
+}
+
 async fn spawn_mock_portal_and_gateway(mode: &str) -> (String, MockPortalState) {
     let st = MockPortalState::default();
     *st.mode.lock().expect("lock") = mode.to_string();
     let app = Router::new()
         .route("/portal/api/device/start", post(portal_device_start))
         .route("/portal/api/device/poll", post(portal_device_poll))
+        .route("/portal/api/device/statement", post(mock_statement))
         .route("/v1/messages", post(portal_gw_messages))
         .route("/api/oauth/usage", get(portal_gw_oauth_usage))
         .route("/v1/models", get(mock_models))
@@ -1336,6 +1354,44 @@ async fn portal_device_login_issues_per_user_key_and_identity() {
     let tokens_str = serde_json::to_string(&tokens_json).expect("serialize");
     assert!(!tokens_str.contains("sk-ap-portal-user-secret-123"));
 
+    let statement = nexus_client::billing::STATEMENT;
+    let start = json!({"action":"start","proof":"b".repeat(64)});
+    let pending = authed.post(statement, start.clone()).await.expect("start statement");
+    assert_eq!(pending, json!({"id":"a".repeat(32)}));
+    let derived = authed
+        .post("/v1/auth/tokens", json!({"label":"child"}))
+        .await
+        .expect("derived");
+    let send = |token: &str, body: Value| {
+        raw_http
+            .post(format!("{bridge_url}{statement}"))
+            .bearer_auth(token)
+            .json(&body)
+            .send()
+    };
+    assert_eq!(
+        send(derived["token"].as_str().expect("derived token"), start.clone())
+            .await
+            .expect("derived token response")
+            .status(),
+        403
+    );
+    for (id, proof, status) in [("a", "c", 403), ("d", "b", 502)] {
+        let body = json!({"action":"read", "id":id.repeat(32),"proof":proof.repeat(64)});
+        assert_eq!(
+            send(&grant.token, body).await.expect("read error response").status(),
+            status
+        );
+    }
+    let read = json!({"action":"read", "id":pending["id"],"proof":start["proof"]});
+    let reply = send(&grant.token, read).await.expect("statement response");
+    assert_eq!(reply.headers()["cache-control"], "no-store");
+    assert_eq!(
+        reply.json::<Value>().await.expect("statement JSON"),
+        json!({"currency":"CNY","balance_micro":3456789,
+        "entries":[{"delta_micro":-11,"created_at":1700000000}]})
+    );
+
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -1372,6 +1428,23 @@ async fn portal_device_login_issues_per_user_key_and_identity() {
     let masked_bodies = mock_portal.seen_masked_bodies.lock().expect("lock").clone();
     let forwarded = serde_json::to_string(&masked_bodies).expect("json");
     assert!(!forwarded.contains("sk-ap-portal-user-secret-123"));
+
+    let id = tokens_json["tokens"][0]["id"].as_str().expect("device token ID");
+    raw_http
+        .delete(format!("{bridge_url}/v1/auth/tokens/{id}"))
+        .bearer_auth(&grant.token)
+        .send()
+        .await
+        .expect("revocation response")
+        .error_for_status()
+        .expect("revoke device");
+    assert_eq!(
+        send(&grant.token, start)
+            .await
+            .expect("revoked token response")
+            .status(),
+        401
+    );
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }

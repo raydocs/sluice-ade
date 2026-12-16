@@ -2,6 +2,7 @@ use super::*;
 use nexus_client::billing as wire;
 
 pub(super) struct BillingPage {
+    pub(super) statement: statement::Read,
     pub(super) marker: Option<String>,
     pub(super) ctx: Ctx,
     pub(super) me: Load<Me>,
@@ -60,6 +61,7 @@ impl BillingPage {
             }),
         ];
         let mut page = BillingPage {
+            statement: statement::Read::Idle,
             marker: ctx.gateway.marker(),
             ctx,
             me: Load::Loading,

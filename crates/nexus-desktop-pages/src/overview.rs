@@ -748,7 +748,7 @@ impl Render for OverviewPage {
             sluice: Some(account), ..
         }) = &self.spend
         {
-            return outer.child(column.child(account.view(palette, div())));
+            return outer.child(column.child(account.view(palette, div(), None)));
         }
         let routes = self.routes();
         let hues: HashMap<String, Option<usize>> = routes

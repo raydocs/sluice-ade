@@ -366,6 +366,7 @@ pub async fn poll_device_token(State(state): State<BridgeState>, Json(body): Jso
                 username: None,
                 tenant_name: None,
                 channel_id: None,
+                issuing_portal: None,
                 auth_source: Some("local".to_string()),
             });
             let snapshot = inner.tokens.clone();
@@ -531,6 +532,7 @@ pub async fn poll_device_token(State(state): State<BridgeState>, Json(body): Jso
                 username: username.clone(),
                 tenant_name: tenant_name.clone(),
                 channel_id,
+                issuing_portal: Some(portal_base),
                 auth_source: Some("portal".to_string()),
             });
             if let Some(entry) = inner.device_flows.get_mut(device_code) {
@@ -691,6 +693,7 @@ pub async fn create_token(
         username: inherited.as_ref().and_then(|t| t.username.clone()),
         tenant_name: inherited.as_ref().and_then(|t| t.tenant_name.clone()),
         channel_id: inherited.as_ref().and_then(|t| t.channel_id),
+        issuing_portal: None,
         auth_source: inherited
             .and_then(|t| t.auth_source)
             .or_else(|| Some("local".to_string())),

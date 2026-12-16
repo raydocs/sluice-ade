@@ -7,7 +7,7 @@ use url::Url;
 
 use crate::{AuthMode, BridgeConfig, BridgeState, router};
 
-fn origin(value: &str) -> io::Result<String> {
+pub(crate) fn origin(value: &str) -> io::Result<String> {
     let url = Url::parse(value).map_err(io::Error::other)?;
     let local_test = cfg!(debug_assertions) && url.scheme() == "http" && url.host_str() == Some("127.0.0.1");
     if (url.scheme() != "https" && !local_test)

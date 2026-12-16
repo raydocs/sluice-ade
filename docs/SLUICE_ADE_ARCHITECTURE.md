@@ -94,7 +94,12 @@ Use `sluice spend --by model` for local call and failure counts. Local reports d
 Sign in again after rotating the bridge key. Reissue old local tokens without a verified key binding.
 The bridge keeps existing files. It never assigns an unbound token to a new operator.
 
-Device login grants a key, not a Portal session. Portal balance and account usage require a session cookie.
+Device login alone cannot read a wallet. On supported Portals, open Settings → Billing → Authorize once.
+Match the ten characters in your signed-in Portal. Approve there, then select Read statement within two minutes.
+Revoke in Portal before reading. Refresh clears the displayed snapshot. Each new read needs new approval.
+Desktop shows the CNY balance including credits and up to three signed changes, separate from inference quota.
+The local bridge accepts `POST /v1/billing/statement` only from the original device login for the issuing Portal.
+Sign in again for older credentials. Use Portal directly if the service lacks single-read support.
 The compatibility endpoint returns a fixed zero for credits. Never use that value for billing.
 Use the signed-in Portal for account totals. Official provider plans keep their own allowances.
 Desktop shows remaining quota separately from local activity. It marks missing figures as unavailable.

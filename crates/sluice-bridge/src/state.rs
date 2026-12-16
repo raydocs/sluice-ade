@@ -109,6 +109,8 @@ pub struct StoredToken {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel_id: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuing_portal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_source: Option<String>,
 }
 
