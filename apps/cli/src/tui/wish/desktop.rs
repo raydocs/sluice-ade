@@ -366,7 +366,14 @@ fn recovery_requires_consent_per_item_and_starts_only_one_writer() -> io::Result
     let journal = Journal::open(&config, dir.path())?;
     assert_eq!(recovery(&journal)["interrupted"], true);
     journal.control("/resolve 1")?;
-    let accept = || format!("/accept 1 {}", recovery(&journal)["version"].as_str().unwrap());
+    let accept = || {
+        format!(
+            "/accept 1 {}",
+            recovery(&journal)["version"]
+                .as_str()
+                .expect("changed workspace version")
+        )
+    };
     let stale = accept();
     std::fs::write(&tracked, "new edits")?;
     assert!(journal.control(&stale).is_err());
