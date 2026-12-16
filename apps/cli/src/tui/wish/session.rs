@@ -193,7 +193,8 @@ pub(super) fn artifact(folder: &Path) -> Option<String> {
             .args(args)
             .output()
             .ok()?;
-        output.status.success().then_some(output.stdout)
+        // Git can skip an unreadable directory and still return success.
+        (output.status.success() && (!args.contains(&"status") || output.stderr.is_empty())).then_some(output.stdout)
     };
     let head = git(&["rev-parse", "--verify", "HEAD"])?;
     let Some(status) = git(&[
@@ -563,8 +564,13 @@ impl Journal {
             _ if !active && !waiting.is_empty() && text.starts_with("/accept ") => {
                 let version = self
                     .changed_version()
-                    .filter(|v| text == format!("/accept {wave} {v}"))
-                    .ok_or_else(|| Error::other("Version mismatch. Inspect /status before accepting changes."))?;
+                    .filter(|v| v != INCOMPLETE && text == format!("/accept {wave} {v}"))
+                    .ok_or_else(|| {
+                        Error::new(
+                            io::ErrorKind::InvalidInput,
+                            "Version mismatch. Inspect /status before accepting changes.",
+                        )
+                    })?;
                 self.edit(|s| s.artifact = Some(version))?;
             }
             _ if active && text == format!("/resolve {wave}") => {
@@ -698,7 +704,8 @@ impl Journal {
     pub(super) fn changed_version(&self) -> Option<String> {
         let file = self.0.lock().expect("checkpoint");
         let expected = file.data.artifact.as_ref()?;
-        artifact(&file.data.folder).filter(|v| v != expected && v != INCOMPLETE)
+        let current = artifact(&file.data.folder).unwrap_or_else(|| INCOMPLETE.into());
+        (current == INCOMPLETE || &current != expected).then_some(current)
     }
 
     pub fn progress(&self, stage: &str, finished: bool, check: bool) -> io::Result<()> {

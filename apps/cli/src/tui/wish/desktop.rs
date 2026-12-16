@@ -41,6 +41,7 @@ enum Request {
 enum Recovery {
     Acknowledge,
     Accept,
+    Recheck,
     Remove,
     Resume,
 }
@@ -51,8 +52,14 @@ fn recovery(journal: &Journal) -> serde_json::Value {
     let text = first
         .map(|v| v.1.as_str())
         .filter(|text| super::session::retainable(text) && !journal.needs_reference());
+    let version = if !interrupted && first.is_some() {
+        journal.changed_version()
+    } else {
+        None
+    };
+    let incomplete = version.as_deref() == Some(super::session::INCOMPLETE);
     json!({"interrupted":interrupted,"review":journal.pending_review(),"count":waiting.len(),
-        "version":if !interrupted && first.is_some() { journal.changed_version() } else { None },
+        "version":version.filter(|_| !incomplete),"incomplete":incomplete,
         "waiting":first.map(|v|v.0),"text":text.map(safe_text),"expired":journal.needs_reference()})
 }
 
@@ -158,12 +165,13 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                     continue;
                 }
                 match (action, first) {
+                    (Recovery::Recheck, Some(_)) if !unknown => {}
                     (Recovery::Accept, Some(_)) if !unknown => {
                         let Some(version) = version else { continue };
-                        if journal.changed_version().as_ref() == Some(&version) {
-                            journal
-                                .control(&format!("/accept {wave} {version}"))
-                                .map_err(|e| e.to_string())?;
+                        if let Err(error) = journal.control(&format!("/accept {wave} {version}"))
+                            && error.kind() != io::ErrorKind::InvalidInput
+                        {
+                            return Err(error.to_string());
                         }
                     }
                     (Recovery::Acknowledge, _) if unknown => {
@@ -178,6 +186,12 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                         if !unknown && !journal.needs_reference() && super::session::retainable(text) =>
                     {
                         let Some(command) = app.resume_desktop_wish() else {
+                            let state = recovery(&journal);
+                            if state["incomplete"] == true || state["version"].is_string() {
+                                app = restore();
+                                emit("paused", active, state)?;
+                                continue;
+                            }
                             return emit(
                                 "blocked",
                                 active + 1,
@@ -409,10 +423,22 @@ fn recovery_requires_consent_per_item_and_starts_only_one_writer() -> io::Result
     let stale = accept();
     let large = untracked.join("large");
     std::fs::File::create(&large)?.set_len((256 << 20) + 1)?;
+    assert_eq!(recovery(&journal)["incomplete"], true);
+    assert!(recovery(&journal)["version"].is_null());
     assert!(journal.control(&stale).is_err());
     assert!(journal.changed_since_write());
     assert!(app(journal.clone()).resume_desktop_wish().is_none());
     std::fs::remove_file(large)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&untracked, std::fs::Permissions::from_mode(0))?;
+        if std::fs::read_dir(&untracked).is_err() {
+            assert_eq!(recovery(&journal)["incomplete"], true);
+        }
+        std::fs::set_permissions(&untracked, std::fs::Permissions::from_mode(0o700))?;
+    }
+    assert_eq!(recovery(&journal)["incomplete"], false);
     std::fs::write(&tracked, "new edits")?;
     assert!(journal.control(&stale).is_err());
     journal.control(&accept())?;

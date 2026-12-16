@@ -36,6 +36,9 @@ impl Wish {
         };
         v_flex()
             .gap_3()
+            .when(state["incomplete"] == true, |body| {
+                body.child("Cannot verify files. Check Git access and the 256 MiB limit for untracked files.")
+            })
             .when_some(state["version"].as_str(), |body, version| {
                 body.child(format!(
                     "Workspace changed. Inspect git status and git diff before accepting {version}."
@@ -65,8 +68,14 @@ impl Wish {
                     .when(state["version"].is_string(), |row| {
                         row.child(button("accept", "Accept inspected edits"))
                     })
+                    .when(state["incomplete"] == true, |row| {
+                        row.child(button("recheck", "Check again"))
+                    })
                     .when(
-                        state["version"].is_null() && state["interrupted"] == false && state["text"].is_string(),
+                        state["incomplete"] != true
+                            && state["version"].is_null()
+                            && state["interrupted"] == false
+                            && state["text"].is_string(),
                         |row| row.child(button("resume", "Continue next wish")),
                     )
                     .when(waiting.is_some(), |row| row.child(button("remove", "Remove next wish"))),

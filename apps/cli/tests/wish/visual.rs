@@ -218,6 +218,12 @@ fn desktop_followup(home: &std::path::Path, bin: &std::path::Path) -> Result<(),
     writeln!(input, "{}", json!({"op":"send","task":task,"text":"Stop this edit"}))?;
     assert_eq!(next()["kind"], "accepted");
     wait_for_writer();
+    writeln!(
+        input,
+        "{}",
+        json!({"op":"send","task":task,"text":"Never replay this","image":image,"save":true})
+    )?;
+    assert_eq!(next()["kind"], "accepted");
     writeln!(input, "{}", json!({"op":"stop","task":task,"wave":stopped}))?;
     let failure = next();
     assert_eq!(failure["kind"], "failed", "{failure}");
@@ -229,11 +235,21 @@ fn desktop_followup(home: &std::path::Path, bin: &std::path::Path) -> Result<(),
         |after: Option<u64>| json!({"op":"send","task":task,"text":"Fresh edit","image":image,"after_failure":after});
     writeln!(input, "{}", send(Some(stopped)))?;
     assert_eq!(next()["kind"], "rejected");
-    writeln!(
-        input,
-        "{}",
-        json!({"op":"recover","action":"acknowledge","task":task,"wave":stopped})
-    )?;
+    let state = &failure["data"]["recovery"];
+    assert_eq!(state["count"], 1);
+    assert!(state["text"].is_null());
+    let recover =
+        |action: &str| json!({"op":"recover","action":action,"task":task,"wave":stopped,"waiting":state["waiting"]});
+    let large = home.join("large");
+    fs::File::create(&large)?.set_len((256 << 20) + 1)?;
+    writeln!(input, "{}", recover("acknowledge"))?;
+    let paused = next();
+    assert_eq!(paused["kind"], "paused");
+    assert_eq!(paused["data"]["incomplete"], true);
+    fs::remove_file(large)?;
+    writeln!(input, "{}", recover("recheck"))?;
+    assert_eq!(next()["data"]["incomplete"], false);
+    writeln!(input, "{}", recover("remove"))?;
     let ready = next();
     assert_eq!(ready["kind"], "ready");
     assert_eq!(ready["data"]["expired"], true);
@@ -247,7 +263,7 @@ fn desktop_followup(home: &std::path::Path, bin: &std::path::Path) -> Result<(),
     assert!(
         refused["data"]["reason"]
             .as_str()
-            .unwrap()
+            .expect("account refusal reason")
             .contains("account or workspace changed")
     );
     assert_eq!(fs::read(home.join("calls"))?, calls);

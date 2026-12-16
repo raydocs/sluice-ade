@@ -66,7 +66,11 @@ pub(super) fn open(path: PathBuf) -> (SyncSender<Input>, mpsc::Receiver<Result<E
             for input in rx {
                 let request = match input {
                     Input::Send(task, text, image, save, after_failure) => {
-                        json!({"op":"send","task":task,"text":text,"save":save,"after_failure":after_failure,"image":image.map(|b|STANDARD.encode(&*b))})
+                        let mut request = json!({"op":"send","task":task,"text":text,"save":save,"image":image.map(|b|STANDARD.encode(&*b))});
+                        if let Some(wave) = after_failure {
+                            request["after_failure"] = wave.into();
+                        }
+                        request
                     }
                     Input::Recover(task, wave, action, waiting, version) => {
                         json!({"op":"recover","task":task,"wave":wave,"action":action,"waiting":waiting,"version":version})
