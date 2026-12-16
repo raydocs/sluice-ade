@@ -451,7 +451,7 @@ fn execute(
             ));
             recalled.as_str()
         }
-        Some("/drop" | "/next" | "/btw" | "/persist" | "/resume" | "/resolve" | "/status" | "/evidence") => {
+        name if session::is_control(prompt) || matches!(name, Some("/drop" | "/next" | "/btw" | "/resume")) => {
             return Err("Use this command in the coding composer without attachments. Nothing sent.".into());
         }
         Some("/plans") if prompt != "/plans" || analyze || !files.is_empty() => {
