@@ -389,7 +389,7 @@ impl App {
         self.journal = Some(journal);
     }
 
-    fn checkpoint(&mut self, start: Option<u64>) -> bool {
+    fn checkpoint(&mut self, start: Option<(u64, bool)>) -> bool {
         if let Some(journal) = &self.journal
             && let Err(error) = journal.update(self.last_queued, &self.queued, self.model.starts_with("Offline"), start)
         {
@@ -619,13 +619,16 @@ impl App {
     fn send(&mut self, width: usize, now_ms: u64) -> Option<Command> {
         if self.wishes
             && (self.composer.text().contains("[Attachment failed]")
-                || self.images.iter().enumerate().any(|(i, file)| {
-                    super::wish::document(file) && !self.composer.text().contains(&attachment_label(i + 1, file))
-                })
-                || ((self.composer.text().contains("[PDF #") || self.composer.text().contains("[Text #"))
-                    && !self.images.iter().enumerate().any(|(i, file)| {
-                        super::wish::document(file) && self.composer.text().contains(&attachment_label(i + 1, file))
-                    })))
+                || self
+                    .images
+                    .iter()
+                    .enumerate()
+                    .any(|(i, file)| !self.composer.text().contains(&attachment_label(i + 1, file)))
+                || ["[PDF #", "[Text #", "[Image #"]
+                    .iter()
+                    .map(|prefix| self.composer.text().matches(prefix).count())
+                    .sum::<usize>()
+                    != self.images.len())
         {
             self.history.extend(view::notice(
                 &self.theme,
@@ -645,10 +648,11 @@ impl App {
                     self.notice("Use /next N or /drop N with a waiting wish number. Nothing changed.");
                     return None;
                 };
-                // Never detach follow-ups from the evidence that keeps them offline.
-                let boundary = |(_, _, files): &(u64, String, Vec<Value>)| files.iter().any(super::wish::document);
+                // Do not move a follow-up across a reference replacement or a task reset.
+                let boundary =
+                    |(_, text, files): &(u64, String, Vec<Value>)| !files.is_empty() || text.trim() == "/new";
                 if boundary(&self.queued[index]) || (promote && self.queued[..index].iter().any(boundary)) {
-                    self.notice("Keep documents and their follow-ups in order. Nothing changed.");
+                    self.notice("Keep attachments, task resets and follow-ups in order. Nothing changed.");
                     return None;
                 }
                 let item = self.queued.remove(index);
@@ -797,7 +801,12 @@ impl App {
         self.history.push(String::new());
         self.fresh = false;
         self.turns += 1;
-        if !self.checkpoint(Some(self.turns)) {
+        let reference = self.wishes
+            && !self.analyze
+            && !images.is_empty()
+            && !images.iter().any(super::wish::document)
+            && !prompt.trim_start().starts_with('/');
+        if !self.checkpoint(Some((self.turns, reference))) {
             return None;
         }
         self.turn = Some(Turn {
@@ -1535,6 +1544,19 @@ mod tests {
         app.key(Key::Enter, 80, 1);
         let last = app.event(2, TurnEvent::Done(Ok(json!({}))), 80, 2);
         assert!(matches!(last, Some(Command::Send { turn: 3, prompt, .. }) if prompt == "last"));
+    }
+
+    #[test]
+    fn a_missing_wish_reference_cannot_reuse_the_previous_image() {
+        let mut state = app();
+        state.wishes = true;
+        typed(&mut state, "[Image #1] match this");
+        assert!(state.key(Key::Enter, 80, 0).is_none());
+        state.key(Key::CtrlC, 80, 0);
+        state.event(0, TurnEvent::Image(Ok(json!({"id":1}))), 80, 1);
+        state.composer.replace(0, 11, "");
+        typed(&mut state, "match this");
+        assert!(state.key(Key::Enter, 80, 1).is_none());
     }
 
     #[test]

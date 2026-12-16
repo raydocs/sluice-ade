@@ -289,6 +289,27 @@ fn codex_server(
     (spawn, lines)
 }
 
+/// Read the ChatGPT identity and optionally the official model catalog without starting a turn.
+pub async fn codex_profile(
+    program: PathBuf,
+    env: HashMap<String, String>,
+    images: bool,
+) -> Result<(Value, Value), String> {
+    let mut requests = vec![json!({"id":2,"method":"account/read","params":{"refreshToken":false}})];
+    let mut ids = vec!["2"];
+    if images {
+        requests.push(json!({"id":3,"method":"model/list","params":{"modelProvider":"openai","includeHidden":true}}));
+        ids.push("3");
+    }
+    let (mut spawn, lines) = codex_server(program, env, None, &requests);
+    spawn.args.extend(["-c".into(), "model_provider=\"openai\"".into()]);
+    let mut answers = ask(&spawn, &lines, &ids, codex_answer).await?;
+    Ok((
+        answers.remove("2").unwrap_or_default(),
+        answers.remove("3").unwrap_or_default(),
+    ))
+}
+
 /// Codex's limits for the login in `home` (None: its own login, `~/.codex`).
 pub async fn codex(
     program: PathBuf,

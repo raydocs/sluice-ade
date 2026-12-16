@@ -8,19 +8,42 @@ Select a local project in New session. Press Ctrl+K or Cmd+K and choose Sluice W
 The existing terminal opens the composer. Remote and shared sessions cannot launch this command.
 Enter queues a request without interrupting the current wave.
 Use `/next 2` to move waiting wish #2 first or `/drop 2` to remove it.
-Numbers stay fixed. You cannot move or remove documents, or move a request ahead of a document.
+Numbers stay fixed. Keep attachments, task resets and their follow-ups in order.
 In coding mode, ask `/btw What is a worktree?` without waiting for the current wave.
 Only that question goes to ChatGPT in a separate temporary directory. Esc closes the answer. `/btw` reopens it.
 Use `/plans` to check all four logins without sending a wish. This does not test model access.
 Esc stops the current wave. Ctrl+D exits when idle.
 Existing chat and agent commands keep their own routing and tools.
 
+## Refine one task with screenshots
+
+Describe the goal, then send refinements in the same coding composer. Paste a screenshot with Ctrl+V and describe the change.
+Send “a little tighter” to use the same reference. A new image set replaces the old one.
+Enter `/new` alone before changing tasks. This clears the brief and images without reverting edits or deleting Codex history.
+
+Wish keeps the first eligible goal and three recent refinements in memory, capped at 512 and 256 characters respectively.
+Restate important constraints after longer exchanges. Plain requests reuse the current reference until you clear or replace it.
+Wish checks the ChatGPT profile and the selected model's image support before sending images.
+It checks the reported user, workspace name and plan. Avoid switching accounts during execution.
+Visual waves use temporary Codex sessions. They offer Code Mode for related reads when available and otherwise use direct tools.
+No mode selection or additional model is required.
+
+The writer and reviewer receive the reference and a fresh tracked diff summary. They inspect relevant changes in the checkout.
+For UI edits, the writer should render the changed view without sensitive data.
+Wish sends a valid new render to the same provider for independent comparison alongside the reference.
+Without that render, Wish labels the visual result unverified. Passing tests alone cannot establish a visual match.
+Wish checks tracked changes and Git status during review. It cannot detect every external write to untracked files.
+
+The checkpoint records that a reference is required, without saving its contents. Reattach it and restate the goal after restarting.
+Do the same after cancellation or failure. Check `/status` first. A text-only `/verify` cannot restore the image.
+PDF and other document sessions still stay offline by default. Reopen Wish to return to coding.
+
 ## Batch related tools for one coding wave
 
 Enter `/batch Find the retry policy, fix its limit and run its tests` in the Wish composer.
 From a trusted checkout, run `sluice wish '/batch Find the retry policy, fix its limit and run its tests'`.
 Omit `/batch` for small edits. Extra tool descriptions cost context even if the model only makes direct calls.
-Keep images, documents, consultations and `/swarm` on their usual paths. Do not combine them with `/batch`.
+Use plain text with images. Keep documents, consultations and `/swarm` separate from `/batch`.
 
 Use a ChatGPT login and an official Codex CLI with experimental Code Mode and its separate host.
 Wish checks local feature support first. It requests the standalone host and disables the in-process fallback.

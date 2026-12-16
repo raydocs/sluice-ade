@@ -5661,6 +5661,7 @@ dependencies = [
  "crossterm",
  "futures",
  "hex",
+ "image",
  "nexus-agent-memory",
  "nexus-client",
  "nexus-credentials",

@@ -25,6 +25,8 @@ struct State {
     active: bool,
     progress: String,
     artifact: Option<String>,
+    #[serde(default)]
+    needs_reference: bool,
     native: bool,
     writer: Option<String>,
     chat: Option<String>,
@@ -373,6 +375,9 @@ impl Journal {
                 if s.native { "on" } else { "off" }
             ),
         ];
+        if s.needs_reference {
+            lines.push("Reference stays in this composer only. Reattach after restart or use /new.".into());
+        }
         if let Some(id) = &s.writer {
             lines.push(format!("Codex {id} · /continue NEW REQUEST"));
         }
@@ -460,28 +465,42 @@ impl Journal {
         Ok(self.status())
     }
 
-    pub fn update(&self, serial: u64, waiting: &[Waiting], private: bool, start: Option<u64>) -> io::Result<()> {
+    pub fn update(
+        &self,
+        serial: u64,
+        waiting: &[Waiting],
+        private: bool,
+        start: Option<(u64, bool)>,
+    ) -> io::Result<()> {
         if start.is_some() {
             self.0.lock().expect("checkpoint").evidence = Default::default();
         }
         self.edit(|s| {
             s.serial = serial;
+            s.needs_reference |= start.is_some_and(|(_, reference)| reference);
+            let mut omit = private || s.needs_reference;
             s.waiting = waiting
                 .iter()
                 .map(|(id, prompt, files)| {
-                    (
-                        *id,
-                        (s.native && !private && files.is_empty() && retainable(prompt)).then(|| prompt.clone()),
-                    )
+                    omit |= !files.is_empty() || prompt.trim() == "/new";
+                    (*id, (s.native && !omit && retainable(prompt)).then(|| prompt.clone()))
                 })
                 .collect();
-            if let Some(wave) = start {
+            if let Some((wave, _)) = start {
                 s.wave = wave;
                 s.marks.clear();
                 s.active = true;
                 s.progress = if s.review.is_some() { "review retry" } else { "started" }.into();
             }
         })
+    }
+
+    pub(super) fn needs_reference(&self) -> bool {
+        self.0.lock().expect("checkpoint").data.needs_reference
+    }
+
+    pub(super) fn clear_reference(&self) -> Result<(), String> {
+        self.edit(|s| s.needs_reference = false).map_err(|e| e.to_string())
     }
 
     pub fn active(&self) -> bool {
@@ -519,6 +538,11 @@ impl Journal {
         self.edit(|s| s.artifact = snapshot)
     }
 
+    pub(super) fn changed_since_write(&self) -> bool {
+        let file = self.0.lock().expect("checkpoint");
+        file.data.artifact.is_some() && artifact(&file.data.folder) != file.data.artifact
+    }
+
     pub fn progress(&self, stage: &str, finished: bool, check: bool) -> io::Result<()> {
         let snapshot = check.then(|| artifact(&self.0.lock().expect("checkpoint").data.folder));
         self.edit(|s| {
@@ -533,4 +557,34 @@ impl Journal {
             }
         })
     }
+}
+
+#[test]
+fn wish_restart_cannot_detach_a_waiting_followup_from_its_image() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let config = root.path().join("config.json");
+    let open = || Journal::open(&config, root.path());
+    let journal = open()?;
+    journal.control("/persist on")?;
+    let queue = [
+        (1, "before".into(), vec![]),
+        (2, "match".into(), vec![serde_json::json!({"data":"private"})]),
+        (3, "tighter".into(), vec![]),
+    ];
+    journal.update(3, &queue, false, None)?;
+    drop(journal);
+    let journal = open()?;
+    let saved = journal.restore().2;
+    assert_eq!(saved[0].1, "before");
+    assert_eq!(saved[1].1, OMITTED);
+    assert_eq!(saved[2].1, OMITTED);
+    journal.control("/next 3")?;
+    journal.control("/drop 2")?;
+    assert_eq!(journal.restore().2[0].1, OMITTED);
+    journal.update(3, &queue[2..], false, Some((2, true)))?;
+    drop(journal);
+    let journal = open()?;
+    assert!(journal.needs_reference() && journal.active());
+    assert_eq!(journal.restore().2[0].1, OMITTED);
+    Ok(())
 }
