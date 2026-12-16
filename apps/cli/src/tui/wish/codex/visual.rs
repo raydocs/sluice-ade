@@ -10,6 +10,7 @@ pub(in crate::tui::wish) struct Task {
     goal: String,
     changes: VecDeque<String>,
     pub(in crate::tui::wish) images: Vec<Value>,
+    pub(in crate::tui::wish) reference_wave: u64,
 }
 
 #[derive(Clone, PartialEq)]
@@ -87,7 +88,7 @@ impl Task {
         self.account = Some(profile.account);
         if !files.is_empty() {
             note(format!(
-                "{} · {} reference image(s) for this task · /new clears them",
+                "{} · {} reference image(s) · /new clears them",
                 profile.model,
                 files.len()
             ));

@@ -19,6 +19,7 @@ Existing chat and agent commands keep their own routing and tools.
 
 Describe the goal, then send refinements in the same coding composer. Paste a screenshot with Ctrl+V and describe the change.
 Send “a little tighter” to use the same reference. A new image set replaces the old one.
+Each visual result in the composer identifies the wave that supplied the reference images.
 Enter `/new` alone before changing tasks. This clears the brief and images without reverting edits or deleting Codex history.
 
 Wish keeps the first eligible goal and three recent refinements in memory, capped at 512 and 256 characters respectively.

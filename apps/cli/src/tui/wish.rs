@@ -263,6 +263,9 @@ impl Queue {
                     if plain && !new_files {
                         std::mem::take(&mut task.images)
                     } else {
+                        if plain {
+                            task.reference_wave = turn;
+                        }
                         images
                     }
                 } else {
@@ -307,10 +310,16 @@ impl Queue {
                         _ => MODEL,
                     };
                     let result = outcome
-                        .map(|answer| {
+                        .map(|mut answer| {
                             if local || analyze {
                                 context.documents = files;
                             } else if plain && let Some(task) = &mut context.task {
+                                if !files.is_empty() {
+                                    answer.push_str(&format!(
+                                        "\nReference from wave {} · /new clears it",
+                                        task.reference_wave
+                                    ));
+                                }
                                 task.images = files;
                             }
                             if analyze {

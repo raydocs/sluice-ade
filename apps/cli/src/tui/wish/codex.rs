@@ -328,7 +328,7 @@ pub(super) async fn deliver(
             && let Some(journal) = journal
         {
             if batch::check(&bin, cwd).await.is_ok() {
-                note("Visual task · Code Mode available for reads · /evidence".into());
+                note("Visual task · requesting Code Mode for reads · /evidence".into());
                 batch = Some(batch::Batch {
                     journal,
                     note,
