@@ -220,8 +220,20 @@ pub(super) struct Queue {
     pub analyze: bool,
     pub journal: Option<Journal>,
     stop: Option<oneshot::Sender<()>>,
+    worker: Option<std::thread::JoinHandle<()>>,
     offline: bool,
     completed: Option<oneshot::Receiver<ContextSnapshot>>,
+}
+
+impl Drop for Queue {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
 }
 
 #[derive(Default)]
@@ -286,7 +298,7 @@ impl Queue {
                     };
                 let cwd = cwd.to_owned();
                 let journal = self.journal.clone();
-                std::thread::spawn(move || {
+                self.worker = Some(std::thread::spawn(move || {
                     let note = |msg| {
                         let _ = events.send((turn, TurnEvent::Note(format!("Wave {turn} · {msg}"))));
                     };
@@ -336,7 +348,7 @@ impl Queue {
                         })
                         .map_err(|msg| CliError::new(format!("Wave {turn}: {}", safe_text(&msg))));
                     let _ = events.send((turn, TurnEvent::Done(result)));
-                });
+                }));
             }
             Command::Btw { question, .. } if !self.offline && !self.analyze => {
                 let cwd = cwd.to_owned();

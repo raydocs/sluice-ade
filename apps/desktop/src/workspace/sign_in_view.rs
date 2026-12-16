@@ -52,7 +52,8 @@ pub(super) enum SignInEvent {
     /// The form switched between the browser and a key: an error on screen is about the other way.
     Switched,
     /// Continue without an account (a local workspace).
-    ContinueWithoutAccount,
+    Subscriptions,
+    Advanced,
     /// A second passed while a code waits: the window checks whether it expired.
     Tick,
 }
@@ -399,7 +400,7 @@ impl SignIn {
             (true, true) => "Checking the key…",
             (true, false) => "Sign in",
             (false, true) => "Opening your browser…",
-            (false, false) if byo => "Sign in",
+            (false, false) if byo => entry.action(),
             (false, false) => "Continue with your browser",
         };
         let primary = parts::button(
@@ -450,19 +451,22 @@ impl SignIn {
                                 parts::button(
                                     "continue-without-account",
                                     Button::Secondary,
-                                    "Continue without an account",
+                                    "Use existing subscriptions",
                                     None,
                                     palette,
                                 ),
                                 palette.strong,
                             )
                             .debug_selector(|| "continue-without-account".into())
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(SignInEvent::ContinueWithoutAccount))),
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(SignInEvent::Subscriptions))),
                         )
-                        .child(parts::lede(
-                            "Use your own Claude Code or Codex sign-in, an API key, or your own model server.",
-                            palette,
-                        ))
+                        .child(
+                            super::first_connection::focusable_connection_control(
+                                parts::button("advanced-setup", Button::Ghost, "Advanced setup", None, palette),
+                                palette.strong,
+                            )
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(SignInEvent::Advanced))),
+                        )
                 })
                 .into_any_element(),
             "actions",

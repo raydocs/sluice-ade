@@ -4,8 +4,9 @@ Use `sluice wish` in a terminal to compare documents locally or request changes 
 Build the CLI with `cargo build --locked -p nexus-cli`.
 Run `target/debug/sluice wish` from the repository root.
 For Desktop, install the matching `sluice` executable in an absolute directory on Desktop's `PATH`. Restart Desktop after installation.
-Select a trusted local project in New session. Choose Sluice Wish under Choose a connection or press Ctrl+K or Cmd+K.
-Select Sluice Wish in the command palette. Remote and shared sessions cannot launch it.
+Select a trusted local project in New session. Choose Use existing subscriptions, then Sluice Wish.
+Press Ctrl+K or Cmd+K to find Sluice Wish or Switch connection. Remote and shared sessions cannot launch Wish.
+The local workspace skips setup after you choose a CLI subscription. Advanced setup configures keys and custom model servers.
 Paste one screenshot up to 5 MiB and type your goal. Press Enter. Send refinements while the writer works.
 Compare the reference and latest review image. Select Show details for the checks. Stop cancels the active wave.
 Desktop accepts plain requests and `/new`. The local `sluice wish --stdio` process owns the project queue and checkpoint.

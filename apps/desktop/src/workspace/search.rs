@@ -243,10 +243,17 @@ pub(super) const ACTIONS: &[Entry] = &[
 const WORKBENCH: &[Entry] = &[
     entry(
         "Sluice Wish",
-        Some("Local terminal · requires the Sluice CLI"),
-        "wish autopilot document pdf image queue",
+        Some("Local composer · requires the matching Sluice CLI"),
+        "wish autopilot screenshot image queue",
         Lucide::SquareTerminal,
         Go::Workbench(Command::Wish),
+    ),
+    entry(
+        "Switch connection",
+        Some("Local New session"),
+        "setup subscriptions gateway provider API key",
+        Lucide::Server,
+        Go::Workbench(Command::Connection),
     ),
     entry(
         "New terminal",

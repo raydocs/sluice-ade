@@ -63,10 +63,8 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
     let mut app = App::new(Theme::new(Style::new(false), None), super::MODEL.into(), None, vec![]);
     app.wishes = true;
     app.restore_wishes(journal.clone(), 100);
-    let mut queue = Queue {
-        journal: Some(journal.clone()),
-        ..Default::default()
-    };
+    let mut queue = Queue::default();
+    queue.journal = Some(journal.clone());
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::spawn(move || input(tx));
     let (events, results) = mpsc::channel();
@@ -129,10 +127,7 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                 queue.handle(Command::Stop, &ctx.cwd, &events);
             }
             Ok(_) => continue,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                queue.handle(Command::Stop, &ctx.cwd, &events);
-                return Ok(());
-            }
+            Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
             Err(mpsc::TryRecvError::Empty) => {}
         }
         let Ok((wave, event)) = results.recv_timeout(Duration::from_millis(40)) else {

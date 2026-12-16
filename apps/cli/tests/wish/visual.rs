@@ -44,6 +44,11 @@ case "$*" in *'--model fixture'*'--image '*--ephemeral*) ;; *) exit 2;; esac
 case "$*" in
   *workspace-write*)
     echo writer >> calls
+    if test -e "$HOME/hold"; then
+      echo $$ >> "$HOME/running"
+      sleep 5
+      touch "$HOME/late-write"
+    fi
     case "$MODE" in
       switch) touch switched;;
       lost) while test "$1" != --image; do shift; done; rm "$2";;
@@ -136,16 +141,20 @@ fn desktop_followup(home: &std::path::Path, bin: &std::path::Path) -> Result<(),
         .env_clear()
         .env("HOME", home)
         .env("MODE", "ok")
-        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("PATH", std::env::var_os("PATH").ok_or("missing test PATH")?)
         .env("NEXUS_CODEX_BIN", bin)
         .args(["wish", "--stdio"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
-    let mut input = child.stdin.take().unwrap();
-    let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut input = child.stdin.take().ok_or("missing Wish input")?;
+    let mut output = BufReader::new(child.stdout.take().ok_or("missing Wish output")?).lines();
     let mut next = || loop {
-        let event: Value = serde_json::from_str(&output.next().unwrap().unwrap()).unwrap();
+        let line = output
+            .next()
+            .expect("Wish exited before sending an event")
+            .expect("read Wish event");
+        let event: Value = serde_json::from_str(&line).expect("structured Wish event");
         if event["kind"] != "progress" {
             break event;
         }
@@ -153,7 +162,7 @@ fn desktop_followup(home: &std::path::Path, bin: &std::path::Path) -> Result<(),
     let ready = next();
     assert_eq!(ready["kind"], "ready");
     let task = &ready["task"];
-    let wave = ready["wave"].as_u64().unwrap() + 1;
+    let wave = ready["wave"].as_u64().ok_or("missing initial wave")? + 1;
     writeln!(input, "{}", json!({"op":"send","task":task,"text":"/ask claude hi"}))?;
     assert_eq!(next()["kind"], "rejected");
     let image = base64::engine::general_purpose::STANDARD.encode(fs::read(home.join("layout.png"))?);
@@ -178,7 +187,29 @@ fn desktop_followup(home: &std::path::Path, bin: &std::path::Path) -> Result<(),
             assert_eq!(event["data"]["reference"], wave);
         }
     }
+    fs::write(home.join("hold"), "")?;
+    for text in ["Hold this edit", "Do not start this one"] {
+        writeln!(input, "{}", json!({"op":"send","task":task,"text":text}))?;
+        assert_eq!(next()["kind"], "accepted");
+    }
+    let running = home.join("running");
+    for _ in 0..500 {
+        if running.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     drop(input);
     assert!(child.wait()?.success());
+    let pids = fs::read_to_string(running)?;
+    assert_eq!(pids.lines().count(), 1);
+    assert!(
+        !Command::new("kill")
+            .args(["-0", pids.trim()])
+            .output()?
+            .status
+            .success()
+    );
+    assert!(!home.join("late-write").exists());
     Ok(())
 }

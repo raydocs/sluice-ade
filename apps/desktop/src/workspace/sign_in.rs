@@ -27,6 +27,14 @@ impl GatewayEntry {
         }
     }
 
+    pub(super) fn action(&self) -> &'static str {
+        match self {
+            Self::Embedded => "Continue with Sluice",
+            Self::Standalone => "Connect to standalone bridge",
+            Self::Custom => "Continue with custom gateway",
+        }
+    }
+
     pub(super) fn description(&self) -> (&'static str, &'static str) {
         match self {
             Self::Embedded => (
@@ -78,7 +86,18 @@ impl Workspace {
                 }
                 cx.notify();
             }
-            SignInEvent::ContinueWithoutAccount => self.continue_without_account(window, cx),
+            SignInEvent::Subscriptions | SignInEvent::Advanced => {
+                use super::first_connection::Page;
+                self.continue_without_account(window, cx);
+                if self.is_local() && matches!(self.local_mode.connection, None | Some(Page::Choices)) {
+                    let page = if event == SignInEvent::Subscriptions {
+                        Page::Subscriptions
+                    } else {
+                        Page::Advanced
+                    };
+                    self.show_first_connection(page, window, cx);
+                }
+            }
             SignInEvent::Tick => {
                 if self.local_mode.signing_in
                     && matches!(self.auth, Auth::Waiting { deadline, .. } if deadline <= cx.background_executor().now())

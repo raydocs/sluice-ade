@@ -121,7 +121,11 @@ fn new_session_screen(workspace: &mut Workspace, project_id: &str) {
 }
 
 #[gpui_kit::test]
-fn wish_opens_only_a_local_project_terminal(cx: &mut TestAppContext) {
+fn wish_opens_only_a_selected_local_project_in_the_composer(cx: &mut TestAppContext) {
+    use crate::workspace::first_connection::Page;
+    let dir = tempfile::tempdir().expect("temporary project");
+    let store = nexus_workbench::store::Store::open(&dir.path().join("workbench.sqlite3")).expect("store");
+    let local = store.add_project(dir.path(), 1).expect("local project");
     let (workspace, cx) = fixture(None, opens, cx);
     let entry = crate::workspace::search::entries("Workbench")
         .into_iter()
@@ -133,10 +137,23 @@ fn wish_opens_only_a_local_project_terminal(cx: &mut TestAppContext) {
         workspace.side.terminals.clear();
         new_session_screen(workspace, "there");
         workspace.dispatch(crate::workspace::search::Target::Entry(entry), window, cx);
-        assert!(workspace.side.terminals.is_empty());
+        assert!(workspace.local_mode.connection.is_none());
         new_session_screen(workspace, "here");
         workspace.dispatch(crate::workspace::search::Target::Entry(entry), window, cx);
-        assert!(workspace.side.has_terminal());
+        assert!(workspace.local_mode.connection.is_none());
+        workspace.code = crate::code::CodeStore::open_in(dir.path(), "|").expect("local reader");
+        workspace.projects.push(project(&local.id, None));
+        workspace.code_form.project = Some(local.id.clone());
+        workspace.code_form.plain = true;
+        workspace.dispatch(crate::workspace::search::Target::Entry(entry), window, cx);
+        assert!(workspace.local_mode.connection.is_none());
+        workspace.code_form.plain = false;
+        workspace.dispatch(crate::workspace::search::Target::Entry(entry), window, cx);
+        assert!(matches!(&workspace.local_mode.connection, Some(Page::Wish { project, .. }) if project == &local.id));
+        assert!(workspace.connection_open());
+        workspace.code_form.plain = true;
+        assert!(!workspace.connection_open());
+        assert!(workspace.side.terminals.is_empty());
     });
 }
 
