@@ -26,12 +26,11 @@ def bounded(args, root, env, prompt, timeout=600):
             return process.returncode
         except (sp.TimeoutExpired, KeyboardInterrupt) as error:
             active = Path(env['EVAL_STATE']) / 'active'
-            process.kill()
-            groups = {process.pid}
+            groups = [process.pid]
             try:
                 group = int(active.read_text())
-                if group > 1 and os.getsid(group) == process.pid:
-                    groups.add(group)
+                if group > 1 and group != process.pid and os.getsid(group) == process.pid:
+                    groups.append(group)
             except (FileNotFoundError, ProcessLookupError, ValueError):
                 pass
             for group in groups:
@@ -39,6 +38,12 @@ def bounded(args, root, env, prompt, timeout=600):
                     os.killpg(group, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+                except PermissionError:
+                    # Darwin can report EPERM when only zombies remain.
+                    rows = sp.check_output(['/bin/ps', '-axo', 'pgid=,stat='], text=True).splitlines()
+                    if any(int(pid) == group and not status.startswith('Z')
+                           for pid, status in (row.split() for row in rows)):
+                        raise
             if isinstance(error, KeyboardInterrupt):
                 raise
             return 124
