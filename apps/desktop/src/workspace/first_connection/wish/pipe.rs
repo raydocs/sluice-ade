@@ -126,9 +126,12 @@ pub(super) fn open(path: PathBuf) -> (SyncSender<Input>, mpsc::Receiver<Result<E
 const INCOMPATIBLE: &str = "Incompatible sluice CLI. Install the CLI from this Desktop build and reconnect.";
 
 fn changes(path: &std::path::Path) -> String {
-    use nexus_workbench::process::{command, stdout_within};
-    let mut git = command("git");
-    git.current_dir(path).args([
+    use nexus_workbench::process::stdout_within;
+    const UNKNOWN: &str = "Local changes unknown. Check git status in the project.";
+    let Ok(mut git) = super::launch::git(path) else {
+        return UNKNOWN.into();
+    };
+    git.args([
         "--no-optional-locks",
         "-c",
         "core.fsmonitor=false",
@@ -148,6 +151,6 @@ fn changes(path: &std::path::Path) -> String {
                 .collect::<Vec<_>>();
             format!("Current changes · git status (first 6)\n{}", rows.join("\n"))
         }
-        _ => "Local changes unknown. Check git status in the project.".into(),
+        _ => UNKNOWN.into(),
     }
 }
