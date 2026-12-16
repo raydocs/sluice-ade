@@ -17,6 +17,8 @@ The local workspace skips setup after you choose a CLI subscription. Advanced se
 Paste one screenshot up to 5 MiB and type your goal. Press Enter. Send refinements while the writer works.
 Compare the reference and latest review image. Select Show details for the checks. Stop cancels the active wave.
 Keep editing your unsent draft while sending pauses. Desktop keeps its screenshot in memory until you close Wish.
+If a request loses confirmation while you type, select Switch drafts to inspect both drafts before discarding either.
+Check the queue before sending again. An unconfirmed request might already have started.
 The previous comparison shows an earlier wave. It does not verify the current files or supply the next reference.
 Check processes and edits before selecting Acknowledge without retry. Review waiting items before sending the draft.
 Desktop accepts plain requests and `/new`. The local `sluice wish --stdio` process owns the project queue and checkpoint.

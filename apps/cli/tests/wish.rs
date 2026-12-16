@@ -54,6 +54,9 @@ echo '{"type":"turn.completed"}'
 "##,
     )?;
     fs::set_permissions(&bin, fs::Permissions::from_mode(0o700))?;
+    for queued in [false, true] {
+        desktop_review_only(&bin, queued)?;
+    }
     let run = |prompt: &str, mode: &str, code| {
         let out = Command::new(env!("CARGO_BIN_EXE_sluice"))
             .current_dir(root)
@@ -157,6 +160,78 @@ echo '{"type":"turn.completed"}'
             .count(),
         5
     );
+    Ok(())
+}
+
+fn desktop_review_only(bin: &std::path::Path, queued: bool) -> std::io::Result<()> {
+    use serde_json::{Value, json};
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+    let home = tempfile::tempdir()?;
+    let launch = |mode: &str| {
+        Command::new(env!("CARGO_BIN_EXE_sluice"))
+            .current_dir(home.path())
+            .env_clear()
+            .env("HOME", home.path())
+            .env("PATH", std::env::var_os("PATH").expect("PATH"))
+            .env("NEXUS_CODEX_BIN", bin)
+            .env("MODE", mode)
+            .args(["wish", "--stdio"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+    };
+    let mut child = launch("guard")?;
+    let mut input = child.stdin.take().expect("writer input");
+    let mut events = BufReader::new(child.stdout.take().expect("writer events")).lines();
+    let ready: Value = serde_json::from_str(&events.next().expect("ready")?)?;
+    for text in ["first", "waiting"].into_iter().take(1 + usize::from(queued)) {
+        writeln!(
+            input,
+            "{}",
+            json!({"op":"send","text":text,"task":ready["task"],"save":true})
+        )?;
+    }
+    for event in events {
+        if serde_json::from_str::<Value>(&event?)?["kind"] == "failed" {
+            break;
+        }
+    }
+    drop(input);
+    assert!(child.wait()?.success());
+    let mut child = launch("pass")?;
+    let mut input = child.stdin.take().expect("review input");
+    let mut events = BufReader::new(child.stdout.take().expect("review events")).lines();
+    let paused: Value = serde_json::from_str(&events.next().expect("paused")?)?;
+    assert_eq!(paused["data"]["review"], true);
+    writeln!(
+        input,
+        "{}",
+        json!({"op":"recover","action":"verify","expected":"check.js passes",
+        "wave":paused["wave"],"task":paused["task"],"waiting":paused["data"]["waiting"]})
+    )?;
+    let resumed: Value = serde_json::from_str(&events.next().expect("resumed")?)?;
+    assert_eq!(resumed["kind"], "resumed");
+    assert_eq!(resumed["data"]["remaining"], true);
+    let complete = events
+        .by_ref()
+        .map(|line| serde_json::from_str::<Value>(&line.expect("read event")).expect("structured event"))
+        .find(|event| event["kind"] != "progress")
+        .expect("review result");
+    assert_eq!(complete["kind"], "complete", "{complete}");
+    assert_eq!(complete["data"]["review_only"]["count"], usize::from(queued));
+    assert!(
+        complete["data"]["summary"]
+            .as_str()
+            .expect("review summary")
+            .contains("PASS")
+    );
+    drop(input);
+    assert!(child.wait()?.success());
+    assert!(events.next().is_none());
+    let calls = fs::read_to_string(home.path().join("calls"))?;
+    assert_eq!(calls.matches("workspace-write").count(), 1);
+    assert_eq!(calls.matches("read-only").count(), 2);
     Ok(())
 }
 

@@ -42,6 +42,7 @@ pub(in crate::workspace) struct Wish {
     finished: u64,
     latest: u64,
     pending: Option<(String, Option<attachments::Attachment>)>,
+    other_draft: Option<(String, Option<attachments::Attachment>)>,
     draft: Option<attachments::Attachment>,
     paste_id: u64,
     paste_note: Option<&'static str>,
@@ -60,6 +61,39 @@ pub(in crate::workspace) struct Wish {
 }
 
 impl EventEmitter<()> for Wish {}
+
+#[cfg(test)]
+use core::prelude::v1::test;
+
+#[cfg(test)]
+#[gpui_kit::test]
+fn disconnect_keeps_unconfirmed_screenshot_and_newer_draft(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    cx.update(gpui_kit::init);
+    let (view, cx) = cx.add_window_view(|window, cx| Wish::new(PathBuf::new(), window, cx));
+    view.update_in(cx, |view, window, cx| {
+        let image = attachments::Attachment {
+            id: 1,
+            name: "reference.png".into(),
+            bytes: Arc::new(vec![9, 4]),
+            media_type: Some("image/png"),
+            thumbnail: None,
+            artifact: None,
+        };
+        view.pending = Some(("First".into(), Some(image)));
+        view.frame
+            .text
+            .update(cx, |state, cx| state.set_value("Next", window, cx));
+        view.disconnect("Lost connection".into(), window, cx);
+        assert_eq!(view.frame.text.read(cx).value().as_ref(), "Next");
+        view.swap_drafts(window, cx);
+        assert_eq!(view.frame.text.read(cx).value().as_ref(), "First");
+        assert_eq!(view.draft.as_ref().unwrap().bytes.as_slice(), [9, 4]);
+        view.swap_drafts(window, cx);
+        assert_eq!(view.frame.text.read(cx).value().as_ref(), "Next");
+        assert!(view.draft.is_none());
+    });
+}
 
 impl Wish {
     pub(super) fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -91,6 +125,7 @@ impl Wish {
             finished: 0,
             latest: 0,
             pending: None,
+            other_draft: None,
             draft: None,
             paste_id: 0,
             paste_note: None,
@@ -138,15 +173,27 @@ impl Wish {
     }
 
     fn restore_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((text, image)) = self.pending.take()
-            && self.frame.text.read(cx).value().is_empty()
-            && self.draft.is_none()
-        {
-            self.frame
-                .text
-                .update(cx, |state, cx| state.set_value(text, window, cx));
-            self.draft = image;
+        if let Some(pending) = self.pending.take() {
+            self.other_draft = Some(pending);
+            if self.frame.text.read(cx).value().is_empty() && self.draft.is_none() && self.paste_note.is_none() {
+                self.swap_drafts(window, cx);
+            }
         }
+    }
+
+    fn swap_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((text, image)) = self.other_draft.take() else {
+            return;
+        };
+        let current = self.frame.text.read(cx).value().to_string();
+        if !current.is_empty() || self.draft.is_some() {
+            self.other_draft = Some((current, self.draft.take()));
+        }
+        self.frame
+            .text
+            .update(cx, |state, cx| state.set_value(text, window, cx));
+        self.draft = image;
+        cx.notify();
     }
 
     fn disconnect(&mut self, reason: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -169,7 +216,12 @@ impl Wish {
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(task) = &self.task else { return };
         let text = self.frame.text.read(cx).value().to_string();
-        if self.recovery.is_some() || self.pending.is_some() || self.paste_note.is_some() || text.trim().is_empty() {
+        if self.recovery.is_some()
+            || self.other_draft.is_some()
+            || self.pending.is_some()
+            || self.paste_note.is_some()
+            || text.trim().is_empty()
+        {
             return;
         }
         if self
@@ -343,7 +395,11 @@ impl Wish {
                     );
                     return;
                 }
-                self.status = if self.reference.is_some() && render.is_none() {
+                self.status = if data["review_only"].is_object() {
+                    let state = &data["review_only"];
+                    self.recovery = (state["count"] != 0).then(|| state.clone());
+                    format!("Wave {wave} · Independent checks passed · No rewrite")
+                } else if self.reference.is_some() && render.is_none() {
                     format!("Wave {wave} · Visual result unverified")
                 } else if data["review"].as_str().is_some_and(|text| !text.is_empty()) {
                     format!("Wave {wave} · Independent checks passed")
@@ -511,23 +567,27 @@ impl Wish {
                             )
                         },
                     )
-                    .when(self.recovery.is_some() || self.task.is_none(), |row| {
-                        row.child(div().text_color(p.muted).child("Draft only · Sending paused"))
-                    })
-                    .when(self.recovery.is_none() && self.task.is_some(), |row| {
-                        row.child(
-                            div()
-                                .id("wish-send")
-                                .rounded_full()
-                                .px_4()
-                                .py_2()
-                                .bg(p.primary)
-                                .text_color(p.primary_foreground)
-                                .cursor_pointer()
-                                .child(if self.active.is_some() { "Queue" } else { "Send" })
-                                .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
-                        )
-                    }),
+                    .when(
+                        self.recovery.is_some() || self.task.is_none() || self.other_draft.is_some(),
+                        |row| row.child(div().text_color(p.muted).child("Draft only · Sending paused")),
+                    )
+                    .when(
+                        self.recovery.is_none() && self.task.is_some() && self.other_draft.is_none(),
+                        |row| {
+                            row.child(
+                                div()
+                                    .id("wish-send")
+                                    .rounded_full()
+                                    .px_4()
+                                    .py_2()
+                                    .bg(p.primary)
+                                    .text_color(p.primary_foreground)
+                                    .cursor_pointer()
+                                    .child(if self.active.is_some() { "Queue" } else { "Send" })
+                                    .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
+                            )
+                        },
+                    ),
             )
             .into_any_element()
     }
@@ -677,6 +737,35 @@ impl Render for Wish {
                                 .child(div().text_color(p.muted).child(self.details.clone()))
                         }),
                 )
+                .when_some(self.other_draft.as_ref(), |body, (text, image)| {
+                    let label = if image.is_some() {
+                        "Other draft + image"
+                    } else {
+                        "Other draft"
+                    };
+                    body.child(
+                        v_flex()
+                            .child(div().truncate().child(format!("{label}: {text}")))
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .child("Check the queue before sending.")
+                                    .when(self.paste_note.is_none(), |row| {
+                                        row.child(
+                                            action("swap-drafts", "Switch drafts").on_click(
+                                                cx.listener(|this, _, window, cx| this.swap_drafts(window, cx)),
+                                            ),
+                                        )
+                                    })
+                                    .child(action("discard-other", "Discard other draft").on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.other_draft = None;
+                                            cx.notify();
+                                        },
+                                    ))),
+                            ),
+                    )
+                })
                 .child(self.frame.element()),
         )
     }

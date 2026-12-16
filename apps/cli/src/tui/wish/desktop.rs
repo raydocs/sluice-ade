@@ -141,6 +141,7 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
     std::thread::spawn(move || input(tx));
     let mut reference = None;
     let mut paused = interrupted || !waiting.is_empty();
+    let mut reviewing = false;
     let mut failed = None;
     let mut stopping = false;
     emit(if paused { "paused" } else { "ready" }, active, recovery(&journal))?;
@@ -185,13 +186,13 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                                 json!("Cannot start review. Inspect edits and the checkpoint. Nothing was resent."),
                             );
                         };
-                        paused = first.is_some();
+                        reviewing = true;
                         failed = None;
                         active += 1;
                         emit(
                             "resumed",
                             active,
-                            json!({"text":"Independent review only", "remaining":paused}),
+                            json!({"text":"Independent review only", "remaining":true}),
                         )?;
                         queue.handle(command, &ctx.cwd, &events);
                         continue;
@@ -338,15 +339,26 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                     render: None,
                 });
                 let render = receipt.render.map(|bytes| STANDARD.encode(bytes));
+                let review_only = std::mem::take(&mut reviewing);
+                let waiting = review_only.then(|| recovery(&journal));
+                if review_only {
+                    paused = waiting.as_ref().is_some_and(|state| state["count"] != 0);
+                }
                 emit(
                     "complete",
                     wave,
-                    json!({"reference":result["reference"],"summary":receipt.summary,"review":receipt.review,"render":render,"receipts":journal.receipts()}),
+                    json!({"reference":result["reference"],"summary":receipt.summary,"review":receipt.review,"render":render,"receipts":journal.receipts(),"review_only":waiting}),
                 )?;
+                if review_only {
+                    app = restore();
+                    stopping = false;
+                    continue;
+                }
             }
             TurnEvent::Done(Err(error)) => {
                 // Never let App::event dispatch a queued writer after a failed wave.
                 app = restore();
+                reviewing = false;
                 stopping = false;
                 reference = None;
                 failed = Some(wave);

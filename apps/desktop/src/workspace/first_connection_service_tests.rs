@@ -95,6 +95,7 @@ fn signed_out_first_connection_finishes_each_local_turn() {
     let (owner, mode) = selection.split_once(':').unwrap();
     // GPUI test agents ignore environment overrides. Install fixtures on this child's private PATH.
     let bin = test_agents::bin();
+    process::write_fake_script(&bin.join("sluice"), "#!/bin/sh\nexit 1\n");
     std::fs::copy(built("NEXUS_FAKE_CLAUDE_BIN"), bin.join("claude")).unwrap();
     std::fs::copy(built("NEXUS_OPENCODE_BIN"), bin.join("opencode")).unwrap();
     if std::env::var_os("NEXUS_FAKE_CODEX_BIN").is_some() {
