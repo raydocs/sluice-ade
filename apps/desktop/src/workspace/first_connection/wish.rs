@@ -22,6 +22,12 @@ use std::{
     sync::{Arc, mpsc::SyncSender},
 };
 
+struct Comparison {
+    reference: (u64, Arc<Image>),
+    wave: u64,
+    render: Arc<Image>,
+}
+
 pub(in crate::workspace) struct Wish {
     project: String,
     frame: ComposerFrame,
@@ -36,7 +42,7 @@ pub(in crate::workspace) struct Wish {
     paste_id: u64,
     paste_note: Option<&'static str>,
     reference: Option<(u64, Arc<Image>)>,
-    render: Option<Arc<Image>>,
+    comparison: Option<Comparison>,
     prompt: String,
     status: String,
     summary: String,
@@ -101,7 +107,7 @@ impl Wish {
             paste_id: 0,
             paste_note: None,
             reference: None,
-            render: None,
+            comparison: None,
             prompt: String::new(),
             status: "Connecting…".into(),
             summary: String::new(),
@@ -124,7 +130,7 @@ impl Wish {
         self.pending = None;
         self.recovery = None;
         self.receipts = Default::default();
-        self.render = None;
+        self.comparison = None;
         self.summary.clear();
         self.status = reason;
     }
@@ -132,12 +138,7 @@ impl Wish {
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(task) = &self.task else { return };
         let text = self.frame.text.read(cx).value().to_string();
-        if self.failed
-            || self.recovery.is_some()
-            || self.pending.is_some()
-            || self.paste_note.is_some()
-            || text.trim().is_empty()
-        {
+        if self.recovery.is_some() || self.pending.is_some() || self.paste_note.is_some() || text.trim().is_empty() {
             return;
         }
         if self
@@ -147,6 +148,7 @@ impl Wish {
                 text.clone(),
                 self.draft.as_ref().map(|a| a.bytes.clone()),
                 std::mem::take(&mut self.save_next),
+                self.failed.then_some(self.finished),
             ))
             .is_err()
         {
@@ -182,6 +184,7 @@ impl Wish {
             self.latest = wave;
             self.recovery = None;
             if kind == "paused" {
+                self.reference = None;
                 self.prompt = format!("Paused · Wave {wave}");
                 self.status = if data["review"] == true {
                     "Writer finished. Review is unverified. Use sluice wish /verify in a terminal to retry review only."
@@ -195,7 +198,9 @@ impl Wish {
                 return;
             }
             self.prompt.clear();
-            self.status = if data["expired"] == true {
+            self.status = if data["expired"] == true && self.draft.is_some() {
+                "Previous reference expired. Send your draft with the new reference when ready."
+            } else if data["expired"] == true {
                 "Reference expired. Paste it again with your goal, or send /new."
             } else {
                 "Ready · Enter sends a wish. Send another while it runs to queue it."
@@ -208,6 +213,7 @@ impl Wish {
         }
         match kind.as_str() {
             "resumed" if self.recovery.is_some() && wave == self.finished + 1 => {
+                self.failed = false;
                 if data["remaining"] != true {
                     self.recovery = None;
                 }
@@ -232,7 +238,7 @@ impl Wish {
                         self.draft = image;
                     }
                 }
-                if !self.failed {
+                if self.recovery.is_none() {
                     self.status = message();
                 }
             }
@@ -241,8 +247,11 @@ impl Wish {
                     return;
                 };
                 self.latest = wave;
+                self.failed = false;
+                if text.trim() == "/new" {
+                    self.comparison = None;
+                }
                 self.prompt = text;
-                self.render = None;
                 self.summary.clear();
                 self.details.clear();
                 self.expanded = false;
@@ -282,6 +291,15 @@ impl Wish {
                 self.active = None;
                 self.save_next = false;
                 self.finished = wave;
+                if let (Some(reference), Some(image)) = (&self.reference, &render)
+                    && data["reference"] == reference.0
+                {
+                    self.comparison = Some(Comparison {
+                        reference: reference.clone(),
+                        wave,
+                        render: image.clone(),
+                    });
+                }
                 if wave != self.latest {
                     return;
                 }
@@ -299,20 +317,30 @@ impl Wish {
                 self.details.push_str(data["review"].as_str().unwrap_or_default());
                 self.receipts.index = data["receipts"].clone();
                 self.summary = data["summary"].as_str().unwrap_or_default().into();
-                self.render = render;
             }
             "failed" if self.active == Some(wave) => {
                 self.active = None;
-                self.recovery = None;
+                self.save_next = false;
+                self.latest = wave;
                 self.finished = wave;
                 self.failed = true;
                 self.receipts.index = data["receipts"].clone();
                 self.prompt = format!("Wave {wave} stopped");
                 self.reference = None;
-                self.status = format!(
-                    "{}\nClose and reopen Wish to inspect waiting work. Nothing was resent.",
-                    data["reason"].as_str().unwrap_or("Execution failed.")
-                );
+                let state = &data["recovery"];
+                self.recovery = (state["interrupted"] == true || state["count"] != 0).then(|| state.clone());
+                let reason = data["reason"].as_str().unwrap_or("Execution failed.");
+                self.details.push_str(reason);
+                self.status = if state["review"] == true {
+                    "Writer finished. Review unverified. Close Wish and use sluice wish /verify for review only.".into()
+                } else if state["interrupted"] == true {
+                    "Write outcome unknown. Check processes and edits before acknowledging. Nothing was resent.".into()
+                } else if state["expired"] == true {
+                    format!("{reason}\nReattach the reference or send /new. Nothing was resent.")
+                } else {
+                    format!("{reason}\nNothing was resent.")
+                };
+                window.focus(&self.focus(cx), cx);
             }
             _ => {}
         }
@@ -442,18 +470,23 @@ impl Wish {
                             )
                         },
                     )
-                    .child(
-                        div()
-                            .id("wish-send")
-                            .rounded_full()
-                            .px_4()
-                            .py_2()
-                            .bg(p.primary)
-                            .text_color(p.primary_foreground)
-                            .cursor_pointer()
-                            .child(if self.active.is_some() { "Queue" } else { "Send" })
-                            .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
-                    ),
+                    .when(self.recovery.is_some(), |row| {
+                        row.child(div().text_color(p.muted).child("Draft only · Sending paused"))
+                    })
+                    .when(self.recovery.is_none(), |row| {
+                        row.child(
+                            div()
+                                .id("wish-send")
+                                .rounded_full()
+                                .px_4()
+                                .py_2()
+                                .bg(p.primary)
+                                .text_color(p.primary_foreground)
+                                .cursor_pointer()
+                                .child(if self.active.is_some() { "Queue" } else { "Send" })
+                                .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
+                        )
+                    }),
             )
             .into_any_element()
     }
@@ -462,6 +495,11 @@ impl Wish {
 impl Render for Wish {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_choice(ThemeChoice::saved(), window.appearance());
+        let comparison = self
+            .comparison
+            .as_ref()
+            .filter(|c| self.failed || c.wave == self.latest);
+        let reference = comparison.map(|c| &c.reference).or(self.reference.as_ref());
         let action = |id: &'static str, label: &'static str| {
             div()
                 .id(id)
@@ -538,15 +576,18 @@ impl Render for Wish {
                                 .w_full()
                                 .gap_4()
                                 .children(
-                                    self.reference.as_ref().map(|(wave, image)| {
+                                    reference.map(|(wave, image)| {
                                         preview(format!("Reference · Wave {wave}"), image.clone())
                                     }),
                                 )
-                                .children(
-                                    self.render
-                                        .clone()
-                                        .map(|image| preview(format!("Review · Wave {}", self.latest), image)),
-                                ),
+                                .children(comparison.map(|c| {
+                                    let label = if self.failed {
+                                        "Previous review · Not current"
+                                    } else {
+                                        "Review"
+                                    };
+                                    preview(format!("{label} · Wave {}", c.wave), c.render.clone())
+                                })),
                         )
                         .child(self.summary.clone())
                         .when(!self.details.is_empty() || self.receipts.index.is_array(), |body| {
@@ -566,9 +607,7 @@ impl Render for Wish {
                                 .child(div().text_color(p.muted).child(self.details.clone()))
                         }),
                 )
-                .when(self.task.is_some() && !self.failed && self.recovery.is_none(), |body| {
-                    body.child(self.frame.element())
-                }),
+                .when(self.task.is_some(), |body| body.child(self.frame.element())),
         )
     }
 }

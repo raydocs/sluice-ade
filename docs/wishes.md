@@ -9,6 +9,9 @@ Press Ctrl+K or Cmd+K to find Sluice Wish or Switch connection. Remote and share
 The local workspace skips setup after you choose a CLI subscription. Advanced setup configures keys and custom model servers.
 Paste one screenshot up to 5 MiB and type your goal. Press Enter. Send refinements while the writer works.
 Compare the reference and latest review image. Select Show details for the checks. Stop cancels the active wave.
+Keep editing your unsent draft while sending pauses. Desktop keeps its screenshot in memory until you close Wish.
+The previous comparison shows an earlier wave. It does not verify the current files or supply the next reference.
+Check processes and edits before selecting Acknowledge without retry. Review waiting items before sending the draft.
 Desktop accepts plain requests and `/new`. The local `sluice wish --stdio` process owns the project queue and checkpoint.
 After a disconnect, inspect your files and run `sluice wish /status` in the project. Desktop never resends requests automatically.
 Close the terminal session before reopening Desktop Wish. Check running processes before acknowledging an interrupted write.
@@ -50,7 +53,7 @@ The writer and reviewer receive the reference and a fresh tracked diff summary. 
 For UI edits, the writer should render the changed view without sensitive data.
 Wish sends a valid new render to the same provider for independent comparison alongside the reference.
 Without that render, Wish labels the visual result unverified. Passing tests alone cannot establish a visual match.
-Wish checks tracked changes and Git status during review. It cannot detect every external write to untracked files.
+Wish compares Git checkpoints before and after review. A checkpoint cannot detect temporary changes between scans.
 
 The checkpoint records that a reference is required, without saving its contents. Reattach it and restate the goal after restarting.
 Do the same after cancellation or failure. Check `/status` first. A text-only `/verify` cannot restore the image.
@@ -129,7 +132,9 @@ Codex manages its own history. `/persist off` forgets both references without de
 Checkpoints live under `agent-sessions/wishes` beside CLI configuration. Managed cache restrictions disable them. Analysis stays temporary.
 With caching disabled, the coding composer still pauses uncertain work. Use `/status`, `/resolve N` and `/resume` before closing it.
 Closing the composer discards this queue. You cannot enable `/persist` in this mode.
-Git checkpoints record HEAD and a digest of tracked changes and status. They exclude untracked file contents.
+Git checkpoints require a commit. They digest tracked changes, status and nonignored untracked files, including files in new directories.
+Wish hashes symbolic link targets without following them. It saves no file contents in the checkpoint.
+An incomplete scan blocks verification and queued recovery. Check unreadable files and the 256 MiB total untracked file limit.
 Keep the original checkout. A digest detects changes but cannot restore lost files or reverse external operations.
 
 ## Reuse one project decision in a new session

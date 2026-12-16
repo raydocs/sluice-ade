@@ -20,6 +20,8 @@ fn wish_rechecks_the_image_and_login_before_independent_review() -> Result<(), B
     ] {
         assert!(Command::new("git").current_dir(home).args(args).status()?.success());
     }
+    // The fake provider and the CLI keep their own bookkeeping under the temporary HOME.
+    fs::write(home.join(".git/info/exclude"), "/calls\n/.sluice/\n")?;
     let bin = home.join("codex");
     fs::write(
         &bin,
@@ -202,17 +204,79 @@ fn desktop_followup(home: &std::path::Path, bin: &std::path::Path) -> Result<(),
         }
     }
     fs::write(home.join("hold"), "")?;
+    let running = home.join("running");
+    let wait_for_writer = || {
+        for _ in 0..500 {
+            if running.exists() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("writer did not start");
+    };
+    let stopped = wave + 2;
+    writeln!(input, "{}", json!({"op":"send","task":task,"text":"Stop this edit"}))?;
+    assert_eq!(next()["kind"], "accepted");
+    wait_for_writer();
+    writeln!(
+        input,
+        "{}",
+        json!({"op":"send","task":task,"text":"Never replay this","image":image,"save":true})
+    )?;
+    assert_eq!(next()["kind"], "accepted");
+    writeln!(input, "{}", json!({"op":"stop","task":task,"wave":stopped}))?;
+    let failure = next();
+    assert_eq!(failure["kind"], "failed", "{failure}");
+    assert_eq!(failure["data"]["recovery"]["interrupted"], true);
+    let calls = fs::read(home.join("calls"))?;
+    fs::remove_file(&running)?;
+    fs::remove_file(home.join("hold"))?;
+    let send =
+        |after: Option<u64>| json!({"op":"send","task":task,"text":"Fresh edit","image":image,"after_failure":after});
+    writeln!(input, "{}", send(Some(stopped)))?;
+    assert_eq!(next()["kind"], "rejected");
+    let state = &failure["data"]["recovery"];
+    assert_eq!(state["count"], 1);
+    assert!(state["text"].is_null());
+    let recover =
+        |action: &str| json!({"op":"recover","action":action,"task":task,"wave":stopped,"waiting":state["waiting"]});
+    let large = home.join("large");
+    fs::File::create(&large)?.set_len((256 << 20) + 1)?;
+    writeln!(input, "{}", recover("acknowledge"))?;
+    let paused = next();
+    assert_eq!(paused["kind"], "paused");
+    assert_eq!(paused["data"]["incomplete"], true);
+    fs::remove_file(large)?;
+    writeln!(input, "{}", recover("recheck"))?;
+    assert_eq!(next()["data"]["incomplete"], false);
+    writeln!(input, "{}", recover("remove"))?;
+    let ready = next();
+    assert_eq!(ready["kind"], "ready");
+    assert_eq!(ready["data"]["expired"], true);
+    writeln!(input, "{}", send(None))?;
+    assert_eq!(next()["kind"], "rejected");
+    fs::write(home.join("switched"), "")?;
+    writeln!(input, "{}", send(Some(stopped)))?;
+    assert_eq!(next()["kind"], "accepted");
+    let refused = next();
+    assert_eq!(refused["kind"], "failed");
+    assert!(
+        refused["data"]["reason"]
+            .as_str()
+            .expect("account refusal reason")
+            .contains("account or workspace changed")
+    );
+    assert_eq!(fs::read(home.join("calls"))?, calls);
+    fs::remove_file(home.join("switched"))?;
+    writeln!(input, "{}", send(Some(stopped + 1)))?;
+    assert_eq!(next()["kind"], "accepted");
+    assert_eq!(next()["kind"], "complete");
+    fs::write(home.join("hold"), "")?;
     for text in ["Hold this edit", "Do not start this one"] {
         writeln!(input, "{}", json!({"op":"send","task":task,"text":text}))?;
         assert_eq!(next()["kind"], "accepted");
     }
-    let running = home.join("running");
-    for _ in 0..500 {
-        if running.exists() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    wait_for_writer();
     drop(input);
     assert!(child.wait()?.success());
     let pids = fs::read_to_string(running)?;

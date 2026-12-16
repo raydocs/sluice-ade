@@ -13,6 +13,7 @@ enum Request {
         task: String,
         text: String,
         image: Option<String>,
+        after_failure: Option<u64>,
         #[serde(default)]
         save: bool,
     },
@@ -40,6 +41,7 @@ enum Request {
 enum Recovery {
     Acknowledge,
     Accept,
+    Recheck,
     Remove,
     Resume,
 }
@@ -50,8 +52,14 @@ fn recovery(journal: &Journal) -> serde_json::Value {
     let text = first
         .map(|v| v.1.as_str())
         .filter(|text| super::session::retainable(text) && !journal.needs_reference());
+    let version = if !interrupted && first.is_some() {
+        journal.changed_version()
+    } else {
+        None
+    };
+    let incomplete = version.as_deref() == Some(super::session::INCOMPLETE);
     json!({"interrupted":interrupted,"review":journal.pending_review(),"count":waiting.len(),
-        "version":if !interrupted && first.is_some() { journal.changed_version() } else { None },
+        "version":version.filter(|_| !incomplete),"incomplete":incomplete,
         "waiting":first.map(|v|v.0),"text":text.map(safe_text),"expired":journal.needs_reference()})
 }
 
@@ -101,9 +109,13 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
             )),
         );
     }
-    let mut app = App::new(Theme::new(Style::new(false), None), super::MODEL.into(), None, vec![]);
-    app.wishes = true;
-    app.restore_wishes(journal.clone(), 100);
+    let restore = || {
+        let mut app = App::new(Theme::new(Style::new(false), None), super::MODEL.into(), None, vec![]);
+        app.wishes = true;
+        app.restore_wishes(journal.clone(), 100);
+        app
+    };
+    let mut app = restore();
     let mut queue = Queue::default();
     queue.journal = Some(journal.clone());
     let (tx, rx) = mpsc::sync_channel(1);
@@ -119,7 +131,8 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
     std::thread::spawn(move || input(tx));
     let mut reference = None;
     let mut paused = interrupted || !waiting.is_empty();
-    let mut failed = false;
+    let mut failed = None;
+    let mut stopping = false;
     emit(if paused { "paused" } else { "ready" }, active, recovery(&journal))?;
     loop {
         let (wave, event) = match rx.recv() {
@@ -128,7 +141,7 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                 wave,
                 id: receipt,
                 page,
-            })) if id == task && wave == active && (failed || !app.running()) => {
+            })) if id == task && wave == active && !app.running() => {
                 let output = journal
                     .control(&format!("/evidence {receipt} {page}"))
                     .map_err(|e| e.to_string())?;
@@ -145,19 +158,20 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                 action,
                 waiting,
                 version,
-            })) if id == task && wave == active && paused && !failed && !app.running() => {
+            })) if id == task && wave == active && paused && !app.running() => {
                 let (_, _, items, unknown) = journal.restore();
                 let first = items.first();
                 if first.map(|item| item.0) != waiting {
                     continue;
                 }
                 match (action, first) {
+                    (Recovery::Recheck, Some(_)) if !unknown => {}
                     (Recovery::Accept, Some(_)) if !unknown => {
                         let Some(version) = version else { continue };
-                        if journal.changed_version().as_ref() == Some(&version) {
-                            journal
-                                .control(&format!("/accept {wave} {version}"))
-                                .map_err(|e| e.to_string())?;
+                        if let Err(error) = journal.control(&format!("/accept {wave} {version}"))
+                            && error.kind() != io::ErrorKind::InvalidInput
+                        {
+                            return Err(error.to_string());
                         }
                     }
                     (Recovery::Acknowledge, _) if unknown => {
@@ -172,6 +186,12 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                         if !unknown && !journal.needs_reference() && super::session::retainable(text) =>
                     {
                         let Some(command) = app.resume_desktop_wish() else {
+                            let state = recovery(&journal);
+                            if state["incomplete"] == true || state["version"].is_string() {
+                                app = restore();
+                                emit("paused", active, state)?;
+                                continue;
+                            }
                             return emit(
                                 "blocked",
                                 active + 1,
@@ -179,6 +199,7 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                             );
                         };
                         paused = items.len() > 1;
+                        failed = None;
                         active += 1;
                         emit("resumed", active, json!({"text":safe_text(text),"remaining":paused}))?;
                         queue.handle(command, &ctx.cwd, &events);
@@ -192,7 +213,11 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                 emit(if paused { "paused" } else { "ready" }, active, state)?;
                 continue;
             }
-            Ok(Message::Request(Request::Send { task: id, .. })) if id == task && paused => {
+            Ok(Message::Request(Request::Send {
+                task: id,
+                after_failure,
+                ..
+            })) if id == task && (paused || stopping || after_failure != failed) => {
                 emit(
                     "rejected",
                     active,
@@ -205,6 +230,7 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                 text,
                 image,
                 save,
+                ..
             })) if id == task && !paused => {
                 let text = text.trim();
                 if text.is_empty()
@@ -240,6 +266,7 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                         continue;
                     }
                 };
+                failed = None;
                 if attached {
                     reference = Some(wave);
                 } else if text == "/new" {
@@ -257,6 +284,7 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                 continue;
             }
             Ok(Message::Request(Request::Stop { task: id, wave })) if id == task && wave == active && app.running() => {
+                stopping = true;
                 queue.handle(Command::Stop, &ctx.cwd, &events);
                 continue;
             }
@@ -286,19 +314,28 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                 )?;
             }
             TurnEvent::Done(Err(error)) => {
+                // Never let App::event dispatch a queued writer after a failed wave.
+                app = restore();
+                stopping = false;
+                reference = None;
+                failed = Some(wave);
+                let state = recovery(&journal);
+                paused = state["interrupted"] == true || state["count"] != 0;
                 emit(
                     "failed",
                     wave,
-                    json!({"reason":safe_text(&error.message),"receipts":journal.receipts()}),
+                    json!({"reason":safe_text(&error.message),"receipts":journal.receipts(),"recovery":state}),
                 )?;
-                failed = true;
-                // Keep this pipe read-only until closed so the user can inspect failure evidence.
-                paused = true;
                 continue;
             }
             _ => continue,
         }
-        if let Some(command @ Command::Send { turn, .. }) = app.event(wave, event, 100, 0) {
+        if std::mem::take(&mut stopping) && !journal.restore().2.is_empty() {
+            app = restore();
+            paused = true;
+            reference = None;
+            emit("paused", active, recovery(&journal))?;
+        } else if let Some(command @ Command::Send { turn, .. }) = app.event(wave, event, 100, 0) {
             active = turn;
             emit("started", turn, json!(null))?;
             queue.handle(command, &ctx.cwd, &events);
@@ -317,7 +354,8 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
 #[test]
 fn recovery_requires_consent_per_item_and_starts_only_one_writer() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
-    let config = dir.path().join("config.json");
+    let home = tempfile::tempdir()?;
+    let config = home.path().join("config.json");
     let tracked = dir.path().join("tracked");
     std::fs::write(&tracked, "initial")?;
     for args in [
@@ -341,8 +379,11 @@ fn recovery_requires_consent_per_item_and_starts_only_one_writer() -> io::Result
                 .success()
         );
     }
+    let untracked = dir.path().join("new component");
+    std::fs::create_dir(&untracked)?;
+    let file = untracked.join("view.txt");
+    std::fs::write(&file, "before")?;
     let journal = Journal::open(&config, dir.path())?;
-    journal.progress("done", true, true)?;
     let app = |journal: Journal| {
         let mut app = App::new(Theme::new(Style::new(false), None), super::MODEL.into(), None, vec![]);
         app.wishes = true;
@@ -362,10 +403,15 @@ fn recovery_requires_consent_per_item_and_starts_only_one_writer() -> io::Result
     }
     drop(original);
     drop(journal);
-    std::fs::write(&tracked, "partial")?;
+    std::fs::write(&file, "edited")?;
     let journal = Journal::open(&config, dir.path())?;
     assert_eq!(recovery(&journal)["interrupted"], true);
     journal.control("/resolve 1")?;
+    assert!(
+        recovery(&journal)["version"].is_string(),
+        "same-length untracked edit must block recovery"
+    );
+    assert!(app(journal.clone()).resume_desktop_wish().is_none());
     let accept = || {
         format!(
             "/accept 1 {}",
@@ -375,6 +421,24 @@ fn recovery_requires_consent_per_item_and_starts_only_one_writer() -> io::Result
         )
     };
     let stale = accept();
+    let large = untracked.join("large");
+    std::fs::File::create(&large)?.set_len((256 << 20) + 1)?;
+    assert_eq!(recovery(&journal)["incomplete"], true);
+    assert!(recovery(&journal)["version"].is_null());
+    assert!(journal.control(&stale).is_err());
+    assert!(journal.changed_since_write());
+    assert!(app(journal.clone()).resume_desktop_wish().is_none());
+    std::fs::remove_file(large)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&untracked, std::fs::Permissions::from_mode(0o000))?;
+        if std::fs::read_dir(&untracked).is_err() {
+            assert_eq!(recovery(&journal)["incomplete"], true);
+        }
+        std::fs::set_permissions(&untracked, std::fs::Permissions::from_mode(0o700))?;
+    }
+    assert_eq!(recovery(&journal)["incomplete"], false);
     std::fs::write(&tracked, "new edits")?;
     assert!(journal.control(&stale).is_err());
     journal.control(&accept())?;

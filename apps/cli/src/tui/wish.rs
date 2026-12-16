@@ -244,6 +244,16 @@ struct ContextSnapshot {
     report: OnceLock<documents::Report>,
 }
 
+impl ContextSnapshot {
+    fn forget_request(&mut self) {
+        if let Some(task) = &mut self.task {
+            task.forget_request();
+        } else {
+            *self = Self::default();
+        }
+    }
+}
+
 impl Queue {
     pub fn handle(&mut self, command: Command, cwd: &Path, events: &Sender<(u64, TurnEvent)>) {
         let events = events.clone();
@@ -251,6 +261,7 @@ impl Queue {
             Command::Send {
                 turn, prompt, images, ..
             } => {
+                let stopped_before = self.stop.is_none();
                 let (stop, stopped) = oneshot::channel();
                 self.stop = Some(stop);
                 let analyze = self.analyze;
@@ -262,6 +273,10 @@ impl Queue {
                     .take()
                     .and_then(|mut rx| rx.try_recv().ok())
                     .unwrap_or_default();
+                // A successful result may have crossed Stop in the event queue.
+                if stopped_before {
+                    context.forget_request();
+                }
                 let (save, completed) = oneshot::channel();
                 self.completed = Some(completed);
                 let plain = !prompt.trim_start().starts_with('/');
@@ -343,10 +358,13 @@ impl Queue {
                             if analyze {
                                 context.previous = prompt.chars().take(2000).collect();
                             }
-                            let _ = save.send(context);
                             json!({"content":safe_text(&answer), "model":model,"reference":reference})
                         })
                         .map_err(|msg| CliError::new(format!("Wave {turn}: {}", safe_text(&msg))));
+                    if result.is_err() {
+                        context.forget_request();
+                    }
+                    let _ = save.send(context);
                     let _ = events.send((turn, TurnEvent::Done(result)));
                 }));
             }
@@ -363,7 +381,6 @@ impl Queue {
                 });
             }
             Command::Stop => {
-                self.completed = None;
                 if let Some(stop) = self.stop.take() {
                     let _ = stop.send(());
                 }
