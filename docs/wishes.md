@@ -15,6 +15,32 @@ Use `/plans` to check all four logins without sending a wish. This does not test
 Esc stops the current wave. Ctrl+D exits when idle.
 Existing chat and agent commands keep their own routing and tools.
 
+## Batch related tools for one coding wave
+
+Enter `/batch Find the retry policy, fix its limit and run its tests` in the Wish composer.
+From a trusted checkout, run `sluice wish '/batch Find the retry policy, fix its limit and run its tests'`.
+Omit `/batch` for small edits. Extra tool descriptions cost context even if the model only makes direct calls.
+Keep images, documents, consultations and `/swarm` on their usual paths. Do not combine them with `/batch`.
+
+Use a ChatGPT login and an official Codex CLI with experimental Code Mode and its separate host.
+Wish checks local feature support first. It requests the standalone host and disables the in-process fallback.
+Codex can still choose direct tools. A model support warning means the model does not advertise Code Mode.
+The model can combine searches, filter matches, read selected files and extract test results in one isolated cell.
+Use `store` and `load` inside that turn for unchanged results. The independent reviewer gets a separate read-only process.
+Codex checks nested tools under the same permissions as direct calls. Noninteractive approval requests fail closed.
+Wish checks test command events and exit codes, not a cell's summary alone.
+
+After the wave, enter `/evidence` in the same composer. Enter `/evidence 2` or `/evidence 2 3` for page three.
+Output can contain sensitive text. Wish keeps the latest 16 command receipts in memory until the next wave or exit.
+Each holds up to 512 command characters and 64 KiB of Codex output. Codex can truncate output earlier.
+One-shot commands exit immediately. Neither `/persist on` nor session recovery saves these receipts.
+
+Each Codex run has a 16 MiB event budget. The wave deadline is 30 minutes.
+The initial tools use a 2,048-token output setting. This does not limit the total model spend.
+After a conclusive review failure, one direct repair reuses the writer's report and review evidence. A fresh reviewer checks it.
+If the writer stops with an uncertain outcome, inspect `/status` and your files before resolving it.
+If only review stopped, use `/verify`. Wish never resumes a cell or replays an uncertain writer automatically.
+
 ## Recover a local coding session
 
 Open Sluice Wish in the same folder. From elsewhere, run `sluice wish --sessions` and `sluice wish --resume ID`.

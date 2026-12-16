@@ -269,8 +269,23 @@ fn wish_requires_chatgpt_and_rechecks_the_repair() -> std::io::Result<()> {
 set -eu
 test -z "${OPENAI_API_KEY:-}${SLUICE_API_KEY:-}${NEXUS_API_KEY:-}"
 if test "$1" = login; then echo "Logged in using $LOGIN" >&2; exit 0; fi
+if test "$1" = features; then
+    echo 'code_mode under development true'
+    if test "$LOGIN" != old; then echo 'code_mode_host stable true'; fi
+    exit 0
+fi
 case "$*" in *'forced_login_method="chatgpt"'*) ;; *) exit 2;; esac
 cat > request
+case "$*" in
+  *'--enable code_mode'*'disable_in_process_fallback=true'*--ephemeral*)
+    grep -q 'native exec cell' request
+    echo batch >> modes
+    if test -f interrupt; then
+      echo once >> edits
+      echo '{"type":"turn.failed"}'; exit 1
+    fi;;
+  *) echo direct >> modes;;
+esac
 case "$*" in
   *workspace-write*)
     echo write >> calls
@@ -327,6 +342,25 @@ echo '{"type":"turn.completed"}'
     let reviewer = fs::read_to_string(cwd.join("request"))?;
     assert!(writer.contains("Recheck rounding") && !writer.contains("regression risk"));
     assert!(reviewer.contains("regression risk: node --test exit 1") && !reviewer.contains("Recheck rounding"));
+    assert!(!fs::read_to_string(cwd.join("modes"))?.contains("batch"));
+    fs::remove_file(cwd.join("modes"))?;
+    fs::remove_file(cwd.join("review-started"))?;
+    let batch = "/batch Fix rounding in sum.js";
+    assert!(!run("ChatGPT", "/batch")?.status.success());
+    assert!(!run("ChatGPT", "/batch /consult test")?.status.success());
+    assert!(String::from_utf8_lossy(&run("old", batch)?.stderr).contains("Code Mode unavailable"));
+    assert!(!run("an API key", batch)?.status.success());
+    assert!(!cwd.join("modes").exists());
+    let result = run("ChatGPT", batch)?;
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert_eq!(fs::read_to_string(cwd.join("modes"))?, "batch\nbatch\ndirect\ndirect\n");
+    assert!(fs::read_to_string(cwd.join("writer"))?.contains("Changed sum.js"));
+    assert!(String::from_utf8_lossy(&run("ChatGPT", "/evidence")?.stdout).contains("No batch evidence"));
+    fs::write(cwd.join("interrupt"), "")?;
+    assert!(String::from_utf8_lossy(&run("ChatGPT", batch)?.stderr).contains("Outcome unknown"));
+    assert!(!run("ChatGPT", batch)?.status.success());
+    assert!(!run("ChatGPT", "/resume")?.status.success());
+    assert_eq!(fs::read_to_string(cwd.join("edits"))?, "once\n");
     Ok(())
 }
 

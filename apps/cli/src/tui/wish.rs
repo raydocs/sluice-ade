@@ -2,6 +2,7 @@
 
 mod codex;
 mod documents;
+mod evidence;
 mod memory;
 pub(super) mod session;
 
@@ -22,7 +23,7 @@ use crate::error::CliError;
 use crate::safe_text::safe_text;
 
 pub(super) const MODEL: &str = "Codex";
-const HELP: &str = "sluice wish [--analyze] [--file PATH]... [\"request\"]\nsluice wish --sessions | --resume ID\n/status · /resolve N · /resume · /verify EXPECTED RESULT for review only\n/persist on enables official Codex history · /chat QUESTION for read-only chat · /continue NEW REQUEST for coding\nWithout a request, open the composer. PDF, TXT, MD and CSV stay local by default. Otherwise Codex can edit your project. --analyze sends text and images to ChatGPT for read-only analysis without web search.";
+const HELP: &str = "sluice wish [--analyze] [--file PATH]... [\"request\"]\nsluice wish --sessions | --resume ID\n/batch REQUEST for experimental Codex Code Mode · /evidence [N [page]] in the same composer\n/status · /resolve N · /resume · /verify EXPECTED RESULT for review only\n/persist on enables official Codex history · /chat QUESTION for read-only chat · /continue NEW REQUEST for coding\nWithout a request, open the composer. PDF, TXT, MD and CSV stay local by default. Otherwise Codex can edit your project. --analyze sends text and images to ChatGPT for read-only analysis without web search.";
 
 pub(crate) fn run(args: &[String], ctx: &Context) -> i32 {
     if args == ["--help"] {
@@ -361,7 +362,7 @@ fn execute(
         Some("/continue" | "/verify" | "/chat") if analyze || !files.is_empty() || journal.is_none() => {
             return Err("Use /chat, /continue or /verify in a persistent coding session without attachments.".into());
         }
-        Some("/memory" | "/use" | "/ask") if analyze || !files.is_empty() => {
+        Some("/memory" | "/use" | "/ask" | "/batch") if analyze || !files.is_empty() => {
             return Err("Use this command in a coding session without attachments. Nothing sent.".into());
         }
         Some("/memory") => return memory::local(cwd, prompt).map_err(|e| e.to_string()),
@@ -373,7 +374,7 @@ fn execute(
             ));
             recalled.as_str()
         }
-        Some("/drop" | "/next" | "/btw" | "/persist" | "/resume" | "/resolve" | "/status") => {
+        Some("/drop" | "/next" | "/btw" | "/persist" | "/resume" | "/resolve" | "/status" | "/evidence") => {
             return Err("Use this command in the coding composer without attachments. Nothing sent.".into());
         }
         Some("/plans") if prompt != "/plans" || analyze || !files.is_empty() => {
