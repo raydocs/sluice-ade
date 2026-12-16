@@ -633,6 +633,13 @@ fn first_connection_keeps_a_rejected_start_in_its_original_project(cx: &mut Test
         assert_eq!(workspace.composer.text.read(cx).value().as_str(), both);
         assert_eq!(workspace.failed_provider_draft(), Some("The server no longer exists."));
         assert!(workspace.start_blocked(cx));
+        workspace.code_form.take_agent(SessionAgent::Opencode);
+        workspace.show_first_connection(Page::Subscriptions, window, cx);
+        workspace.choose_connection(ProviderKind::CliSubscription, window, cx);
+        assert!(workspace.failed_provider_draft().is_none());
+        assert!(!workspace.code_form.needs_local_provider());
+        assert!(workspace.code_form.provider.is_none());
+        assert_eq!(workspace.composer.text.read(cx).value().as_str(), both);
     });
 }
 

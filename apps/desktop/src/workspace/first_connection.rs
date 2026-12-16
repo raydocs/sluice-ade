@@ -225,7 +225,11 @@ impl Workspace {
         match kind {
             ProviderKind::CliSubscription => {
                 self.clear_first_provider(cx);
+                self.clear_failed_provider_draft();
                 self.code_form.provider = None;
+                if self.code_form.needs_local_provider() {
+                    self.code_form.take_agent(nexus_workbench::event::SessionAgent::Claude);
+                }
                 self.code_form.api_once = false;
                 self.code_form.via = None;
                 self.record_first_local_turn();

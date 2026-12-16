@@ -105,6 +105,9 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                     Ok(value) => value,
                     Err(error) => {
                         emit("rejected", active, json!(error))?;
+                        if app.quit {
+                            return Ok(());
+                        }
                         continue;
                     }
                 };
@@ -164,6 +167,31 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
             active = turn;
             emit("started", turn, json!(null))?;
             queue.handle(command, &ctx.cwd, &events);
+        } else if app.quit {
+            return emit(
+                "blocked",
+                wave + 1,
+                json!("Cannot checkpoint the next wish. Check sluice wish /status before retrying."),
+            );
         }
     }
+}
+
+#[test]
+fn queued_wish_cannot_start_after_losing_the_checkpoint_directory() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let journal = Journal::open(&dir.path().join("config.json"), dir.path())?;
+    let mut app = App::new(Theme::new(Style::new(false), None), super::MODEL.into(), None, vec![]);
+    app.wishes = true;
+    app.restore_wishes(journal.clone(), 100);
+    let (wave, _) = app.desktop_wish("First".into(), None).map_err(io::Error::other)?;
+    let (_, next) = app.desktop_wish("Second".into(), None).map_err(io::Error::other)?;
+    assert!(next.is_none());
+    journal.progress("done", true, false)?;
+    std::fs::rename(dir.path().join("agent-sessions"), dir.path().join("unavailable"))?;
+    let done = TurnEvent::Done(Ok(json!({"content":"done","model":super::MODEL})));
+    assert!(app.event(wave, done, 100, 0).is_none());
+    assert!(app.quit);
+    assert_eq!(journal.restore().2.len(), 1);
+    Ok(())
 }

@@ -151,7 +151,7 @@ impl Wish {
             render,
         } = event;
         let message = || data.as_str().unwrap_or_default().to_string();
-        if kind == "blocked" && self.task.is_none() {
+        if kind == "blocked" && (self.task.is_none() || self.task.as_ref() == Some(&task) && wave > self.finished) {
             self.disconnect(message());
             return;
         }
