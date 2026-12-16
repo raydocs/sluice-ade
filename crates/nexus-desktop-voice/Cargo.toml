@@ -27,7 +27,7 @@ tokio = { version = "=1.53.3", features = ["rt-multi-thread", "sync", "time", "p
 futures = "=0.3.34"
 chrono = { version = "=0.4.45", default-features = false, features = ["clock", "std"] }
 # The Gateway's voice streams over a WebSocket (`gateway_voice.rs`).
-tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
 base64 = "=0.22.1"
 log = { version = "=0.4.35", features = ["std"] }
 regex = "=1.13.1"
