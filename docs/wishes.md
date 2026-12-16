@@ -146,6 +146,7 @@ Run `sluice wish --analyze` to keep that mode for the entire session.
 This mode sends requests, extracted text, source names and attached images to ChatGPT, including on follow-ups.
 Keep private material offline unless you have permission to share it.
 The CLI rejects extracted text above 120,000 bytes. It disables web search and runs Codex in a temporary directory.
+After that limit check, each analysis and review can share identical text across sources. Each source keeps its citation number.
 It checks each quotation against the extracted source. A separate Codex process reviews the findings.
 The CLI allows one correction before it rejects an unsupported answer. Check the original scans for OCR errors.
 

@@ -65,11 +65,19 @@ pub(in crate::tui::wish) async fn analyze(
     if report.sources.iter().map(|(_, text)| text.len()).sum::<usize>() > 120_000 {
         return Err("Extracted text exceeds 120 KB. Select fewer pages. Nothing sent.".into());
     }
+    let mut first = std::collections::HashMap::new();
     let sources: Vec<_> = report
         .sources
         .iter()
         .enumerate()
-        .map(|(id, (name, text))| json!({"id":id,"name":name,"text":text}))
+        .map(|(id, (name, text))| {
+            let original = *first.entry(text.as_str()).or_insert(id);
+            if original == id || text.len() < 16 {
+                json!({"id":id,"name":name,"text":text})
+            } else {
+                json!({"id":id,"name":name,"same_text_as_source":original})
+            }
+        })
         .collect();
     let input = json!({"request":request,"sources":sources,"unreadable":report.warnings});
     let mut feedback = String::new();
