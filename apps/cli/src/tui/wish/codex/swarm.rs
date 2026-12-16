@@ -183,14 +183,14 @@ pub(super) async fn wave(
     }
     patch(&combined.path, &head, &file)?;
     note("Independent review · combined changes".into());
-    let evidence = match super::review(bin, &combined.path, prompt, files).await?.0 {
+    let evidence = match super::review(bin, &combined.path, prompt, files, None).await?.0 {
         Ok(text) => text,
         Err(reason) => {
             super::implement(bin, &combined.path, prompt, files, note, reason, None).await?;
             patch(&combined.path, &head, &file)?;
             let clean = Tree::checkout(cwd, dir.path().join("recheck"), &head)?;
             git(&clean.path, &["apply", "--index", &file.to_string_lossy()])?;
-            super::review(bin, &clean.path, prompt, files).await?.0?
+            super::review(bin, &clean.path, prompt, files, None).await?.0?
         }
     };
     if base(cwd)? != head {

@@ -54,6 +54,7 @@ impl Review {
 struct FileState {
     checkpoint: Option<(File, PathBuf)>,
     data: State,
+    evidence: super::evidence::Trace,
 }
 
 #[derive(Clone)]
@@ -157,7 +158,7 @@ fn artifact(folder: &Path) -> Option<String> {
 pub(in crate::tui) fn is_control(text: &str) -> bool {
     matches!(
         text.split_whitespace().next(),
-        Some("/status" | "/resolve" | "/persist")
+        Some("/status" | "/resolve" | "/persist" | "/evidence")
     )
 }
 
@@ -254,6 +255,7 @@ impl Journal {
     pub fn in_memory(folder: &Path) -> Self {
         Self(Arc::new(Mutex::new(FileState {
             checkpoint: None,
+            evidence: Default::default(),
             data: State {
                 id: sessions::new_id(),
                 folder: folder.to_owned(),
@@ -321,6 +323,7 @@ impl Journal {
         Ok(Self(Arc::new(Mutex::new(FileState {
             checkpoint: Some((lock, path)),
             data,
+            evidence: Default::default(),
         }))))
     }
 
@@ -402,7 +405,14 @@ impl Journal {
         lines.join("\n")
     }
 
+    pub(super) fn record(&self, stage: &str, item: &Value) {
+        self.0.lock().expect("checkpoint").evidence.record(stage, item);
+    }
+
     pub fn control(&self, text: &str) -> io::Result<String> {
+        if text.split_whitespace().next() == Some("/evidence") {
+            return Ok(self.0.lock().expect("checkpoint").evidence.show(text));
+        }
         let (wave, serial, mut waiting, active) = self.restore();
         match text {
             "/status" => return Ok(self.status()),
@@ -451,6 +461,9 @@ impl Journal {
     }
 
     pub fn update(&self, serial: u64, waiting: &[Waiting], private: bool, start: Option<u64>) -> io::Result<()> {
+        if start.is_some() {
+            self.0.lock().expect("checkpoint").evidence = Default::default();
+        }
         self.edit(|s| {
             s.serial = serial;
             s.waiting = waiting
