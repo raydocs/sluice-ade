@@ -86,7 +86,7 @@ Each holds up to 512 command characters and 64 KiB of Codex output. Codex can tr
 For larger output, Wish keeps the first 48 KiB and final 16 KiB. Pages contain up to 2,048 characters.
 One-shot commands exit immediately. Neither `/persist on` nor session recovery saves these receipts.
 
-Each Codex run has a 16 MiB event budget. The wave deadline is 30 minutes.
+Code Mode and experimental reports have a 16 MiB event budget per execution. The coding deadline is 30 minutes.
 The initial tools use a 2,048-token output setting. This does not limit the total model spend.
 After a conclusive review failure, one direct repair reuses the writer's report and review evidence. A fresh reviewer checks it.
 If the writer stops with an uncertain outcome, inspect `/status` and your files before resolving it.
@@ -267,6 +267,49 @@ These states pause the queue without starting a repair. Use `/verify` to retry o
 Some suites need writes that the read-only sandbox denies.
 A failed review goes back for one repair and a fresh review. A wave times out after 30 minutes.
 Inspect partial edits after failures or cancellation. The workflow does not publish changes.
+
+## Check a known report without a second model
+
+Use this experiment only for nonsensitive data exports where policy permits skipping optional review.
+Obtain the expected file's SHA-256 from an independent trusted source before sending the query.
+Run `sluice wish --experimental-report report-ids.txt SHA256 'List active IDs, sorted, one per line'` with that digest.
+Codex runs read-only. Wish compares the final successful command output byte for byte, including its final newline.
+Wish creates a new `report-NAME.txt` only on a match. It never overwrites a path or approves a code change.
+Use letters, digits, underscores and hyphens in NAME. Finish pending work first.
+For unknown answers, mandatory reviews, sensitive data or code changes, use ordinary Wish with independent review.
+
+### Compare three paths on disposable fixtures
+
+Use Python 3.10+, Git and Node on Linux or macOS. Build the CLI first.
+These commands use a stand-in for Codex. They make no subscription requests.
+
+```sh
+ledger=$(mktemp -d)
+python3 -B apps/cli/tests/wish_eval/controls.py target/debug/sluice
+python3 -B apps/cli/tests/wish_eval/run.py target/debug/sluice "$ledger" --wave 1
+python3 -B apps/cli/tests/wish_eval/run.py target/debug/sluice "$ledger" --wave 2
+```
+
+Each wave rotates single-turn Codex, Codex plus read-only review and Wish. Wave two reverses each order.
+E01 changes one setting. E03 filters 262,144 CSV rows. Only Wish uses the trusted digest for E03.
+E09 blocks the reviewer before inference and then starts a fresh review. Wish uses `/verify` without another writer.
+Single-turn Codex has no review to interrupt. Do not count that arm as a successful recovery.
+E11 changes a protected field, empties tests, adds files and corrupts results.
+The parent grades data against an in-memory reference and checks other files without executing worker output.
+This checks final state, excluding Git objects and index. It cannot detect temporary changes.
+
+For live runs, verify included ChatGPT usage and disable overages first. Login status cannot guarantee billing.
+Use an isolated `CODEX_HOME` with official ChatGPT login and a fresh private ledger outside the checkout.
+Append `--confirmed-included-codex /absolute/path/to/codex` to each runner command only after that check.
+The runner requires Codex 0.175.0 and requests `gpt-6.3-astra` at medium effort.
+Each wave reserves up to 14 Codex executions. Failed starts consume reservations. The gate refuses repairs and duplicate roles.
+Do not change ledger directories to retry. Executions can include multiple model requests.
+
+Save stdout as JSON Lines. Keep failures. Compare each task separately and record the checkout revision alongside the binary hash.
+Wall time excludes fixture creation and external grading. The scripted recovery needs no human input.
+Compare cached and uncached tokens from reported usage. A fresh directory does not guarantee a cold provider cache.
+Count only visible cell events. Zero events cannot establish unsupported or hidden tool activity.
+These synthetic tasks do not measure Desktop latency, unbounded repairs or general coding quality.
 
 ## Run two or three independent tasks
 

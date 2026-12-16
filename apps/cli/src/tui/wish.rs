@@ -29,6 +29,9 @@ const HELP: &str = "sluice wish [--analyze] [--file PATH]... [\"request\"]\nslui
 pub(crate) fn run(args: &[String], ctx: &Context) -> i32 {
     if args == ["--help"] {
         ctx.io.out(HELP);
+        ctx.io.out(
+            "--experimental-report report-NAME.txt SHA256 QUERY · new data report only, checked against a trusted digest",
+        );
         return 0;
     }
     match launch(args, ctx) {
@@ -120,6 +123,17 @@ fn once(
     analyze: bool,
     journal: Option<&Journal>,
 ) -> Result<String, String> {
+    if let [flag, name, digest, query] = args
+        && flag == "--experimental-report"
+        && !analyze
+    {
+        let journal = journal.ok_or("Reports require a local checkpoint lock.")?;
+        let (_, _, waiting, active) = journal.restore();
+        if active || !waiting.is_empty() || journal.needs_reference() {
+            return Err(journal.status());
+        }
+        return codex::report(cwd, name, digest, query);
+    }
     let mut files = Vec::new();
     while let [flag, path, rest @ ..] = args
         && flag == "--file"
