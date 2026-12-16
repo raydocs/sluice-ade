@@ -17,10 +17,12 @@ use super::{
 mod analysis;
 mod batch;
 mod consult;
+mod report;
 mod swarm;
 mod visual;
 pub(in crate::tui::wish) use analysis::analyze;
 pub(in crate::tui::wish) use consult::ask;
+pub(super) use report::report;
 pub(super) use visual::{Task, Vision};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -28,6 +30,7 @@ enum Role {
     Writer,
     Reviewer,
     Analyst,
+    Report,
 }
 
 struct Run {
@@ -756,6 +759,9 @@ async fn run_with_history(
         }
         cmd.args(["--model", id]);
     }
+    if role == Role::Report {
+        cmd.args(["-c", "web_search=\"disabled\"", "-c", "features.apps=false"]);
+    }
     if role == Role::Analyst {
         cmd.args([
             "--skip-git-repo-check",
@@ -812,8 +818,9 @@ async fn run_with_history(
         .await
         .map_err(|e| e.to_string())?;
     let stdout = child.stdout.take().ok_or("Missing Codex output")?;
-    let mut lines = BufReader::new(stdout.take(if batch.is_some() { 16 * 1024 * 1024 } else { u64::MAX })).lines();
+    let mut lines = BufReader::new(stdout.take(16 * 1024 * 1024)).lines();
     let mut message = String::new();
+    let mut report = None;
     let mut checks = Checks::default();
     let mut complete = false;
     let mut diagnostic = None;
@@ -872,6 +879,11 @@ async fn run_with_history(
                 message = item["text"].as_str().unwrap_or_default().chars().take(4000).collect()
             }
             (Some("item.completed"), Some("command_execution")) if role == Role::Reviewer => checks.record(item),
+            (Some("item.completed"), Some("command_execution")) if role == Role::Report => {
+                report = (item["exit_code"] == 0)
+                    .then(|| item["aggregated_output"].as_str().map(str::to_owned))
+                    .flatten();
+            }
             (Some("item.started" | "item.completed"), Some(kind))
                 if role == Role::Analyst && !matches!(kind, "agent_message" | "reasoning" | "todo_list") =>
             {
@@ -881,7 +893,7 @@ async fn run_with_history(
         }
     }
     if lines.get_ref().get_ref().limit() == 0 {
-        return Err("Code Mode event limit reached. Inspect edits before continuing.".into());
+        return Err("Codex event limit reached. Inspect edits before continuing.".into());
     }
     let status = child.wait().await.map_err(|e| e.to_string())?;
     run.pid = None;
@@ -890,6 +902,9 @@ async fn run_with_history(
         return Err(format!("Codex {status}: {reason}"));
     }
     super::session::terminal();
+    if role == Role::Report {
+        message = report.ok_or("No successful final report command. Nothing saved.")?;
+    }
     Ok((message, checks))
 }
 
