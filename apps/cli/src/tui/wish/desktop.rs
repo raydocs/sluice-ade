@@ -432,7 +432,7 @@ fn recovery_requires_consent_per_item_and_starts_only_one_writer() -> io::Result
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&untracked, std::fs::Permissions::from_mode(0))?;
+        std::fs::set_permissions(&untracked, std::fs::Permissions::from_mode(0o000))?;
         if std::fs::read_dir(&untracked).is_err() {
             assert_eq!(recovery(&journal)["incomplete"], true);
         }
