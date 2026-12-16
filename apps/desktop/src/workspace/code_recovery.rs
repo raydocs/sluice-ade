@@ -270,6 +270,8 @@ impl Workspace {
                 this.settle_last_place(cx);
                 if again {
                     this.refresh_code_overview(cx);
+                } else {
+                    this.settle_wish(cx);
                 }
                 cx.notify();
             });

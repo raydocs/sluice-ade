@@ -23,6 +23,7 @@ enum Request {
         action: Recovery,
         waiting: Option<u64>,
         version: Option<String>,
+        expected: Option<String>,
     },
     Evidence {
         task: String,
@@ -39,6 +40,7 @@ enum Request {
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Recovery {
+    Verify,
     Acknowledge,
     Accept,
     Recheck,
@@ -47,6 +49,14 @@ enum Recovery {
 }
 
 fn recovery(journal: &Journal) -> serde_json::Value {
+    use super::session::Review;
+    let checks = match journal.review() {
+        Some(Review::NotStarted) => "Independent checks not started",
+        Some(Review::Failed) => "Independent checks ran · review failed",
+        Some(Review::InvalidVerdict) => "Independent checks ran · verdict unknown",
+        Some(Review::MissingTest) => "No independent test recorded",
+        _ => "Independent checks unknown",
+    };
     let (_, _, waiting, interrupted) = journal.restore();
     let first = waiting.first();
     let text = first
@@ -58,7 +68,7 @@ fn recovery(journal: &Journal) -> serde_json::Value {
         None
     };
     let incomplete = version.as_deref() == Some(super::session::INCOMPLETE);
-    json!({"interrupted":interrupted,"review":journal.pending_review(),"count":waiting.len(),
+    json!({"protocol":1,"checks":checks,"interrupted":interrupted,"review":journal.pending_review(),"count":waiting.len(),
         "version":version.filter(|_| !incomplete),"incomplete":incomplete,
         "waiting":first.map(|v|v.0),"text":text.map(safe_text),"expired":journal.needs_reference()})
 }
@@ -158,6 +168,7 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                 action,
                 waiting,
                 version,
+                expected,
             })) if id == task && wave == active && paused && !app.running() => {
                 let (_, _, items, unknown) = journal.restore();
                 let first = items.first();
@@ -165,6 +176,26 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                     continue;
                 }
                 match (action, first) {
+                    (Recovery::Verify, _) if unknown && journal.pending_review() => {
+                        let Some(expected) = expected else { continue };
+                        let Some(command) = app.verify_desktop_wish(&expected) else {
+                            return emit(
+                                "blocked",
+                                active + 1,
+                                json!("Cannot start review. Inspect edits and the checkpoint. Nothing was resent."),
+                            );
+                        };
+                        paused = first.is_some();
+                        failed = None;
+                        active += 1;
+                        emit(
+                            "resumed",
+                            active,
+                            json!({"text":"Independent review only", "remaining":paused}),
+                        )?;
+                        queue.handle(command, &ctx.cwd, &events);
+                        continue;
+                    }
                     (Recovery::Recheck, Some(_)) if !unknown => {}
                     (Recovery::Accept, Some(_)) if !unknown => {
                         let Some(version) = version else { continue };
@@ -349,6 +380,26 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
             emit("paused", active, recovery(&journal))?;
         }
     }
+}
+
+#[test]
+fn review_only_requires_a_completed_writer_and_preserves_waiting_work() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let config = dir.path().join("config.json");
+    let journal = Journal::open(&config, dir.path())?;
+    journal.update(1, &[(1, "later".into(), vec![])], false, Some((1, false)))?;
+    let mut app = App::new(Theme::new(Style::new(false), None), super::MODEL.into(), None, vec![]);
+    app.wishes = true;
+    app.restore_wishes(journal.clone(), 100);
+    assert!(app.verify_desktop_wish("never replay").is_none());
+    journal.writer_completed()?;
+    assert_eq!(recovery(&journal)["checks"], "Independent checks not started");
+    assert!(app.verify_desktop_wish(" ").is_none());
+    assert!(matches!(app.verify_desktop_wish("check spacing"),
+        Some(Command::Send { turn: 2, prompt, images, .. }) if prompt == "/verify check spacing" && images.is_empty()));
+    assert!(app.verify_desktop_wish("duplicate").is_none());
+    assert_eq!(recovery(&journal)["waiting"], 1);
+    Ok(())
 }
 
 #[test]

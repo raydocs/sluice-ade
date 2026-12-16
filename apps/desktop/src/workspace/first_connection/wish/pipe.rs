@@ -5,7 +5,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::sync::{
     Arc,
     mpsc::{SyncSender, sync_channel},
@@ -14,6 +13,7 @@ use std::sync::{
 pub(super) enum Input {
     Send(String, String, Option<Arc<Vec<u8>>>, bool, Option<u64>),
     Recover(String, u64, &'static str, Option<u64>, Option<String>),
+    Verify(String, u64, Option<u64>, String),
     Evidence(String, u64, u64, u64),
     Stop(String, u64),
 }
@@ -33,33 +33,12 @@ pub(super) fn open(path: PathBuf) -> (SyncSender<Input>, mpsc::Receiver<Result<E
     let (mut events, stream) = mpsc::channel(4);
     std::thread::spawn(move || {
         let mut push = |event| futures::executor::block_on(events.send(event)).is_ok();
-        let env = crate::code_run::agent_env();
-        let name = if cfg!(windows) { "sluice.exe" } else { "sluice" };
-        let child = env
-            .get("PATH")
-            .and_then(|dirs| {
-                std::env::split_paths(dirs)
-                    .filter(|p| p.is_absolute())
-                    .map(|p| p.join(name))
-                    .find(|p| p.is_file())
-            })
-            .and_then(|exe| {
-                nexus_workbench::process::command(exe)
-                    .env_clear()
-                    .envs(env)
-                    .current_dir(path)
-                    .args(["wish", "--stdio"])
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::null())
-                    .spawn()
-                    .ok()
-            });
-        let Some(mut child) = child else {
-            push(Err(
-                "Wish unavailable. Install the matching sluice CLI on Desktop’s PATH and reopen Wish.".into(),
-            ));
-            return;
+        let mut child = match super::launch::start(&path) {
+            Ok(child) => child,
+            Err(reason) => {
+                push(Err(reason));
+                return;
+            }
         };
         let mut stdin = child.stdin.take().expect("piped input");
         std::thread::spawn(move || {
@@ -75,6 +54,9 @@ pub(super) fn open(path: PathBuf) -> (SyncSender<Input>, mpsc::Receiver<Result<E
                     Input::Recover(task, wave, action, waiting, version) => {
                         json!({"op":"recover","task":task,"wave":wave,"action":action,"waiting":waiting,"version":version})
                     }
+                    Input::Verify(task, wave, waiting, expected) => {
+                        json!({"op":"recover","task":task,"wave":wave,"action":"verify","waiting":waiting,"expected":expected})
+                    }
                     Input::Evidence(task, wave, id, page) => {
                         json!({"op":"evidence","task":task,"wave":wave,"id":id,"page":page})
                     }
@@ -86,14 +68,31 @@ pub(super) fn open(path: PathBuf) -> (SyncSender<Input>, mpsc::Receiver<Result<E
             }
         });
         let mut stdout = BufReader::new(child.stdout.take().expect("piped output"));
+        let mut connected = false;
+        let mut failure =
+            "The sluice CLI exited before startup. Close other Wish sessions and check sluice wish /status.";
         loop {
             let mut line = vec![];
             if stdout.by_ref().take(8 << 20).read_until(b'\n', &mut line).is_err() || !line.ends_with(b"\n") {
                 break;
             }
             let Ok(mut event) = serde_json::from_slice::<Event>(&line) else {
+                if !connected {
+                    failure = INCOMPATIBLE;
+                }
                 break;
             };
+            if !connected && event.kind != "blocked" {
+                if !matches!(event.kind.as_str(), "ready" | "paused") || event.data["protocol"] != 1 {
+                    failure = INCOMPATIBLE;
+                    break;
+                }
+                connected = true;
+                failure = "Wish disconnected. Independent checks unknown. Reconnect to inspect the checkpoint. Nothing was resent.";
+            }
+            if matches!(event.kind.as_str(), "complete" | "failed" | "paused") {
+                event.data["changes"] = json!(changes(&path));
+            }
             if event.kind == "complete" {
                 event.render = event.data["render"]
                     .take()
@@ -109,12 +108,46 @@ pub(super) fn open(path: PathBuf) -> (SyncSender<Input>, mpsc::Receiver<Result<E
             }
         }
         drop(stdout);
-        push(Err(
-            "Wish disconnected. The write outcome is unknown. Inspect edits, then close and reopen Wish. Nothing was resent.".into(),
-        ));
+        if !connected {
+            let _ = child.kill();
+        }
+        push(Err(if connected {
+            format!("{failure}\n{}", changes(&path))
+        } else {
+            failure.into()
+        }));
         if let Err(error) = child.wait() {
             log::warn!("Wish process: {error}");
         }
     });
     (tx, stream)
+}
+
+const INCOMPATIBLE: &str = "Incompatible sluice CLI. Install the CLI from this Desktop build and reconnect.";
+
+fn changes(path: &std::path::Path) -> String {
+    use nexus_workbench::process::{command, stdout_within};
+    let mut git = command("git");
+    git.current_dir(path).args([
+        "--no-optional-locks",
+        "-c",
+        "core.fsmonitor=false",
+        "status",
+        "--short",
+        "--untracked-files=normal",
+        "--",
+        ".",
+    ]);
+    match stdout_within(git, std::time::Duration::from_secs(2)) {
+        Some((status, text)) if status.success() && text.is_empty() => "No local changes reported by Git".into(),
+        Some((status, text)) if status.success() => {
+            let rows = text
+                .lines()
+                .take(6)
+                .map(|line| line.chars().take(110).collect::<String>())
+                .collect::<Vec<_>>();
+            format!("Current changes · git status (first 6)\n{}", rows.join("\n"))
+        }
+        _ => "Local changes unknown. Check git status in the project.".into(),
+    }
 }

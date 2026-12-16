@@ -1,4 +1,5 @@
 //! Desktop owns a draft and the latest receipt. The CLI owns the project lock and queue.
+mod launch;
 mod pipe;
 mod receipts;
 
@@ -30,7 +31,10 @@ struct Comparison {
 
 pub(in crate::workspace) struct Wish {
     project: String,
+    path: PathBuf,
+    _connection: Task<()>,
     frame: ComposerFrame,
+    expected: Entity<InputState>,
     _subscription: Subscription,
     input: SyncSender<Input>,
     task: Option<String>,
@@ -46,6 +50,7 @@ pub(in crate::workspace) struct Wish {
     prompt: String,
     status: String,
     summary: String,
+    diff: Option<(String, Task<()>)>,
     details: String,
     expanded: bool,
     recovery: Option<serde_json::Value>,
@@ -72,31 +77,14 @@ impl Wish {
             }
         });
         let project = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let (input, mut stream) = pipe::open(path);
-        cx.spawn_in(window, async move |this, cx| {
-            while let Some(message) = stream.next().await {
-                if this
-                    .update_in(cx, |view, window, cx| {
-                        match message {
-                            Ok(event) => view.event(event, window, cx),
-                            Err(error) if view.task.is_some() || view.status == "Connecting…" => {
-                                view.disconnect(error)
-                            }
-                            _ => {}
-                        }
-                        cx.notify();
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        })
-        .detach();
+        let (input, connection) = Self::connect(path.clone(), window, cx);
         Self {
             frame,
+            expected: cx.new(|cx| InputState::new(window, cx).placeholder("Expected result for the reviewer")),
             _subscription: subscription,
             project,
+            path,
+            _connection: connection,
             input,
             task: None,
             active: None,
@@ -111,6 +99,7 @@ impl Wish {
             prompt: String::new(),
             status: "Connecting…".into(),
             summary: String::new(),
+            diff: None,
             details: String::new(),
             expanded: false,
             recovery: None,
@@ -124,10 +113,52 @@ impl Wish {
         self.frame.text.focus_handle(cx)
     }
 
-    fn disconnect(&mut self, reason: String) {
+    fn connect(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> (SyncSender<Input>, Task<()>) {
+        let (input, mut stream) = pipe::open(path);
+        let connection = cx.spawn_in(window, async move |this, cx| {
+            while let Some(message) = stream.next().await {
+                if this
+                    .update_in(cx, |view, window, cx| {
+                        match message {
+                            Ok(event) => view.event(event, window, cx),
+                            Err(error) if view.task.is_some() || view.status == "Connecting…" => {
+                                view.disconnect(error, window, cx)
+                            }
+                            _ => {}
+                        }
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        (input, connection)
+    }
+
+    fn restore_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((text, image)) = self.pending.take()
+            && self.frame.text.read(cx).value().is_empty()
+            && self.draft.is_none()
+        {
+            self.frame
+                .text
+                .update(cx, |state, cx| state.set_value(text, window, cx));
+            self.draft = image;
+        }
+    }
+
+    fn disconnect(&mut self, reason: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.restore_pending(window, cx);
         self.task = None;
+        self.diff = None;
         self.active = None;
-        self.pending = None;
+        self.save_next = false;
+        self.failed = false;
+        self.reference = None;
+        self.details.clear();
+        self.expanded = false;
         self.recovery = None;
         self.receipts = Default::default();
         self.comparison = None;
@@ -152,7 +183,11 @@ impl Wish {
             ))
             .is_err()
         {
-            self.disconnect("Wish disconnected. Check the project before retrying.".into());
+            self.disconnect(
+                "Wish disconnected. Check the project before retrying.".into(),
+                window,
+                cx,
+            );
         } else {
             self.pending = Some((text, self.draft.take()));
             self.frame.text.update(cx, |state, cx| state.set_value("", window, cx));
@@ -170,8 +205,11 @@ impl Wish {
             render,
         } = event;
         let message = || data.as_str().unwrap_or_default().to_string();
+        if matches!(kind.as_str(), "ready" | "paused" | "accepted" | "resumed" | "started") {
+            self.diff = None;
+        }
         if kind == "blocked" && (self.task.is_none() || self.task.as_ref() == Some(&task) && wave > self.finished) {
-            self.disconnect(message());
+            self.disconnect(message(), window, cx);
             return;
         }
         if matches!(kind.as_str(), "ready" | "paused")
@@ -183,11 +221,13 @@ impl Wish {
             self.finished = wave;
             self.latest = wave;
             self.recovery = None;
+            self.summary.clear();
             if kind == "paused" {
+                self.summary = data["changes"].as_str().unwrap_or_default().into();
                 self.reference = None;
                 self.prompt = format!("Paused · Wave {wave}");
                 self.status = if data["review"] == true {
-                    "Writer finished. Review is unverified. Use sluice wish /verify in a terminal to retry review only."
+                    "Writer finished. Review only checks local changes. It does not send your draft or images."
                 } else if data["interrupted"] == true {
                     "Write outcome unknown. Check running processes and edits before acknowledging. Nothing was resent."
                 } else {
@@ -228,21 +268,13 @@ impl Wish {
             }
             "evidence" if wave == self.finished && self.active.is_none() => self.receipts.page = data,
             "rejected" => {
-                if let Some((text, image)) = self.pending.take() {
-                    if self.frame.text.read(cx).value().is_empty() {
-                        self.frame
-                            .text
-                            .update(cx, |state, cx| state.set_value(text, window, cx));
-                    }
-                    if self.draft.is_none() {
-                        self.draft = image;
-                    }
-                }
+                self.restore_pending(window, cx);
                 if self.recovery.is_none() {
                     self.status = message();
                 }
             }
             "accepted" if wave == self.latest + 1 => {
+                self.expected.update(cx, |state, cx| state.set_value("", window, cx));
                 let Some((text, image)) = self.pending.take() else {
                     return;
                 };
@@ -304,7 +336,11 @@ impl Wish {
                     return;
                 }
                 if data["reference"].as_u64() != self.reference.as_ref().map(|r| r.0) {
-                    self.disconnect("Reference mismatch. Inspect the project before continuing.".into());
+                    self.disconnect(
+                        "Reference mismatch. Inspect the project before continuing.".into(),
+                        window,
+                        cx,
+                    );
                     return;
                 }
                 self.status = if self.reference.is_some() && render.is_none() {
@@ -316,7 +352,11 @@ impl Wish {
                 };
                 self.details.push_str(data["review"].as_str().unwrap_or_default());
                 self.receipts.index = data["receipts"].clone();
-                self.summary = data["summary"].as_str().unwrap_or_default().into();
+                self.summary = format!(
+                    "{}\n{}",
+                    data["changes"].as_str().unwrap_or_default(),
+                    data["summary"].as_str().unwrap_or_default()
+                );
             }
             "failed" if self.active == Some(wave) => {
                 self.active = None;
@@ -326,13 +366,14 @@ impl Wish {
                 self.failed = true;
                 self.receipts.index = data["receipts"].clone();
                 self.prompt = format!("Wave {wave} stopped");
+                self.summary = data["changes"].as_str().unwrap_or_default().into();
                 self.reference = None;
                 let state = &data["recovery"];
                 self.recovery = (state["interrupted"] == true || state["count"] != 0).then(|| state.clone());
                 let reason = data["reason"].as_str().unwrap_or("Execution failed.");
                 self.details.push_str(reason);
                 self.status = if state["review"] == true {
-                    "Writer finished. Review unverified. Close Wish and use sluice wish /verify for review only.".into()
+                    "Writer finished. Review unverified. Retry review without rewriting or sending your draft.".into()
                 } else if state["interrupted"] == true {
                     "Write outcome unknown. Check processes and edits before acknowledging. Nothing was resent.".into()
                 } else if state["expired"] == true {
@@ -470,10 +511,10 @@ impl Wish {
                             )
                         },
                     )
-                    .when(self.recovery.is_some(), |row| {
+                    .when(self.recovery.is_some() || self.task.is_none(), |row| {
                         row.child(div().text_color(p.muted).child("Draft only · Sending paused"))
                     })
-                    .when(self.recovery.is_none(), |row| {
+                    .when(self.recovery.is_none() && self.task.is_some(), |row| {
                         row.child(
                             div()
                                 .id("wish-send")
@@ -567,6 +608,36 @@ impl Render for Wish {
                                 }),
                         )
                         .child(div().text_color(p.muted).child(self.status.clone()))
+                        .when(self.task.is_none() && self.status != "Connecting…", |body| {
+                            body.child(
+                                action("wish-reconnect", "Reconnect without resending").on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        this.status = "Connecting…".into();
+                                        (this.input, this._connection) = Self::connect(this.path.clone(), window, cx);
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                        })
+                        .child(self.summary.clone())
+                        .when(
+                            self.active.is_none()
+                                && (!self.summary.is_empty() || self.task.is_none() && self.latest > 0),
+                            |body| {
+                                body.child(
+                                    action(
+                                        "wish-diff",
+                                        if self.diff.is_some() {
+                                            "Hide diff"
+                                        } else {
+                                            "Show local diff"
+                                        },
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_diff(cx))),
+                                )
+                                .when_some(self.diff.as_ref(), |body, (text, _)| body.child(text.clone()))
+                            },
+                        )
                         .when_some(
                             self.recovery.as_ref().filter(|_| self.active.is_none()),
                             |body, state| body.child(self.recovery_controls(state, p, cx)),
@@ -589,7 +660,6 @@ impl Render for Wish {
                                     preview(format!("{label} · Wave {}", c.wave), c.render.clone())
                                 })),
                         )
-                        .child(self.summary.clone())
                         .when(!self.details.is_empty() || self.receipts.index.is_array(), |body| {
                             body.child(
                                 action(
@@ -607,7 +677,7 @@ impl Render for Wish {
                                 .child(div().text_color(p.muted).child(self.details.clone()))
                         }),
                 )
-                .when(self.task.is_some(), |body| body.child(self.frame.element())),
+                .child(self.frame.element()),
         )
     }
 }

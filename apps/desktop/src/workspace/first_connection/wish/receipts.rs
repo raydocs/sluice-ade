@@ -8,6 +8,32 @@ pub(super) struct Receipts {
 }
 
 impl Wish {
+    pub(super) fn toggle_diff(&mut self, cx: &mut Context<Self>) {
+        if self.diff.take().is_none() {
+            let path = self.path.clone();
+            let read = cx.background_executor().spawn(async move {
+                match nexus_workbench::git::patch_since(&path, "HEAD", 8192) {
+                    Ok((patch, truncated)) => {
+                        let note = if truncated { " · Truncated" } else { "" };
+                        format!("Tracked changes since HEAD · Includes other edits{note}\n{patch}")
+                    }
+                    Err(_) => "Diff unavailable. Check Git access and the current commit.".into(),
+                }
+            });
+            let task = cx.spawn(async move |this, cx| {
+                let text = read.await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Some((diff, _)) = &mut this.diff {
+                        *diff = text;
+                        cx.notify();
+                    }
+                });
+            });
+            self.diff = Some(("Reading local changes…".into(), task));
+        }
+        cx.notify();
+    }
+
     pub(super) fn recovery_controls(&self, state: &Value, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let waiting = state["waiting"].as_u64();
         let wave = self.finished;
@@ -23,12 +49,19 @@ impl Wish {
                 .hover(move |s| s.bg(p.hover))
                 .child(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(task) = &this.task
-                        && this
-                            .input
-                            .try_send(Input::Recover(task.clone(), wave, action, waiting, version.clone()))
-                            .is_err()
-                    {
+                    let Some(task) = &this.task else { return };
+                    let request = if action == "verify" {
+                        let expected = this.expected.read(cx).value().to_string();
+                        if expected.trim().is_empty() || expected.len() > 32_768 {
+                            this.status = "Enter the expected result for review (up to 32 KiB). Nothing sent.".into();
+                            cx.notify();
+                            return;
+                        }
+                        Input::Verify(task.clone(), wave, waiting, expected)
+                    } else {
+                        Input::Recover(task.clone(), wave, action, waiting, version.clone())
+                    };
+                    if this.input.try_send(request).is_err() {
                         this.status = "Cannot reach Wish. Close and reopen to check the queue.".into();
                         cx.notify();
                     }
@@ -36,6 +69,18 @@ impl Wish {
         };
         v_flex()
             .gap_3()
+            .when(state["interrupted"] == true, |body| {
+                body.child(
+                    state["checks"]
+                        .as_str()
+                        .unwrap_or("Independent checks unknown")
+                        .to_owned(),
+                )
+            })
+            .when(state["review"] == true, |body| {
+                body.child(gpui_kit::component::input::Input::new(&self.expected))
+                    .child(button("verify", "Continue review only"))
+            })
             .when(state["incomplete"] == true, |body| {
                 body.child("Cannot verify files. Check Git access and the 256 MiB limit for untracked files.")
             })

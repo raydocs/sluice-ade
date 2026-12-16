@@ -17,6 +17,8 @@ mod wish;
 pub(super) enum Page {
     Choices,
     Subscriptions,
+    AddingWish(std::path::PathBuf),
+    OpeningWish(String, std::path::PathBuf),
     Advanced,
     Wish {
         project: String,
@@ -145,6 +147,40 @@ impl Workspace {
         window.focus(&self.focus, cx);
         self.local_mode.connection = Some(page);
         cx.notify();
+    }
+
+    pub(super) fn settle_wish(&self, cx: &mut Context<Self>) {
+        if !matches!(self.local_mode.connection, Some(Page::OpeningWish(..))) {
+            return;
+        }
+        let this = cx.entity().downgrade();
+        let window = self.window_handle;
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                this.update(cx, |this, cx| {
+                    let Some(Page::OpeningWish(id, path)) = &this.local_mode.connection else {
+                        return;
+                    };
+                    if !this.connection_open() {
+                        return;
+                    }
+                    if this.code_form.project.as_ref() == Some(id)
+                        && let Some(code) = &this.code
+                        && let Ok(folder) = code.project_folder(id)
+                        && (folder == *path
+                            || folder
+                                .canonicalize()
+                                .is_ok_and(|p| path.canonicalize().is_ok_and(|picked| picked == p)))
+                    {
+                        this.show_first_connection(Page::Subscriptions, window, cx);
+                        this.run_workbench(super::side_pane::Command::Wish, window, cx);
+                    } else {
+                        this.show_first_connection(Page::Subscriptions, window, cx);
+                        this.project_add_refused("The selected project changed. Choose the folder again.", cx);
+                    }
+                })
+            });
+        });
     }
 
     pub(super) fn open_wish(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -317,7 +353,9 @@ impl Workspace {
         }
         match &self.local_mode.connection {
             Some(Page::Choices) => self.dismiss_first_connection(window, cx),
-            Some(Page::Subscriptions | Page::Advanced) => self.show_first_connection(Page::Choices, window, cx),
+            Some(Page::Subscriptions | Page::Advanced | Page::AddingWish(_) | Page::OpeningWish(..)) => {
+                self.show_first_connection(Page::Choices, window, cx)
+            }
             Some(Page::KeyVendor) => self.show_first_connection(Page::Advanced, window, cx),
             Some(Page::Form { editor, .. }) => {
                 let view = editor.clone().into();
@@ -404,18 +442,25 @@ impl Workspace {
                 .child(focusable_connection_control(super::sign_in_parts::button(
                     "cancel-connection", super::sign_in_parts::Button::Ghost, "Cancel", None, palette,
                 ), palette.strong).on_click(cx.listener(|this, _, window, cx| this.show_first_session(window, cx)))),
+            Page::AddingWish(_) | Page::OpeningWish(..) => body.child(ui::note("Opening the selected project in Sluice Wish…", palette)).child(back(cx)),
             Page::Subscriptions => body
                 .child(super::sign_in_parts::heading("Use existing subscriptions", palette))
                 .child(
                     connection_row(
                         "local-wish",
                         "Sluice Wish",
-                        "Select a local project. Install sluice and Codex, then run codex login with ChatGPT. No API fallback.",
+                        "Choose a trusted folder. Install sluice and Codex, then run codex login with ChatGPT. No API fallback.",
                         Lucide::Terminal,
                         palette,
                     )
+                    .debug_selector(|| "local-wish".into())
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.run_workbench(super::side_pane::Command::Wish, window, cx)
+                        if this.is_local() && !this.cloud_ui.on && (this.code_form.plain || this.code_form.project.is_none()
+                            || this.projects.iter().any(|p| Some(&p.id) == this.code_form.project.as_ref() && p.empty_workspace)) {
+                            this.pick_local_project(true, cx);
+                        } else {
+                            this.run_workbench(super::side_pane::Command::Wish, window, cx);
+                        }
                     })),
                 )
                 .child(provider(ProviderKind::CliSubscription, "Claude Code, Codex or another CLI", Lucide::Terminal, cx))

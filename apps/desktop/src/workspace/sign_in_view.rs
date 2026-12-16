@@ -364,11 +364,14 @@ impl SignIn {
     ) -> Vec<AnyElement> {
         let key_mode = self.key_mode;
         let entry = super::sign_in::GatewayEntry::for_url(&screen.gateway_url, cx);
+        let subscriptions_first = screen.byo && !busy && !key_mode && entry == super::sign_in::GatewayEntry::Standalone;
         let (title, detail) = entry.description();
         let mut column = vec![rise(
             parts::heading(
                 if key_mode {
                     "Sign in with a key"
+                } else if subscriptions_first {
+                    "Choose a connection"
                 } else if entry != super::sign_in::GatewayEntry::Embedded {
                     title
                 } else {
@@ -381,6 +384,8 @@ impl SignIn {
         )];
         let lede = if key_mode {
             "Paste a personal API key. It stays in this computer's keychain."
+        } else if subscriptions_first {
+            "Use your CLI sign-ins for Sluice Wish or coding agents. Built-in sign-in is unavailable. A standalone bridge may charge you."
         } else {
             detail
         };
@@ -403,9 +408,13 @@ impl SignIn {
             (false, false) if byo => entry.action(),
             (false, false) => "Continue with your browser",
         };
-        let primary = parts::button(
+        let gateway = parts::button(
             "sign-in",
-            Button::Primary,
+            if subscriptions_first {
+                Button::Secondary
+            } else {
+                Button::Primary
+            },
             label,
             (!key_mode).then_some(Lucide::Globe),
             palette,
@@ -414,10 +423,41 @@ impl SignIn {
         .when(!busy, |button| {
             button
                 .when(byo, |button| {
-                    super::first_connection::focusable_connection_control(button, palette.primary_foreground)
+                    super::first_connection::focusable_connection_control(
+                        button,
+                        if subscriptions_first {
+                            palette.strong
+                        } else {
+                            palette.primary_foreground
+                        },
+                    )
                 })
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(SignInEvent::Submit)))
         });
+        let mut choices = vec![gateway];
+        if byo && !busy {
+            let subscriptions = super::first_connection::focusable_connection_control(
+                parts::button(
+                    "continue-without-account",
+                    if subscriptions_first {
+                        Button::Primary
+                    } else {
+                        Button::Secondary
+                    },
+                    "Use existing subscriptions",
+                    None,
+                    palette,
+                ),
+                if subscriptions_first {
+                    palette.primary_foreground
+                } else {
+                    palette.strong
+                },
+            )
+            .debug_selector(|| "continue-without-account".into())
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(SignInEvent::Subscriptions)));
+            choices.insert(usize::from(!subscriptions_first), subscriptions);
+        }
         let switch = parts::button(
             "sign-in-switch",
             Button::Ghost,
@@ -436,7 +476,7 @@ impl SignIn {
                 .mt(px(32.))
                 .gap(px(10.))
                 .items_center()
-                .child(primary)
+                .children(choices)
                 .when(busy && screen.signing_in, |actions| {
                     actions.child(
                         parts::button("sign-in-cancel", Button::Ghost, "Cancel", None, palette)
@@ -445,28 +485,13 @@ impl SignIn {
                 })
                 .when(!byo, |actions| actions.child(switch))
                 .when(byo && !busy, |actions| {
-                    actions
-                        .child(
-                            super::first_connection::focusable_connection_control(
-                                parts::button(
-                                    "continue-without-account",
-                                    Button::Secondary,
-                                    "Use existing subscriptions",
-                                    None,
-                                    palette,
-                                ),
-                                palette.strong,
-                            )
-                            .debug_selector(|| "continue-without-account".into())
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(SignInEvent::Subscriptions))),
+                    actions.child(
+                        super::first_connection::focusable_connection_control(
+                            parts::button("advanced-setup", Button::Ghost, "Advanced setup", None, palette),
+                            palette.strong,
                         )
-                        .child(
-                            super::first_connection::focusable_connection_control(
-                                parts::button("advanced-setup", Button::Ghost, "Advanced setup", None, palette),
-                                palette.strong,
-                            )
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(SignInEvent::Advanced))),
-                        )
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(SignInEvent::Advanced))),
+                    )
                 })
                 .into_any_element(),
             "actions",
