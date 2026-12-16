@@ -73,10 +73,9 @@ pub fn parse_claude_oauth_usage(body: &Value) -> (Vec<SluiceQuotaWindow>, Option
             let Some(percent) = item.get("percent").and_then(Value::as_f64) else {
                 continue;
             };
-            if !percent.is_finite() {
+            if !(0.0..=100.0).contains(&percent) {
                 continue;
             }
-            let used_percent = percent.clamp(0.0, 100.0);
             let resets_at = item.get("resets_at").and_then(Value::as_str).and_then(parse_rfc3339_ms);
             let (label, models) = match kind {
                 "session" => ("Session".to_string(), Vec::new()),
@@ -97,7 +96,7 @@ pub fn parse_claude_oauth_usage(body: &Value) -> (Vec<SluiceQuotaWindow>, Option
             };
             windows.push(SluiceQuotaWindow {
                 label,
-                used_percent,
+                used_percent: percent,
                 resets_at,
                 models,
             });
@@ -112,7 +111,7 @@ pub fn parse_claude_oauth_usage(body: &Value) -> (Vec<SluiceQuotaWindow>, Option
             let Some(utilization) = entry.get("utilization").and_then(Value::as_f64) else {
                 continue;
             };
-            if !utilization.is_finite() {
+            if !(0.0..=100.0).contains(&utilization) {
                 continue;
             }
             let resets_at = entry
@@ -121,7 +120,7 @@ pub fn parse_claude_oauth_usage(body: &Value) -> (Vec<SluiceQuotaWindow>, Option
                 .and_then(parse_rfc3339_ms);
             windows.push(SluiceQuotaWindow {
                 label: label.to_string(),
-                used_percent: utilization.clamp(0.0, 100.0),
+                used_percent: utilization,
                 resets_at,
                 models: Vec::new(),
             });
@@ -150,7 +149,7 @@ pub fn parse_codex_v1_usage(body: &Value) -> Vec<SluiceQuotaWindow> {
 
     if let Some(primary) = rate_limit.get("primary_window").and_then(Value::as_object)
         && let Some(used_percent) = primary.get("used_percent").and_then(Value::as_f64)
-        && used_percent.is_finite()
+        && (0.0..=100.0).contains(&used_percent)
     {
         let limit_secs = primary
             .get("limit_window_seconds")
@@ -164,7 +163,7 @@ pub fn parse_codex_v1_usage(body: &Value) -> Vec<SluiceQuotaWindow> {
             .map(|secs| secs * 1000);
         windows.push(SluiceQuotaWindow {
             label: label.to_string(),
-            used_percent: used_percent.clamp(0.0, 100.0),
+            used_percent,
             resets_at,
             models: Vec::new(),
         });
@@ -172,7 +171,7 @@ pub fn parse_codex_v1_usage(body: &Value) -> Vec<SluiceQuotaWindow> {
 
     if let Some(secondary) = rate_limit.get("secondary_window").and_then(Value::as_object)
         && let Some(used_percent) = secondary.get("used_percent").and_then(Value::as_f64)
-        && used_percent.is_finite()
+        && (0.0..=100.0).contains(&used_percent)
     {
         let resets_at = secondary
             .get("reset_at")
@@ -181,7 +180,7 @@ pub fn parse_codex_v1_usage(body: &Value) -> Vec<SluiceQuotaWindow> {
             .map(|secs| secs * 1000);
         windows.push(SluiceQuotaWindow {
             label: "Weekly".to_string(),
-            used_percent: used_percent.clamp(0.0, 100.0),
+            used_percent,
             resets_at,
             models: Vec::new(),
         });
@@ -211,10 +210,10 @@ pub fn parse_unified_ratelimit_headers(headers: &HeaderMap) -> Vec<SluiceQuotaWi
         else {
             continue;
         };
-        if !raw_util.is_finite() {
+        if !(0.0..=100.0).contains(&raw_util) {
             continue;
         }
-        let used_percent = if raw_util <= 1.0 { raw_util * 100.0 } else { raw_util }.clamp(0.0, 100.0);
+        let used_percent = if raw_util <= 1.0 { raw_util * 100.0 } else { raw_util };
         let resets_at = headers
             .get(reset_hdr)
             .and_then(|v| v.to_str().ok())
@@ -453,6 +452,23 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn invalid_usage_is_not_a_full_or_empty_allowance() {
+        let body = json!({
+            "limits": [{"kind":"session", "percent":-2}],
+            "seven_day": {"utilization":101},
+            "rate_limit": {"primary_window":{"used_percent":-1},"secondary_window":{"used_percent":110}}
+        });
+        assert!(parse_claude_oauth_usage(&body).0.is_empty());
+        assert!(parse_codex_v1_usage(&body).is_empty());
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "anthropic-ratelimit-unified-5h-utilization",
+            HeaderValue::from_static("-0.5"),
+        );
+        assert!(parse_unified_ratelimit_headers(&headers).is_empty());
+    }
 
     #[test]
     fn parses_claude_oauth_usage_limits_and_fallback() {

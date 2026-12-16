@@ -15,6 +15,8 @@ use sluice_bridge::{AuthMode, BridgeConfig, BridgeState, router};
 
 #[derive(Clone, Default)]
 struct MockUpstream {
+    pending: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
     seen_requests: Arc<Mutex<Vec<(String, Value, HeaderMap)>>>,
     quota_calls: Arc<Mutex<Vec<&'static str>>>,
     oauth_usage: Arc<Mutex<Option<Value>>>,
@@ -173,6 +175,18 @@ async fn mock_chat_completions(
         .and_then(|m| m.get("content"))
         .and_then(Value::as_str)
         .unwrap_or("");
+    if user_msg == "payment refused" {
+        mock.pending.notify_one();
+        mock.release.notified().await;
+        return (
+            StatusCode::PAYMENT_REQUIRED,
+            Json(json!({"error":{"code":"overloaded","message":"payment required"}})),
+        )
+            .into_response();
+    }
+    if user_msg == "stall" {
+        return Response::new(Body::from_stream(stream::pending::<Result<Bytes, std::io::Error>>()));
+    }
     if user_msg == "error-frame" {
         return Response::new(Body::from(
             "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\ndata: {\"error\":{\"message\":\"overload\"}}\n\n",
@@ -749,6 +763,33 @@ async fn end_to_end_gateway_privacy_chat_and_permissions() {
         .expect("create chat");
     let chat_id = created_chat["id"].as_str().expect("chat id").to_string();
 
+    let pending = authed.stream_chat_message(
+        &chat_id,
+        json!({"content":"payment refused","model":"gpt-5.4"}),
+        None,
+        |_| {},
+    );
+    let concurrent = async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), mock.pending.notified())
+            .await
+            .expect("pending upstream");
+        let send = authed
+            .stream_chat_message(&chat_id, json!({"content":"second","model":"gpt-5.4"}), None, |_| {})
+            .await;
+        assert!(matches!(send, Err(nexus_client::Error::Core(error)) if error.status == 409));
+        let rewind = authed
+            .post(&nexus_client::chat::rewind(&chat_id), json!({"messageId":"pending"}))
+            .await;
+        assert!(matches!(rewind, Err(nexus_client::Error::Core(error)) if error.status == 409));
+        mock.release.notify_one();
+    };
+    let (rejected, ()) = tokio::join!(pending, concurrent);
+    assert!(matches!(rejected, Err(nexus_client::Error::Core(error)) if error.status == 402));
+    let refused = authed
+        .get(&nexus_client::chat::session(&chat_id))
+        .await
+        .expect("chat after refusal");
+    assert_eq!(refused["messages"], json!([]));
     let mut streamed = String::new();
     let outcome = authed
         .stream_chat_message(
@@ -772,10 +813,31 @@ async fn end_to_end_gateway_privacy_chat_and_permissions() {
         .expect("get chat");
     assert_eq!(detail["messages"].as_array().expect("msgs").len(), 2);
 
-    let rewound = authed
-        .post(&nexus_client::chat::rewind(&chat_id), json!({ "messageId": q_id }))
+    let mut stalled = raw_http
+        .post(format!("{bridge_url}{}", nexus_client::chat::messages(&chat_id)))
+        .bearer_auth(&grant.token)
+        .json(&json!({"content":"stall", "model":"gpt-5.4"}))
+        .send()
         .await
-        .expect("rewind chat");
+        .expect("start stalled chat");
+    assert_eq!(stalled.status(), 200);
+    assert!(stalled.chunk().await.expect("question receipt").is_some());
+    drop(stalled);
+    let rewound = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            match authed
+                .post(&nexus_client::chat::rewind(&chat_id), json!({ "messageId": q_id }))
+                .await
+            {
+                Err(nexus_client::Error::Core(error)) if error.status == 409 => {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await
+                }
+                result => break result.expect("rewind chat"),
+            }
+        }
+    })
+    .await
+    .expect("disconnect releases the turn even if upstream stalls");
     assert_eq!(rewound["messages"].as_array().expect("msgs").len(), 0);
 
     // 6. Verify 0700 dir and 0600 files on Unix

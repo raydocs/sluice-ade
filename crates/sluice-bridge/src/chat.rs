@@ -82,6 +82,7 @@ pub async fn create_session(
         .unwrap_or("New Chat")
         .to_string();
     let session = ChatSessionRecord {
+        turn: Default::default(),
         scope,
         id: id.clone(),
         title,
@@ -205,6 +206,13 @@ pub async fn rewind_session(
     let Some(session) = inner.chat_sessions.iter_mut().find(|s| s.id == id && s.scope == scope) else {
         return api_error(StatusCode::NOT_FOUND, "session_not_found", "Chat session not found.");
     };
+    let Ok(_turn) = session.turn.clone().try_lock_owned() else {
+        return api_error(
+            StatusCode::CONFLICT,
+            "chat_busy",
+            "Wait for the current answer before rewinding.",
+        );
+    };
     let Some(idx) = session.messages.iter().position(|m| m.id == body.message_id) else {
         return api_error(StatusCode::NOT_FOUND, "message_not_found", "Target message not found.");
     };
@@ -289,23 +297,26 @@ pub async fn send_message(
     };
     let question_json = message_to_json(&question_record);
 
+    let turn;
     let history_messages: Vec<Value> = {
-        let mut inner = state.inner.lock().await;
-        let Some(pos) = inner.chat_sessions.iter().position(|s| s.id == id && s.scope == scope) else {
+        let inner = state.inner.lock().await;
+        let Some(session) = inner.chat_sessions.iter().find(|s| s.id == id && s.scope == scope) else {
             return api_error(StatusCode::NOT_FOUND, "session_not_found", "Chat session not found.");
         };
-        inner.chat_sessions[pos].messages.push(question_record);
-        inner.chat_sessions[pos].updated_at = now.clone();
-        inner.chat_sessions[pos].etag_version += 1;
-        let history = inner.chat_sessions[pos]
+        let Ok(guard) = session.turn.clone().try_lock_owned() else {
+            return api_error(
+                StatusCode::CONFLICT,
+                "chat_busy",
+                "Wait for the current answer before sending again.",
+            );
+        };
+        turn = guard;
+        session
             .messages
             .iter()
+            .chain([&question_record])
             .map(|m| json!({ "role": m.role, "content": m.content }))
-            .collect();
-        let snapshot = inner.chat_sessions.clone();
-        drop(inner);
-        state.persist_chat_sessions(&snapshot).await;
-        history
+            .collect()
     };
 
     let mut upstream_body = json!({
@@ -352,10 +363,22 @@ pub async fn send_message(
         return resp;
     }
 
+    // Only accepted questions belong in the next turn's history. Desktop restores a refused send as a draft.
+    let snapshot = {
+        let mut inner = state.inner.lock().await;
+        let Some(session) = inner.chat_sessions.iter_mut().find(|s| s.id == id && s.scope == scope) else {
+            return api_error(StatusCode::NOT_FOUND, "session_not_found", "Chat session not found.");
+        };
+        session.messages.push(question_record);
+        session.updated_at = now;
+        session.etag_version += 1;
+        inner.chat_sessions.clone()
+    };
+    state.persist_chat_sessions(&snapshot).await;
     let upstream = crate::proxy::tracked_stream(state.clone(), scope, "chat", resolved_model.clone(), upstream_resp);
     let stream = build_chat_sse_stream(
         state,
-        id,
+        (id, turn),
         resolved_model,
         requested_model,
         question_json,
@@ -371,7 +394,7 @@ pub async fn send_message(
 
 fn build_chat_sse_stream(
     state: BridgeState,
-    session_id: String,
+    (session_id, turn): (String, tokio::sync::OwnedMutexGuard<()>),
     model: String,
     requested_model: Option<String>,
     question_json: Value,
@@ -389,7 +412,13 @@ fn build_chat_sse_stream(
         let mut sse_buf = Vec::<u8>::new();
         let mut accumulated = String::new();
 
-        while let Some(item) = upstream.next().await {
+        loop {
+            let item = tokio::select! {
+                biased;
+                _ = tx.closed() => return,
+                item = upstream.next() => item,
+            };
+            let Some(item) = item else { break };
             match item {
                 Ok(chunk) => {
                     let unmasked = unmasker.push_bytes(&chunk);
@@ -441,6 +470,7 @@ fn build_chat_sse_stream(
             summary
         };
 
+        drop(turn);
         let final_ev = format!(
             "data: {}\n\ndata: [DONE]\n\n",
             json!({ "nexus": { "session": session_json, "message": answer_json } })
@@ -477,7 +507,9 @@ async fn drain_chat_sse_blocks(
                 "data: {}\n\n",
                 json!({ "choices": [{ "delta": { "content": delta } }] })
             );
-            let _ = tx.send(Ok(Bytes::from(out_ev))).await;
+            if tx.send(Ok(Bytes::from(out_ev))).await.is_err() {
+                return;
+            }
         }
     }
 }

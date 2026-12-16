@@ -17,6 +17,7 @@ Nexus adds Linux notification regression tests. Every other change has a comment
   `colored_mark` in `apps/desktop/src/workspace/logo.rs` uses it to draw marks at the window's scale.
 - `gpui-pre/src/text_system/line_layout.rs`: `CacheKey` and `CacheKeyRef` include `max_lines`. Upstream omits it, so an
   unclamped wrapped line reuses a `line_clamp` entry from the current or previous frame and overflows horizontally.
+  `reuse_layouts` skips stale text ranges when a cached view returns after a settings transition.
 - `gpui-pre-apple/src/text_system.rs`: query CoreText's family names directly, and start the first query before AppKit
   finishes launching. Later queries still see installed fonts and fonts registered in memory.
 - `gpui-pre/src/scene.rs`: `PaintSurface` has a `texture` field on platforms other than macOS and iOS. Its type is

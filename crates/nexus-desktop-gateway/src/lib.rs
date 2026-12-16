@@ -2483,6 +2483,14 @@ impl Gateway {
                         page,
                         sources,
                     },
+                    Err(nexus_client::Error::Core(error))
+                        if error.status == 402 && gateway.url() == nexus_client::config::DEFAULT_URL =>
+                    {
+                        Event::AnswerFailed {
+                            turn,
+                            error: crate::pay_notice::SLUICE_PAYMENT_REQUIRED.into(),
+                        }
+                    }
                     Err(error) => Event::AnswerFailed {
                         turn,
                         error: crate::pay_notice::refusal(&error),

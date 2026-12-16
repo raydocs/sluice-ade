@@ -29,6 +29,29 @@ fn fail(probe: &Probe, ask: &Ask) {
 }
 
 #[gpui_kit::test]
+fn payment_refusal_restores_the_draft_once_without_resending(cx: &mut TestAppContext) {
+    let _agents = crate::code_run::fixture_agents(vec![]);
+    let probe = Probe::new();
+    let (workspace, cx) = fixture(cx, &probe);
+    let asked = ask(&workspace, cx, &probe, "keep this request");
+    named(&probe, &asked, "a");
+    cx.run_until_parked();
+    probe.reply(
+        &asked,
+        Event::AnswerFailed {
+            turn: asked.turn,
+            error: crate::pay_notice::SLUICE_PAYMENT_REQUIRED.into(),
+        },
+    );
+    cx.run_until_parked();
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.sync_gateway_chat(window, cx);
+        assert_eq!(workspace.composer.text.read(cx).value().as_ref(), "keep this request");
+    });
+    assert_eq!(probe.asks().len(), 1);
+}
+
+#[gpui_kit::test]
 fn queued_send_requeues_only_before_asked_and_preserves_later_items_across_reopen(cx: &mut TestAppContext) {
     let _agents = crate::code_run::fixture_agents(vec![]);
     let probe = Probe::new();

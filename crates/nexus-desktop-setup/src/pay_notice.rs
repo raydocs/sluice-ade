@@ -24,6 +24,8 @@ const CONFIRM_PAYMENT: &str = "Confirm payment";
 const ADD_ANOTHER_CARD: &str = "Add another card";
 const PAY_INVOICE: &str = "Pay invoice";
 const OPEN_BILLING: &str = "Open billing";
+pub const SLUICE_PAYMENT_REQUIRED: &str =
+    "Sluice couldn’t cover this request. Check your balance and plan before sending again.";
 /// The model menu's line while the free start pays: which models it pays for (Nexus UI's `FREE_START_NOTE`).
 pub const FREE_START_NOTE: &str =
     "Your free start pays for Auto and the models marked Free start. Other models need pay as you go.";

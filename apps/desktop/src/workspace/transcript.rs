@@ -857,6 +857,27 @@ impl Workspace {
                         column.child(super::chat_choices::render_searching_web(palette))
                     })
                     .when_some(entry.error.clone(), |column, error| {
+                        if error.as_ref() == crate::pay_notice::SLUICE_PAYMENT_REQUIRED {
+                            return column.child(
+                                v_flex()
+                                    .items_start()
+                                    .gap(px(10.))
+                                    .text_sm()
+                                    .child(div().text_color(palette.foreground).child(error))
+                                    .child(
+                                        crate::pages::ui::primary_button("chat-billing", "View billing", palette)
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                // A first send can name the chat while navigation still points to New session.
+                                                if let Some(id) = this.open_chat.head(cx).id()
+                                                    && let Some(chat) = this.chat_sessions.state(cx).find(id).cloned()
+                                                {
+                                                    this.visit(super::Place::Chat(Some(chat)), cx);
+                                                }
+                                                this.open_dest(super::settings_registry::Dest::Billing, window, cx);
+                                            })),
+                                    ),
+                            );
+                        }
                         // A budget or a limit is setup, never a red failure: its amber line (`limit_line.rs`).
                         if let Some(stop) = crate::limit_stop::stop_of(&error) {
                             let line = self.chat_limit_line(&stop, last, cx);
