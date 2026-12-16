@@ -398,6 +398,7 @@ fn analysis_requires_explicit_consent_exact_quotes_and_independent_review() -> s
             "条款 ".repeat(300)
         ),
     )?;
+    fs::copy(cwd.join("terms.md"), cwd.join("copy.md"))?;
     fs::write(
         &bin,
         r##"#!/bin/sh
@@ -407,6 +408,8 @@ if test "$1" = login; then echo 'Logged in using ChatGPT'; exit 0; fi
 case "$*" in *'read-only'*'web_search="disabled"'*'features.shell_tool=false'*) ;; *) exit 2;; esac
 cat > input
 grep -q 'thirty days' input
+test "$(grep -o 'Notify us' input | wc -l)" -eq 1
+grep -q '"same_text_as_source":0' input
 if grep -q '^Independently check' input; then
     echo review >> "$HOME/calls"
     echo '{"type":"item.completed","item":{"type":"agent_message","text":"PASS"}}'
@@ -436,7 +439,7 @@ echo '{"type":"turn.completed"}'
         } else {
             "When is notice due?"
         };
-        cmd.args(["--file", "terms.md", request]).output()
+        cmd.args(["--file", "terms.md", "--file", "copy.md", request]).output()
     };
     let offline = run("offline")?;
     assert!(offline.status.success());
