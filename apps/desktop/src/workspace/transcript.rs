@@ -867,6 +867,12 @@ impl Workspace {
                                     .child(
                                         crate::pages::ui::primary_button("chat-billing", "View billing", palette)
                                             .on_click(cx.listener(|this, _, window, cx| {
+                                                // A first send can name the chat while navigation still points to New session.
+                                                if let Some(id) = this.open_chat.head(cx).id()
+                                                    && let Some(chat) = this.chat_sessions.state(cx).find(id).cloned()
+                                                {
+                                                    this.visit(super::Place::Chat(Some(chat)), cx);
+                                                }
                                                 this.open_dest(super::settings_registry::Dest::Billing, window, cx);
                                             })),
                                     ),

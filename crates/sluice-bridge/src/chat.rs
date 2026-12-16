@@ -412,7 +412,13 @@ fn build_chat_sse_stream(
         let mut sse_buf = Vec::<u8>::new();
         let mut accumulated = String::new();
 
-        while let Some(item) = upstream.next().await {
+        loop {
+            let item = tokio::select! {
+                biased;
+                _ = tx.closed() => return,
+                item = upstream.next() => item,
+            };
+            let Some(item) = item else { break };
             match item {
                 Ok(chunk) => {
                     let unmasked = unmasker.push_bytes(&chunk);
@@ -501,7 +507,9 @@ async fn drain_chat_sse_blocks(
                 "data: {}\n\n",
                 json!({ "choices": [{ "delta": { "content": delta } }] })
             );
-            let _ = tx.send(Ok(Bytes::from(out_ev))).await;
+            if tx.send(Ok(Bytes::from(out_ev))).await.is_err() {
+                return;
+            }
         }
     }
 }

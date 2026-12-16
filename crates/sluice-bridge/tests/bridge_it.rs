@@ -184,6 +184,9 @@ async fn mock_chat_completions(
         )
             .into_response();
     }
+    if user_msg == "stall" {
+        return Response::new(Body::from_stream(stream::pending::<Result<Bytes, std::io::Error>>()));
+    }
     if user_msg == "error-frame" {
         return Response::new(Body::from(
             "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\ndata: {\"error\":{\"message\":\"overload\"}}\n\n",
@@ -810,10 +813,31 @@ async fn end_to_end_gateway_privacy_chat_and_permissions() {
         .expect("get chat");
     assert_eq!(detail["messages"].as_array().expect("msgs").len(), 2);
 
-    let rewound = authed
-        .post(&nexus_client::chat::rewind(&chat_id), json!({ "messageId": q_id }))
+    let mut stalled = raw_http
+        .post(format!("{bridge_url}{}", nexus_client::chat::messages(&chat_id)))
+        .bearer_auth(&grant.token)
+        .json(&json!({"content":"stall", "model":"gpt-5.4"}))
+        .send()
         .await
-        .expect("rewind chat");
+        .expect("start stalled chat");
+    assert_eq!(stalled.status(), 200);
+    assert!(stalled.chunk().await.expect("question receipt").is_some());
+    drop(stalled);
+    let rewound = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            match authed
+                .post(&nexus_client::chat::rewind(&chat_id), json!({ "messageId": q_id }))
+                .await
+            {
+                Err(nexus_client::Error::Core(error)) if error.status == 409 => {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await
+                }
+                result => break result.expect("rewind chat"),
+            }
+        }
+    })
+    .await
+    .expect("disconnect releases the turn even if upstream stalls");
     assert_eq!(rewound["messages"].as_array().expect("msgs").len(), 0);
 
     // 6. Verify 0700 dir and 0600 files on Unix

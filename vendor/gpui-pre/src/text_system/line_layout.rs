@@ -551,16 +551,24 @@ impl LineLayoutCache {
             current_frame,
         } = &mut *state;
 
-        for key in &previous_frame.used_lines[range.start.lines_index..range.end.lines_index] {
+        // Nexus: a cached view can outlive the frame that recorded its text ranges.
+        // Skip the cache transfer if either range no longer belongs to the previous frame.
+        let Some(lines) = previous_frame.used_lines.get(range.start.lines_index..range.end.lines_index) else {
+            return;
+        };
+        let Some(wrapped) = previous_frame.used_wrapped_lines.get(
+            range.start.wrapped_lines_index..range.end.wrapped_lines_index,
+        ) else {
+            return;
+        };
+        for key in lines {
             if let Some((key, line)) = previous_frame.lines.remove_entry(key) {
                 current_frame.lines.insert(key, line);
             }
             current_frame.used_lines.push(key.clone());
         }
 
-        for key in &previous_frame.used_wrapped_lines
-            [range.start.wrapped_lines_index..range.end.wrapped_lines_index]
-        {
+        for key in wrapped {
             if let Some((key, line)) = previous_frame.wrapped_lines.remove_entry(key) {
                 current_frame.wrapped_lines.insert(key, line);
             }
