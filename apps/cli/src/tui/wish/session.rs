@@ -25,6 +25,8 @@ struct State {
     active: bool,
     progress: String,
     artifact: Option<String>,
+    #[serde(default)]
+    needs_reference: bool,
     native: bool,
     writer: Option<String>,
     chat: Option<String>,
@@ -373,6 +375,9 @@ impl Journal {
                 if s.native { "on" } else { "off" }
             ),
         ];
+        if s.needs_reference {
+            lines.push("Reference stays in this composer only. Reattach after restart or use /new.".into());
+        }
         if let Some(id) = &s.writer {
             lines.push(format!("Codex {id} · /continue NEW REQUEST"));
         }
@@ -471,7 +476,8 @@ impl Journal {
                 .map(|(id, prompt, files)| {
                     (
                         *id,
-                        (s.native && !private && files.is_empty() && retainable(prompt)).then(|| prompt.clone()),
+                        (s.native && !private && !s.needs_reference && files.is_empty() && retainable(prompt))
+                            .then(|| prompt.clone()),
                     )
                 })
                 .collect();
@@ -482,6 +488,14 @@ impl Journal {
                 s.progress = if s.review.is_some() { "review retry" } else { "started" }.into();
             }
         })
+    }
+
+    pub(super) fn needs_reference(&self) -> bool {
+        self.0.lock().expect("checkpoint").data.needs_reference
+    }
+
+    pub(super) fn reference(&self, required: bool) -> Result<(), String> {
+        self.edit(|s| s.needs_reference = required).map_err(|e| e.to_string())
     }
 
     pub fn active(&self) -> bool {
@@ -517,6 +531,11 @@ impl Journal {
         })?;
         let snapshot = artifact(&self.0.lock().expect("checkpoint").data.folder);
         self.edit(|s| s.artifact = snapshot)
+    }
+
+    pub(super) fn changed_since_write(&self) -> bool {
+        let file = self.0.lock().expect("checkpoint");
+        file.data.artifact.is_some() && artifact(&file.data.folder) != file.data.artifact
     }
 
     pub fn progress(&self, stage: &str, finished: bool, check: bool) -> io::Result<()> {

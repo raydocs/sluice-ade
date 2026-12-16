@@ -158,7 +158,7 @@ fn once(
             cwd,
             (prompt, prompt),
             &files,
-            &OnceLock::new(),
+            &mut ContextSnapshot::default(),
             (analyze, journal),
             stopped,
             &|note| ctx.io.err(&note),
@@ -170,6 +170,12 @@ pub(super) fn attachment(cwd: &Path, text: &str) -> Option<Result<Value, String>
     let text = text.trim().trim_matches(['\'', '"']);
     let path = cwd.join(text.strip_prefix("file://").unwrap_or(text));
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    if matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp")
+        && (text.starts_with("file://") || Path::new(text).is_absolute() || !text.contains(char::is_whitespace))
+        && !path.is_file()
+    {
+        return Some(Err("Image file missing. Paste the image again.".into()));
+    }
     if !matches!(extension.as_str(), "pdf" | "txt" | "md" | "csv") {
         return clipboard::image_file(path.to_str()?).map(|image| {
             image.map(|mut file| {
@@ -207,6 +213,7 @@ pub(super) struct Queue {
 
 #[derive(Default)]
 struct ContextSnapshot {
+    task: Option<codex::Task>,
     previous: String,
     documents: Vec<Value>,
     report: OnceLock<documents::Report>,
@@ -232,7 +239,9 @@ impl Queue {
                     .unwrap_or_default();
                 let (save, completed) = oneshot::channel();
                 self.completed = Some(completed);
+                let plain = !prompt.trim_start().starts_with('/');
                 let files = if local || analyze {
+                    context.task = None;
                     if new_files {
                         context.report = OnceLock::new();
                         let replace = images.iter().any(document);
@@ -240,22 +249,25 @@ impl Queue {
                         context.documents.extend(images);
                     }
                     std::mem::take(&mut context.documents)
+                } else if plain || prompt.split_whitespace().next() == Some("/batch") {
+                    let task = context.task.get_or_insert_default();
+                    if plain && !new_files {
+                        std::mem::take(&mut task.images)
+                    } else {
+                        images
+                    }
                 } else {
                     images
                 };
-                let request = if local
-                    || self.journal.as_ref().is_some_and(Journal::native)
-                    || context.previous.is_empty()
-                    || prompt.trim_start().starts_with('/')
-                    || new_files
-                {
-                    prompt.clone()
-                } else {
-                    format!(
-                        "Previous request (context only): {}\nCurrent request: {prompt}",
-                        context.previous
-                    )
-                };
+                let request =
+                    if !analyze || context.previous.is_empty() || prompt.trim_start().starts_with('/') || new_files {
+                        prompt.clone()
+                    } else {
+                        format!(
+                            "Previous request (context only): {}\nCurrent request: {prompt}",
+                            context.previous
+                        )
+                    };
                 let cwd = cwd.to_owned();
                 let journal = self.journal.clone();
                 std::thread::spawn(move || {
@@ -270,7 +282,7 @@ impl Queue {
                                 &cwd,
                                 (&request, &prompt),
                                 &files,
-                                &context.report,
+                                &mut context,
                                 (analyze, journal.as_ref()),
                                 stopped,
                                 &note,
@@ -289,13 +301,11 @@ impl Queue {
                         .map(|answer| {
                             if local || analyze {
                                 context.documents = files;
+                            } else if plain && let Some(task) = &mut context.task {
+                                task.images = files;
                             }
-                            if !local && !matches!(command, Some("/plans" | "/memory" | "/ask" | "/chat")) {
-                                context.previous = if command == Some("/use") {
-                                    String::new()
-                                } else {
-                                    prompt.chars().take(2000).collect()
-                                };
+                            if analyze {
+                                context.previous = prompt.chars().take(2000).collect();
                             }
                             let _ = save.send(context);
                             json!({"content":safe_text(&answer), "model":model})
@@ -332,10 +342,13 @@ impl Queue {
     }
 }
 
+#[derive(Clone)]
 struct File {
     name: String,
     path: PathBuf,
     pdf: bool,
+    vision: Option<codex::Vision>,
+    digest: Option<String>,
 }
 
 impl File {
@@ -344,16 +357,52 @@ impl File {
     }
 }
 
+fn decode_image(bytes: &[u8]) -> image::ImageResult<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    reader.decode()
+}
+
 fn execute(
     cwd: &Path,
     (prompt, current): (&str, &str),
     files: &[Value],
-    report: &OnceLock<documents::Report>,
+    context: &mut ContextSnapshot,
     (analyze, journal): (bool, Option<&Journal>),
     stopped: oneshot::Receiver<()>,
     note: &dyn Fn(String),
 ) -> Result<String, String> {
     let prompt = prompt.trim();
+    let report = &context.report;
+    if prompt.split_whitespace().next() == Some("/new") {
+        if prompt != "/new" || analyze || !files.is_empty() {
+            return Err("Use /new alone in a coding session. Nothing sent.".into());
+        }
+        context.task = None;
+        if let Some(journal) = journal {
+            journal.reference(false)?;
+        }
+        return Ok("Cleared the task and reference. Workspace edits remain.".into());
+    }
+    if !analyze && journal.is_some_and(Journal::needs_reference) && prompt.split_whitespace().next() == Some("/batch") {
+        return Err(
+            "Keep the request plain. Visual tasks already choose tools automatically. Use /new to clear the reference."
+                .into(),
+        );
+    }
+    if !analyze && !prompt.starts_with('/') && files.is_empty() && journal.is_some_and(Journal::needs_reference) {
+        return Err("Reference expired. Reattach the image and goal or use /new. Nothing sent.".into());
+    }
+    if !analyze
+        && !prompt.starts_with('/')
+        && !files.is_empty()
+        && !files.iter().any(document)
+        && let Some(journal) = journal
+    {
+        journal.reference(true)?;
+    }
     if prompt.is_empty() {
         return Err("Add a request for the attachments.".into());
     }
@@ -413,11 +462,19 @@ fn execute(
             return Err(format!("Unreadable image: {name}"));
         };
         let path = dir.path().join(format!("{index}.{ext}"));
+        let digest = if !analyze && !files.iter().any(document) {
+            decode_image(&bytes).map_err(|_| format!("Unreadable image: {name}. Reattach it."))?;
+            Some(nexus_client::base::sha256_hex(&[&bytes]))
+        } else {
+            None
+        };
         std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
         inputs.push(File {
             name: name.into(),
             path,
             pdf,
+            vision: None,
+            digest,
         });
     }
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -448,7 +505,7 @@ fn execute(
                     Ok(evidence.answer(prompt))
                 }
             } else {
-                codex::deliver(cwd, prompt, current.trim(), &inputs, note, journal).await
+                codex::deliver(cwd, prompt, current.trim(), &mut inputs, note, journal, context.task.as_mut()).await
             }
         };
         tokio::select! {
