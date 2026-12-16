@@ -290,22 +290,16 @@ pub async fn send_message(
     let question_json = message_to_json(&question_record);
 
     let history_messages: Vec<Value> = {
-        let mut inner = state.inner.lock().await;
-        let Some(pos) = inner.chat_sessions.iter().position(|s| s.id == id && s.scope == scope) else {
+        let inner = state.inner.lock().await;
+        let Some(session) = inner.chat_sessions.iter().find(|s| s.id == id && s.scope == scope) else {
             return api_error(StatusCode::NOT_FOUND, "session_not_found", "Chat session not found.");
         };
-        inner.chat_sessions[pos].messages.push(question_record);
-        inner.chat_sessions[pos].updated_at = now.clone();
-        inner.chat_sessions[pos].etag_version += 1;
-        let history = inner.chat_sessions[pos]
+        session
             .messages
             .iter()
+            .chain([&question_record])
             .map(|m| json!({ "role": m.role, "content": m.content }))
-            .collect();
-        let snapshot = inner.chat_sessions.clone();
-        drop(inner);
-        state.persist_chat_sessions(&snapshot).await;
-        history
+            .collect()
     };
 
     let mut upstream_body = json!({
@@ -352,6 +346,18 @@ pub async fn send_message(
         return resp;
     }
 
+    // Only accepted questions belong in the next turn's history. Desktop restores a refused send as a draft.
+    let snapshot = {
+        let mut inner = state.inner.lock().await;
+        let Some(session) = inner.chat_sessions.iter_mut().find(|s| s.id == id && s.scope == scope) else {
+            return api_error(StatusCode::NOT_FOUND, "session_not_found", "Chat session not found.");
+        };
+        session.messages.push(question_record);
+        session.updated_at = now;
+        session.etag_version += 1;
+        inner.chat_sessions.clone()
+    };
+    state.persist_chat_sessions(&snapshot).await;
     let upstream = crate::proxy::tracked_stream(state.clone(), scope, "chat", resolved_model.clone(), upstream_resp);
     let stream = build_chat_sse_stream(
         state,

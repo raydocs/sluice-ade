@@ -173,6 +173,13 @@ async fn mock_chat_completions(
         .and_then(|m| m.get("content"))
         .and_then(Value::as_str)
         .unwrap_or("");
+    if user_msg == "payment refused" {
+        return (
+            StatusCode::PAYMENT_REQUIRED,
+            Json(json!({"error":{"message":"payment required"}})),
+        )
+            .into_response();
+    }
     if user_msg == "error-frame" {
         return Response::new(Body::from(
             "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\ndata: {\"error\":{\"message\":\"overload\"}}\n\n",
@@ -749,6 +756,20 @@ async fn end_to_end_gateway_privacy_chat_and_permissions() {
         .expect("create chat");
     let chat_id = created_chat["id"].as_str().expect("chat id").to_string();
 
+    let rejected = authed
+        .stream_chat_message(
+            &chat_id,
+            json!({"content":"payment refused","model":"gpt-5.4"}),
+            None,
+            |_| {},
+        )
+        .await;
+    assert!(matches!(rejected, Err(nexus_client::Error::Core(error)) if error.status == 402));
+    let refused = authed
+        .get(&nexus_client::chat::session(&chat_id))
+        .await
+        .expect("chat after refusal");
+    assert_eq!(refused["messages"], json!([]));
     let mut streamed = String::new();
     let outcome = authed
         .stream_chat_message(

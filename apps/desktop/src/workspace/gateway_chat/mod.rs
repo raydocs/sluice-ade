@@ -217,6 +217,20 @@ impl State {
                 self.settle(&mut run, Outcome::Complete);
             }
             Event::AnswerFailed { error, .. } => {
+                // Queued sends already return to the held queue. Only restore a direct, unaccepted draft here.
+                if error == crate::pay_notice::SLUICE_PAYMENT_REQUIRED
+                    && !run.accepted
+                    && run.sent.is_none()
+                    && run.edit.is_none()
+                    && let Some(question) = run.entries.iter().rev().nth(1)
+                    && question.role == crate::model::Role::User
+                {
+                    run.edit = Some(super::chat_rewind::EditSent {
+                        turn,
+                        text: question.text.to_string(),
+                        draft: question.attachments.clone(),
+                    });
+                }
                 if let Some(entry) = run.entries.last_mut() {
                     entry.error = Some(error.into());
                     entry.touch();
