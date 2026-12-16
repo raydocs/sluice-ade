@@ -11,8 +11,6 @@ pub(super) const FLAGS: &[&str] = &[
     "-c",
     "features.code_mode_host={enabled=true,disable_in_process_fallback=true}",
     "-c",
-    "features.multi_agent_v2=false",
-    "-c",
     OUTPUT_LIMIT,
 ];
 
@@ -28,7 +26,6 @@ pub(super) fn related_reads(request: &str) -> bool {
     [
         "across files",
         "multiple files",
-        "search all files",
         "all callers",
         "across the repo",
         "跨文件",
@@ -44,7 +41,7 @@ pub(super) fn related_reads(request: &str) -> bool {
 fn direct_edits_do_not_need_a_feature_probe() {
     assert!(!related_reads("Change this heading"));
     assert!(related_reads("Find ALL callers of parse_user"));
-    assert!(related_reads("Search all files in catalog"));
+    assert!(!related_reads("Search all files in catalog"));
     assert!(related_reads("全仓查找这个函数"));
 }
 

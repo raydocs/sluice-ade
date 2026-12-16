@@ -64,7 +64,8 @@ PDF and other document sessions still stay offline by default. Reopen Wish to re
 Enter `/batch Find the retry policy, fix its limit and run its tests` in the Wish composer.
 From a trusted checkout, run `sluice wish '/batch Find the retry policy, fix its limit and run its tests'`.
 Omit `/batch` for small edits. Extra tool descriptions cost context even if the model only makes direct calls.
-With native history off, multi-file requests such as “search all files” can select Code Mode for the writer.
+With native history off, requests such as “find all callers” can select Code Mode for the writer.
+Simple file searches can use one direct command without loading extra tool descriptions.
 Automatic selection keeps the reviewer on direct tools to avoid sending extra tool descriptions twice.
 Explicit `/batch` requests Code Mode for both roles. Neither setting proves that Codex used a cell.
 If the feature check fails, automatic selection reports the fallback and uses direct tools. Explicit `/batch` stops instead.

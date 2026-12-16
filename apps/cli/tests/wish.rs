@@ -344,12 +344,13 @@ case "$*" in
     if grep -q 'exit 1' request; then echo 'module.exports = 42' > sum.js; else echo 'module.exports = 41' > sum.js; fi
     echo '{"type":"item.completed","item":{"type":"agent_message","text":"Changed sum.js"}}';;
   *read-only*)
+    case "$*" in *'features.multi_agent_v2=false'*'tool_output_token_limit=2048'*) ;; *) exit 4;; esac
     echo review >> calls
     test ! -e review-started || grep -q '42' sum.js
     touch review-started
     status=0
-    node --test check.js > test.log 2>&1 || status=$?
-    printf '{"type":"item.completed","item":{"type":"command_execution","command":"node --test check.js","exit_code":%s,"aggregated_output":"test.log"}}\n' "$status"
+    node --test --test-reporter=tap check.js > test.log 2>&1 || status=$?
+    printf '{"type":"item.completed","item":{"type":"command_execution","command":"node --test check.js","exit_code":%s,"aggregated_output":"%s"}}\n' "$status" "$(grep '^# pass' test.log)"
     printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"PASS\nMETHOD: validation\nprivate-output"}}';;
   *) exit 3;;
 esac
@@ -396,7 +397,7 @@ echo '{"type":"turn.completed"}'
     assert!(!fs::read_to_string(cwd.join("modes"))?.contains("batch"));
     fs::remove_file(cwd.join("modes"))?;
     fs::remove_file(cwd.join("review-started"))?;
-    let result = run("ChatGPT", "Search all files and fix rounding")?;
+    let result = run("ChatGPT", "Find all callers and fix rounding")?;
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     assert_eq!(
         fs::read_to_string(cwd.join("modes"))?,
