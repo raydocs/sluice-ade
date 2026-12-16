@@ -78,6 +78,20 @@ echo '{"type":"turn.completed"}'
     fs::write(&path, b"\x89PNG\r\n\x1a\n")?;
     assert!(!run("bad")?.status.success());
     image::RgbImage::new(8, 4).save(path)?;
+    for options in [&["--analyze"][..], &["--file", "layout.png"]] {
+        let rejected = Command::new(env!("CARGO_BIN_EXE_sluice"))
+            .current_dir(home)
+            .env_clear()
+            .env("HOME", home)
+            .env("PATH", std::env::var_os("PATH").expect("PATH"))
+            .env("NEXUS_CODEX_BIN", &bin)
+            .arg("wish")
+            .args(options)
+            .arg("/accept 1 stale")
+            .output()?;
+        assert!(!rejected.status.success() && String::from_utf8_lossy(&rejected.stderr).contains("Nothing sent"));
+        assert!(!home.join("calls").exists());
+    }
     fs::write(home.join("blind"), "")?;
     assert!(String::from_utf8_lossy(&run("blind")?.stderr).contains("image support"));
     assert!(!home.join("calls").exists());

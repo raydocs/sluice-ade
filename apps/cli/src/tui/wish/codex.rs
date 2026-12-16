@@ -262,7 +262,14 @@ pub(super) async fn deliver(
             return Err("Use /verify followed by the expected result.".into());
         }
         note("Independent review only · read-only".into());
-        return review(&bin, cwd, request, files, None).await?.0;
+        let before = super::session::artifact(cwd);
+        let verdict = review(&bin, cwd, request, files, None).await?.0;
+        if before != super::session::artifact(cwd)
+            || journal.is_some_and(|j| j.pending_review() && j.changed_since_write())
+        {
+            return Err("Workspace changed during review. Inspect edits before continuing.".into());
+        }
+        return verdict;
     }
     let resume = current.split_whitespace().next() == Some("/continue");
     let prompt = if resume {
@@ -303,6 +310,23 @@ pub(super) async fn deliver(
     } else {
         (prompt, None)
     };
+    if batch.is_none()
+        && files.is_empty()
+        && !current.starts_with('/')
+        && batch::related_reads(current)
+        && let Some(journal) = journal.filter(|j| !j.native())
+    {
+        if batch::check(&bin, cwd).await.is_ok() {
+            note("Related reads · requesting Code Mode · /evidence".into());
+            batch = Some(batch::Batch {
+                journal,
+                note,
+                repair: false,
+            });
+        } else {
+            note("Code Mode unavailable. Using direct tools.".into());
+        }
+    }
     let memory = if files.is_empty() && (!current.starts_with('/') || batch.is_some()) {
         Recall::load(cwd, if batch.is_some() { prompt } else { current }, note)
     } else {
@@ -435,8 +459,13 @@ async fn implement(
         }
         visual::check_account(bin, text_account).await?;
         let (result, checks) = review(bin, cwd, &request, &review_files, batch.as_ref()).await?;
-        if capture.is_some() && journal.is_some_and(Journal::changed_since_write) {
-            return Err("Workspace changed during visual review. Inspect the changes before /verify.".into());
+        if journal.is_some_and(Journal::changed_since_write) {
+            return Err(if capture.is_some() {
+                "Workspace changed during visual review. Inspect the changes before /verify."
+            } else {
+                "Workspace changed during review. Inspect edits before continuing."
+            }
+            .into());
         }
         match result {
             Ok(evidence) => {
@@ -786,6 +815,8 @@ async fn run_with_history(
             && event["type"] == "item.completed"
         {
             batch.observe(role, item);
+        } else if event["type"] == "item.completed" && item["type"] == "command_execution" && role != Role::Analyst {
+            super::session::record_command(if role == Role::Writer { "writer" } else { "review" }, item);
         }
         match (event["type"].as_str(), item["type"].as_str()) {
             (Some("thread.started"), _) => {
@@ -840,7 +871,8 @@ async fn run_with_history(
     let status = child.wait().await.map_err(|e| e.to_string())?;
     run.pid = None;
     if !status.success() || !complete || message.trim().is_empty() {
-        return Err(diagnostic.unwrap_or_else(|| codex_error(&serde_json::json!({"type":"error"}), model.is_some())));
+        let reason = diagnostic.unwrap_or_else(|| codex_error(&serde_json::json!({"type":"error"}), model.is_some()));
+        return Err(format!("Codex {status}: {reason}"));
     }
     super::session::terminal();
     Ok((message, checks))

@@ -5,7 +5,6 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use std::io::{self, BufRead, Read, Write};
 use std::sync::mpsc;
-use std::time::Duration;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, tag = "op", rename_all = "lowercase")]
@@ -14,6 +13,21 @@ enum Request {
         task: String,
         text: String,
         image: Option<String>,
+        #[serde(default)]
+        save: bool,
+    },
+    Recover {
+        task: String,
+        wave: u64,
+        action: Recovery,
+        waiting: Option<u64>,
+        version: Option<String>,
+    },
+    Evidence {
+        task: String,
+        wave: u64,
+        id: usize,
+        page: usize,
     },
     Stop {
         task: String,
@@ -21,7 +35,33 @@ enum Request {
     },
 }
 
-fn input(tx: mpsc::SyncSender<Request>) {
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Recovery {
+    Acknowledge,
+    Accept,
+    Remove,
+    Resume,
+}
+
+fn recovery(journal: &Journal) -> serde_json::Value {
+    let (_, _, waiting, interrupted) = journal.restore();
+    let first = waiting.first();
+    let text = first
+        .map(|v| v.1.as_str())
+        .filter(|text| super::session::retainable(text) && !journal.needs_reference());
+    json!({"interrupted":interrupted,"review":journal.pending_review(),"count":waiting.len(),
+        "version":if !interrupted && first.is_some() { journal.changed_version() } else { None },
+        "waiting":first.map(|v|v.0),"text":text.map(safe_text),"expired":journal.needs_reference()})
+}
+
+enum Message {
+    Request(Request),
+    Worker(u64, TurnEvent),
+    Closed,
+}
+
+fn input(tx: mpsc::SyncSender<Message>) {
     let mut stdin = io::stdin().lock();
     loop {
         let mut line = Vec::new();
@@ -31,10 +71,11 @@ fn input(tx: mpsc::SyncSender<Request>) {
         let Ok(request) = serde_json::from_slice(&line) else {
             break;
         };
-        if tx.send(request).is_err() {
-            break;
+        if tx.send(Message::Request(request)).is_err() {
+            return;
         }
     }
+    let _ = tx.send(Message::Closed);
 }
 
 pub(super) fn run(ctx: &Context) -> Result<(), String> {
@@ -50,7 +91,7 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
             .map_err(|e| e.to_string())
     };
     let (mut active, _, waiting, interrupted) = journal.restore();
-    if interrupted || !waiting.is_empty() || journal.native() {
+    if journal.native() {
         return emit(
             "blocked",
             active,
@@ -66,18 +107,105 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
     let mut queue = Queue::default();
     queue.journal = Some(journal.clone());
     let (tx, rx) = mpsc::sync_channel(1);
-    std::thread::spawn(move || input(tx));
     let (events, results) = mpsc::channel();
+    let worker = tx.clone();
+    std::thread::spawn(move || {
+        for (wave, event) in results {
+            if worker.send(Message::Worker(wave, event)).is_err() {
+                break;
+            }
+        }
+    });
+    std::thread::spawn(move || input(tx));
     let mut reference = None;
-    emit("ready", active, json!({"expired":journal.needs_reference()}))?;
+    let mut paused = interrupted || !waiting.is_empty();
+    let mut failed = false;
+    emit(if paused { "paused" } else { "ready" }, active, recovery(&journal))?;
     loop {
-        let request = if app.running() {
-            rx.try_recv()
-        } else {
-            rx.recv().map_err(|_| mpsc::TryRecvError::Disconnected)
-        };
-        match request {
-            Ok(Request::Send { task: id, text, image }) if id == task => {
+        let (wave, event) = match rx.recv() {
+            Ok(Message::Request(Request::Evidence {
+                task: id,
+                wave,
+                id: receipt,
+                page,
+            })) if id == task && wave == active && (failed || !app.running()) => {
+                let output = journal
+                    .control(&format!("/evidence {receipt} {page}"))
+                    .map_err(|e| e.to_string())?;
+                emit(
+                    "evidence",
+                    active,
+                    json!({"id":receipt,"page":page,"text":safe_text(&output)}),
+                )?;
+                continue;
+            }
+            Ok(Message::Request(Request::Recover {
+                task: id,
+                wave,
+                action,
+                waiting,
+                version,
+            })) if id == task && wave == active && paused && !failed && !app.running() => {
+                let (_, _, items, unknown) = journal.restore();
+                let first = items.first();
+                if first.map(|item| item.0) != waiting {
+                    continue;
+                }
+                match (action, first) {
+                    (Recovery::Accept, Some(_)) if !unknown => {
+                        let Some(version) = version else { continue };
+                        if journal.changed_version().as_ref() == Some(&version) {
+                            journal
+                                .control(&format!("/accept {wave} {version}"))
+                                .map_err(|e| e.to_string())?;
+                        }
+                    }
+                    (Recovery::Acknowledge, _) if unknown => {
+                        journal
+                            .control(&format!("/resolve {wave}"))
+                            .map_err(|e| e.to_string())?;
+                    }
+                    (Recovery::Remove, Some((n, ..))) => {
+                        journal.control(&format!("/drop {n}")).map_err(|e| e.to_string())?;
+                    }
+                    (Recovery::Resume, Some((_, text, _)))
+                        if !unknown && !journal.needs_reference() && super::session::retainable(text) =>
+                    {
+                        let Some(command) = app.resume_desktop_wish() else {
+                            return emit(
+                                "blocked",
+                                active + 1,
+                                json!("Cannot resume. Inspect the project and checkpoint. No work started."),
+                            );
+                        };
+                        paused = items.len() > 1;
+                        active += 1;
+                        emit("resumed", active, json!({"text":safe_text(text),"remaining":paused}))?;
+                        queue.handle(command, &ctx.cwd, &events);
+                        continue;
+                    }
+                    _ => continue,
+                }
+                app.restore_wishes(journal.clone(), 100);
+                let state = recovery(&journal);
+                paused = state["interrupted"] == true || state["count"] != 0;
+                emit(if paused { "paused" } else { "ready" }, active, state)?;
+                continue;
+            }
+            Ok(Message::Request(Request::Send { task: id, .. })) if id == task && paused => {
+                emit(
+                    "rejected",
+                    active,
+                    json!("Queue paused. Inspect waiting work before sending."),
+                )?;
+                continue;
+            }
+            Ok(Message::Request(Request::Send {
+                task: id,
+                text,
+                image,
+                save,
+            })) if id == task && !paused => {
                 let text = text.trim();
                 if text.is_empty()
                     || text.len() > 32_768
@@ -101,6 +229,7 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                 }
                 let attached = image.is_some();
                 let image = image.map(|data| json!({"name":"reference.png","data":data}));
+                journal.save_next_waiting_text(save && app.running());
                 let (wave, command) = match app.desktop_wish(text.into(), image) {
                     Ok(value) => value,
                     Err(error) => {
@@ -125,16 +254,15 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                     active = wave;
                     queue.handle(command, &ctx.cwd, &events);
                 }
+                continue;
             }
-            Ok(Request::Stop { task: id, wave }) if id == task && wave == active && app.running() => {
+            Ok(Message::Request(Request::Stop { task: id, wave })) if id == task && wave == active && app.running() => {
                 queue.handle(Command::Stop, &ctx.cwd, &events);
+                continue;
             }
-            Ok(_) => continue,
-            Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
-            Err(mpsc::TryRecvError::Empty) => {}
-        }
-        let Ok((wave, event)) = results.recv_timeout(Duration::from_millis(40)) else {
-            continue;
+            Ok(Message::Worker(wave, event)) => (wave, event),
+            Ok(Message::Request(_)) => continue,
+            Ok(Message::Closed) | Err(_) => return Ok(()),
         };
         if wave != active {
             continue;
@@ -154,12 +282,19 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                 emit(
                     "complete",
                     wave,
-                    json!({"reference":result["reference"],"summary":receipt.summary,"review":receipt.review,"render":render}),
+                    json!({"reference":result["reference"],"summary":receipt.summary,"review":receipt.review,"render":render,"receipts":journal.receipts()}),
                 )?;
             }
             TurnEvent::Done(Err(error)) => {
-                emit("failed", wave, json!(safe_text(&error.message)))?;
-                return Ok(());
+                emit(
+                    "failed",
+                    wave,
+                    json!({"reason":safe_text(&error.message),"receipts":journal.receipts()}),
+                )?;
+                failed = true;
+                // Keep this pipe read-only until closed so the user can inspect failure evidence.
+                paused = true;
+                continue;
             }
             _ => continue,
         }
@@ -173,8 +308,90 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                 wave + 1,
                 json!("Cannot checkpoint the next wish. Check sluice wish /status before retrying."),
             );
+        } else if paused {
+            emit("paused", active, recovery(&journal))?;
         }
     }
+}
+
+#[test]
+fn recovery_requires_consent_per_item_and_starts_only_one_writer() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let config = dir.path().join("config.json");
+    let tracked = dir.path().join("tracked");
+    std::fs::write(&tracked, "initial")?;
+    for args in [
+        &["init", "-q"][..],
+        &["add", "tracked"],
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "-qm",
+            "base",
+        ],
+    ] {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(dir.path())
+                .args(args)
+                .status()?
+                .success()
+        );
+    }
+    let journal = Journal::open(&config, dir.path())?;
+    journal.progress("done", true, true)?;
+    let app = |journal: Journal| {
+        let mut app = App::new(Theme::new(Style::new(false), None), super::MODEL.into(), None, vec![]);
+        app.wishes = true;
+        app.restore_wishes(journal, 100);
+        app
+    };
+    let mut original = app(journal.clone());
+    for (text, save) in [
+        ("first", false),
+        ("private", false),
+        ("password", true),
+        ("second", true),
+        ("third", true),
+    ] {
+        journal.save_next_waiting_text(save);
+        original.desktop_wish(text.into(), None).map_err(io::Error::other)?;
+    }
+    drop(original);
+    drop(journal);
+    std::fs::write(&tracked, "partial")?;
+    let journal = Journal::open(&config, dir.path())?;
+    assert_eq!(recovery(&journal)["interrupted"], true);
+    journal.control("/resolve 1")?;
+    let accept = || {
+        format!(
+            "/accept 1 {}",
+            recovery(&journal)["version"]
+                .as_str()
+                .expect("changed workspace version")
+        )
+    };
+    let stale = accept();
+    std::fs::write(&tracked, "new edits")?;
+    assert!(journal.control(&stale).is_err());
+    journal.control(&accept())?;
+    assert!(recovery(&journal)["version"].is_null());
+    for id in [1, 2] {
+        assert!(recovery(&journal)["text"].is_null());
+        journal.control(&format!("/drop {id}"))?;
+    }
+    assert_eq!(recovery(&journal)["text"], "second");
+    let mut restored = app(journal.clone());
+    assert!(restored.resume_desktop_wish().is_some());
+    journal.progress("done", true, false)?;
+    let done = TurnEvent::Done(Ok(json!({"content":"done","model":super::MODEL})));
+    assert!(restored.event(2, done, 100, 0).is_none());
+    assert_eq!(recovery(&journal)["text"], "third");
+    assert!(!journal.active());
+    Ok(())
 }
 
 #[test]

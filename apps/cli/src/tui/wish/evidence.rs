@@ -20,15 +20,30 @@ impl Trace {
             output.len()
         );
         let mut body = format!("{}\n", cmd.chars().take(512).collect::<String>());
-        let limit = output.floor_char_boundary(65_536);
-        body.push_str(&output[..limit]);
-        if limit < output.len() {
-            body.push_str("\n[output truncated]");
+        if output.len() > 65_536 {
+            body.push_str(&output[..output.floor_char_boundary(49_152)]);
+            body.push_str("\n[output truncated] · final 16 KiB follow\n");
+            body.push_str(&output[output.ceil_char_boundary(output.len() - 16_384)..]);
+        } else {
+            body.push_str(output);
         }
         if self.items.len() == 16 {
             self.items.pop_front();
         }
         self.items.push_back((self.serial, header, body));
+    }
+
+    pub(super) fn index(&self) -> Value {
+        Value::Array(
+            self.items
+                .iter()
+                .map(|(id, header, body)| {
+                    serde_json::json!({
+                        "id":id,"label":header,"pages":body.chars().count().div_ceil(2048)
+                    })
+                })
+                .collect(),
+        )
     }
 
     pub(super) fn show(&self, text: &str) -> String {
@@ -62,7 +77,7 @@ fn command_output_is_local_bounded_and_scoped_to_one_wave() -> std::io::Result<(
     let config = root.path().join("config.json");
     let journal = Journal::open(&config, root.path())?;
     journal.update(0, &[], false, Some((1, false)))?;
-    let item = serde_json::json!({"command":"rg needle", "exit_code":1, "aggregated_output":"界".repeat(25_000)});
+    let item = serde_json::json!({"command":"rg needle", "exit_code":1, "aggregated_output":format!("{}final error", "界".repeat(25_000))});
     for _ in 0..17 {
         journal.record("review", &item);
     }
@@ -70,7 +85,8 @@ fn command_output_is_local_bounded_and_scoped_to_one_wave() -> std::io::Result<(
     assert!(index.contains("#17 · review · exit 1") && !index.contains("needle") && !index.contains('界'));
     assert!(journal.control("/evidence 1")?.contains("Unknown"));
     assert!(journal.control("/evidence 17")?.contains("rg needle"));
-    assert!(journal.control("/evidence 17 11")?.contains("[output truncated]"));
+    assert!(journal.control("/evidence 17 9")?.contains("[output truncated]"));
+    assert!(journal.control("/evidence 17 11")?.ends_with("final error"));
     assert!(journal.control("/evidence 17 0")?.contains("pages 1 to 11"));
     journal.update(0, &[], false, Some((2, false)))?;
     assert!(journal.control("/evidence")?.contains("No batch"));

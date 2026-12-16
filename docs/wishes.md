@@ -11,7 +11,12 @@ Paste one screenshot up to 5 MiB and type your goal. Press Enter. Send refinemen
 Compare the reference and latest review image. Select Show details for the checks. Stop cancels the active wave.
 Desktop accepts plain requests and `/new`. The local `sluice wish --stdio` process owns the project queue and checkpoint.
 After a disconnect, inspect your files and run `sluice wish /status` in the project. Desktop never resends requests automatically.
-Use the terminal for recovery and other commands. Close the terminal session before reopening Desktop Wish.
+Close the terminal session before reopening Desktop Wish. Check running processes before acknowledging an interrupted write.
+Acknowledging never retries that write. For an interrupted review, close Wish and use `/verify` before skipping review.
+Remove the next waiting item or continue its saved text once. Each remaining item needs a separate choice.
+During execution, select Save next queued text locally before sending a self-contained request to retain it across restarts.
+This saves eligible text in the local checkpoint without enabling Codex history. Never include secrets. Filters can miss them.
+Desktop omits attachments, reference-dependent requests and unsaved text. Re-enter omitted requests with their context.
 
 Wish uses the Codex ChatGPT login independently of the chat gateway and agent payment settings.
 The embedded Sluice bridge needs both configured origins and a free default listener. Otherwise check your standalone bridge or custom gateway.
@@ -56,6 +61,8 @@ PDF and other document sessions still stay offline by default. Reopen Wish to re
 Enter `/batch Find the retry policy, fix its limit and run its tests` in the Wish composer.
 From a trusted checkout, run `sluice wish '/batch Find the retry policy, fix its limit and run its tests'`.
 Omit `/batch` for small edits. Extra tool descriptions cost context even if the model only makes direct calls.
+Plain requests mentioning multiple files or all callers can select Code Mode automatically when native history is off.
+If the feature check fails, automatic selection reports the fallback and uses direct tools. Explicit `/batch` stops instead.
 Use plain text with images. Keep documents, consultations and `/swarm` separate from `/batch`.
 
 Use a ChatGPT login and an official Codex CLI with experimental Code Mode and its separate host.
@@ -68,7 +75,9 @@ Wish checks test command events and exit codes, not a cell's summary alone.
 
 After the wave, enter `/evidence` in the same composer. Enter `/evidence 2` or `/evidence 2 3` for page three.
 Output can contain sensitive text. Wish keeps the latest 16 command receipts in memory until the next wave or exit.
+Direct coding commands also produce receipts. In Desktop, open Show details and select a receipt or Last page.
 Each holds up to 512 command characters and 64 KiB of Codex output. Codex can truncate output earlier.
+For larger output, Wish keeps the first 48 KiB and final 16 KiB. Pages contain up to 2,048 characters.
 One-shot commands exit immediately. Neither `/persist on` nor session recovery saves these receipts.
 
 Each Codex run has a 16 MiB event budget. The wave deadline is 30 minutes.
@@ -102,6 +111,9 @@ Check usage before retrying. `/resolve N` releases the pause without marking the
 
 After an interruption, inspect the working tree, running processes and subscription usage.
 Wish cannot determine whether a provider charged for an interrupted request.
+If edits changed the saved workspace, inspect them before continuing waiting work.
+Select Accept inspected edits or copy the exact `/accept` command from `/status` after resolving the interruption.
+This updates the checkpoint without starting a writer or approving the result.
 Use these commands in order as needed:
 
 1. Enter `/resolve 3` for unknown wave 3 after checking its effects. This acknowledges the interruption without replaying it.

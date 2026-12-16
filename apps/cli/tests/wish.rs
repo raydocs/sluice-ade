@@ -159,6 +159,22 @@ fn interrupted_wish_never_replays_and_continues_only_the_named_writer() -> std::
     let b = root.join("second");
     fs::create_dir(&a)?;
     fs::create_dir(&b)?;
+    fs::write(a.join("tracked"), "initial")?;
+    for args in [
+        &["init", "-q"][..],
+        &["add", "tracked"],
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "-qm",
+            "base",
+        ],
+    ] {
+        assert!(Command::new("git").current_dir(&a).args(args).status()?.success());
+    }
     let bin = root.join("codex");
     fs::write(
         &bin,
@@ -169,6 +185,7 @@ cat > input
 case "$*" in
   *read-only*)
     case "$*" in *--ephemeral*) ;; *) exit 9;; esac
+    if grep -q 'simulate concurrent edit' input; then echo changed >> tracked; fi
     node --test check.js >/dev/null
     echo '{"type":"item.completed","item":{"type":"command_execution","command":"node --test check.js","exit_code":0,"aggregated_output":"passed"}}';;
   *workspace-write*)
@@ -246,6 +263,11 @@ echo '{"type":"turn.completed"}'
     assert!(!b.join("input").exists());
     assert!(command(&a).arg("/resolve 1").output()?.status.success());
     assert_eq!(fs::read_to_string(a.join("calls"))?, "sent\n");
+    let conflict = command(&a).arg("/verify simulate concurrent edit").output()?;
+    assert!(
+        !conflict.status.success()
+            && String::from_utf8_lossy(&conflict.stderr).contains("Workspace changed during review")
+    );
     assert!(command(&a).arg("/verify existing changes").output()?.status.success());
     assert_eq!(fs::read_to_string(a.join("calls"))?, "sent\n");
     let result = command(&b)
@@ -254,7 +276,7 @@ echo '{"type":"turn.completed"}'
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     assert_eq!(fs::read_to_string(a.join("calls"))?, "sent\ncontinued\n");
     let done = command(&a).arg("/status").output()?;
-    assert!(String::from_utf8_lossy(&done.stdout).contains("Wave 3 · completed"));
+    assert!(String::from_utf8_lossy(&done.stdout).contains("Wave 4 · completed"));
     assert!(!command(&a).arg("/resume").output()?.status.success());
     fs::write(a.join("data.txt"), "from first")?;
     fs::write(b.join("data.txt"), "from second")?;
