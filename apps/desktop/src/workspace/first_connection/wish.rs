@@ -232,7 +232,9 @@ impl Wish {
                         self.draft = image;
                     }
                 }
-                self.status = message();
+                if !self.failed {
+                    self.status = message();
+                }
             }
             "accepted" if wave == self.latest + 1 => {
                 let Some((text, image)) = self.pending.take() else {

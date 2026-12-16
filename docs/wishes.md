@@ -111,6 +111,9 @@ Check usage before retrying. `/resolve N` releases the pause without marking the
 
 After an interruption, inspect the working tree, running processes and subscription usage.
 Wish cannot determine whether a provider charged for an interrupted request.
+If edits changed the saved workspace, inspect them before continuing waiting work.
+Select Accept inspected edits or copy the exact `/accept` command from `/status` after resolving the interruption.
+This updates the checkpoint without starting a writer or approving the result.
 Use these commands in order as needed:
 
 1. Enter `/resolve 3` for unknown wave 3 after checking its effects. This acknowledges the interruption without replaying it.

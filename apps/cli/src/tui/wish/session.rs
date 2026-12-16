@@ -140,7 +140,7 @@ pub(super) fn retainable(prompt: &str) -> bool {
             .any(|s| s.len() >= 24)
 }
 
-fn artifact(folder: &Path) -> Option<String> {
+pub(super) fn artifact(folder: &Path) -> Option<String> {
     let git = |args: &[&str]| {
         let output = std::process::Command::new("git")
             .current_dir(folder)
@@ -169,7 +169,7 @@ fn artifact(folder: &Path) -> Option<String> {
 pub(in crate::tui) fn is_control(text: &str) -> bool {
     matches!(
         text.split_whitespace().next(),
-        Some("/status" | "/resolve" | "/persist" | "/evidence")
+        Some("/status" | "/resolve" | "/accept" | "/persist" | "/evidence")
     )
 }
 
@@ -424,8 +424,18 @@ impl Journal {
         }
         if let Some(check) = &s.artifact {
             lines.push(format!("Checkpoint: {check}"));
-            if artifact(&s.folder).as_ref() != Some(check) {
+            let current = artifact(&s.folder);
+            if current.as_ref() != Some(check) {
                 lines.push("Workspace changed since checkpoint. Inspect git status and git diff.".into());
+                if !s.active
+                    && !s.waiting.is_empty()
+                    && let Some(version) = current
+                {
+                    lines.push(format!(
+                        "Accept inspected edits without running work: /accept {} {version}",
+                        s.wave
+                    ));
+                }
             }
         }
         if let Some(stage) = s.review {
@@ -486,6 +496,13 @@ impl Journal {
                         s.chat = None;
                     }
                 })?;
+            }
+            _ if !active && !waiting.is_empty() && text.starts_with("/accept ") => {
+                let version = self
+                    .changed_version()
+                    .filter(|v| text == format!("/accept {wave} {v}"))
+                    .ok_or_else(|| Error::other("Version mismatch. Inspect /status before accepting changes."))?;
+                self.edit(|s| s.artifact = Some(version))?;
             }
             _ if active && text == format!("/resolve {wave}") => {
                 self.edit(|s| {
@@ -608,6 +625,12 @@ impl Journal {
     pub(super) fn changed_since_write(&self) -> bool {
         let file = self.0.lock().expect("checkpoint");
         file.data.artifact.is_some() && artifact(&file.data.folder) != file.data.artifact
+    }
+
+    pub(super) fn changed_version(&self) -> Option<String> {
+        let file = self.0.lock().expect("checkpoint");
+        let expected = file.data.artifact.as_ref()?;
+        artifact(&file.data.folder).filter(|v| v != expected)
     }
 
     pub fn progress(&self, stage: &str, finished: bool, check: bool) -> io::Result<()> {

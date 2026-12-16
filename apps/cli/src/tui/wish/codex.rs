@@ -262,8 +262,11 @@ pub(super) async fn deliver(
             return Err("Use /verify followed by the expected result.".into());
         }
         note("Independent review only · read-only".into());
+        let before = super::session::artifact(cwd);
         let verdict = review(&bin, cwd, request, files, None).await?.0;
-        if journal.is_some_and(|j| j.pending_review() && j.changed_since_write()) {
+        if before != super::session::artifact(cwd)
+            || journal.is_some_and(|j| j.pending_review() && j.changed_since_write())
+        {
             return Err("Workspace changed during review. Inspect edits before continuing.".into());
         }
         return verdict;

@@ -13,7 +13,7 @@ use std::sync::{
 
 pub(super) enum Input {
     Send(String, String, Option<Arc<Vec<u8>>>, bool),
-    Recover(String, u64, &'static str, Option<u64>),
+    Recover(String, u64, &'static str, Option<u64>, Option<String>),
     Evidence(String, u64, u64, u64),
     Stop(String, u64),
 }
@@ -68,8 +68,8 @@ pub(super) fn open(path: PathBuf) -> (SyncSender<Input>, mpsc::Receiver<Result<E
                     Input::Send(task, text, image, save) => {
                         json!({"op":"send","task":task,"text":text,"save":save,"image":image.map(|b|STANDARD.encode(&*b))})
                     }
-                    Input::Recover(task, wave, action, waiting) => {
-                        json!({"op":"recover","task":task,"wave":wave,"action":action,"waiting":waiting})
+                    Input::Recover(task, wave, action, waiting, version) => {
+                        json!({"op":"recover","task":task,"wave":wave,"action":action,"waiting":waiting,"version":version})
                     }
                     Input::Evidence(task, wave, id, page) => {
                         json!({"op":"evidence","task":task,"wave":wave,"id":id,"page":page})

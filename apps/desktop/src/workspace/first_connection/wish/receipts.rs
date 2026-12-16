@@ -12,6 +12,7 @@ impl Wish {
         let waiting = state["waiting"].as_u64();
         let wave = self.finished;
         let button = |action: &'static str, label: &'static str| {
+            let version = state["version"].as_str().map(str::to_owned);
             div()
                 .id(action)
                 .cursor_pointer()
@@ -25,7 +26,7 @@ impl Wish {
                     if let Some(task) = &this.task
                         && this
                             .input
-                            .try_send(Input::Recover(task.clone(), wave, action, waiting))
+                            .try_send(Input::Recover(task.clone(), wave, action, waiting, version.clone()))
                             .is_err()
                     {
                         this.status = "Cannot reach Wish. Close and reopen to check the queue.".into();
@@ -35,6 +36,11 @@ impl Wish {
         };
         v_flex()
             .gap_3()
+            .when_some(state["version"].as_str(), |body, version| {
+                body.child(format!(
+                    "Workspace changed. Inspect git status and git diff before accepting {version}."
+                ))
+            })
             .when_some(waiting, |body, n| {
                 body.child(format!("{} waiting · Next #{n}", state["count"])).child(
                     state["text"]
@@ -56,9 +62,13 @@ impl Wish {
                             },
                         ))
                     })
-                    .when(state["interrupted"] == false && state["text"].is_string(), |row| {
-                        row.child(button("resume", "Continue next wish"))
+                    .when(state["version"].is_string(), |row| {
+                        row.child(button("accept", "Accept inspected edits"))
                     })
+                    .when(
+                        state["version"].is_null() && state["interrupted"] == false && state["text"].is_string(),
+                        |row| row.child(button("resume", "Continue next wish")),
+                    )
                     .when(waiting.is_some(), |row| row.child(button("remove", "Remove next wish"))),
             )
             .into_any_element()

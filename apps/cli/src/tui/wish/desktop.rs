@@ -21,6 +21,7 @@ enum Request {
         wave: u64,
         action: Recovery,
         waiting: Option<u64>,
+        version: Option<String>,
     },
     Evidence {
         task: String,
@@ -38,6 +39,7 @@ enum Request {
 #[serde(rename_all = "lowercase")]
 enum Recovery {
     Acknowledge,
+    Accept,
     Remove,
     Resume,
 }
@@ -49,6 +51,7 @@ fn recovery(journal: &Journal) -> serde_json::Value {
         .map(|v| v.1.as_str())
         .filter(|text| super::session::retainable(text) && !journal.needs_reference());
     json!({"interrupted":interrupted,"review":journal.pending_review(),"count":waiting.len(),
+        "version":if !interrupted && first.is_some() { journal.changed_version() } else { None },
         "waiting":first.map(|v|v.0),"text":text.map(safe_text),"expired":journal.needs_reference()})
 }
 
@@ -141,6 +144,7 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                 wave,
                 action,
                 waiting,
+                version,
             })) if id == task && wave == active && paused && !failed && !app.running() => {
                 let (_, _, items, unknown) = journal.restore();
                 let first = items.first();
@@ -148,6 +152,14 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
                     continue;
                 }
                 match (action, first) {
+                    (Recovery::Accept, Some(_)) if !unknown => {
+                        let Some(version) = version else { continue };
+                        if journal.changed_version().as_ref() == Some(&version) {
+                            journal
+                                .control(&format!("/accept {wave} {version}"))
+                                .map_err(|e| e.to_string())?;
+                        }
+                    }
                     (Recovery::Acknowledge, _) if unknown => {
                         journal
                             .control(&format!("/resolve {wave}"))
@@ -306,7 +318,31 @@ pub(super) fn run(ctx: &Context) -> Result<(), String> {
 fn recovery_requires_consent_per_item_and_starts_only_one_writer() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let config = dir.path().join("config.json");
+    let tracked = dir.path().join("tracked");
+    std::fs::write(&tracked, "initial")?;
+    for args in [
+        &["init", "-q"][..],
+        &["add", "tracked"],
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "-qm",
+            "base",
+        ],
+    ] {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(dir.path())
+                .args(args)
+                .status()?
+                .success()
+        );
+    }
     let journal = Journal::open(&config, dir.path())?;
+    journal.progress("done", true, true)?;
     let app = |journal: Journal| {
         let mut app = App::new(Theme::new(Style::new(false), None), super::MODEL.into(), None, vec![]);
         app.wishes = true;
@@ -326,9 +362,16 @@ fn recovery_requires_consent_per_item_and_starts_only_one_writer() -> io::Result
     }
     drop(original);
     drop(journal);
+    std::fs::write(&tracked, "partial")?;
     let journal = Journal::open(&config, dir.path())?;
     assert_eq!(recovery(&journal)["interrupted"], true);
     journal.control("/resolve 1")?;
+    let accept = || format!("/accept 1 {}", recovery(&journal)["version"].as_str().unwrap());
+    let stale = accept();
+    std::fs::write(&tracked, "new edits")?;
+    assert!(journal.control(&stale).is_err());
+    journal.control(&accept())?;
+    assert!(recovery(&journal)["version"].is_null());
     for id in [1, 2] {
         assert!(recovery(&journal)["text"].is_null());
         journal.control(&format!("/drop {id}"))?;
