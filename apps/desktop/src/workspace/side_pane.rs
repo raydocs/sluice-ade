@@ -2397,7 +2397,12 @@ impl Workspace {
                     );
                     return;
                 }
-                self.run_in_side_terminal("sluice wish", Some("Wish"), window, cx);
+                match self.scope_folder(&scope) {
+                    Ok(folder) => self.open_wish(folder.path, window, cx),
+                    Err(error) => {
+                        self.show_notice(error, None, nexus_desktop_core::notice::NOTICE, cx);
+                    }
+                }
             }
             Command::NewTerminal => self.new_side_terminal(window, cx),
             Command::Browser => self.pick_tool(Tool::Browser, window, cx),

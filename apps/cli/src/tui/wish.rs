@@ -1,6 +1,7 @@
 //! Documents stay offline unless the user opens an analysis session explicitly.
 
 mod codex;
+mod desktop;
 mod documents;
 mod evidence;
 mod memory;
@@ -40,6 +41,9 @@ pub(crate) fn run(args: &[String], ctx: &Context) -> i32 {
 }
 
 fn launch(args: &[String], ctx: &Context) -> Result<(), String> {
+    if args == ["--stdio"] {
+        return desktop::run(ctx);
+    }
     let analyze = args.first().is_some_and(|arg| arg == "--analyze");
     let mut args = &args[usize::from(analyze)..];
     let mut cwd = ctx.cwd.clone();
@@ -311,10 +315,12 @@ impl Queue {
                     };
                     let result = outcome
                         .map(|mut answer| {
+                            let mut reference = None;
                             if local || analyze {
                                 context.documents = files;
                             } else if plain && let Some(task) = &mut context.task {
                                 if !files.is_empty() {
+                                    reference = Some(task.reference_wave);
                                     answer.push_str(&format!(
                                         "\nReference from wave {} · /new clears it",
                                         task.reference_wave
@@ -326,7 +332,7 @@ impl Queue {
                                 context.previous = prompt.chars().take(2000).collect();
                             }
                             let _ = save.send(context);
-                            json!({"content":safe_text(&answer), "model":model})
+                            json!({"content":safe_text(&answer), "model":model,"reference":reference})
                         })
                         .map_err(|msg| CliError::new(format!("Wave {turn}: {}", safe_text(&msg))));
                     let _ = events.send((turn, TurnEvent::Done(result)));

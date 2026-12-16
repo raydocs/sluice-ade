@@ -11,6 +11,18 @@ use crate::code_run::{CodeEvent, CodeRunner};
 use crate::pages::local_providers::{self, SetupForm};
 use crate::workspace::{Auth, View, Workspace, local_mode::Entry, machine_source::MachineSource, overlay::OverlaySlot};
 
+#[gpui_kit::test]
+fn only_the_running_bridge_at_the_default_address_offers_sluice_sign_in(cx: &mut TestAppContext) {
+    use super::GatewayEntry;
+    let default = nexus_client::config::DEFAULT_URL;
+    cx.update(|cx| {
+        assert_eq!(GatewayEntry::for_url(default, cx), GatewayEntry::Standalone);
+        cx.set_global(crate::EmbeddedGateway);
+        assert_eq!(GatewayEntry::for_url(default, cx), GatewayEntry::Embedded);
+        assert_eq!(GatewayEntry::for_url("https://other.example", cx), GatewayEntry::Custom);
+    });
+}
+
 fn fixture<'a>(
     cx: &'a mut TestAppContext,
     gateway: &str,

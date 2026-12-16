@@ -9,6 +9,42 @@ use gpui_kit::*;
 use super::sign_in_view::{Screen, SignIn, SignInEvent, locked_url};
 use super::{Auth, Workspace};
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum GatewayEntry {
+    Embedded,
+    Standalone,
+    Custom,
+}
+
+impl GatewayEntry {
+    pub(super) fn for_url(url: &str, cx: &App) -> Self {
+        if url != nexus_client::config::DEFAULT_URL {
+            Self::Custom
+        } else if cx.has_global::<crate::EmbeddedGateway>() {
+            Self::Embedded
+        } else {
+            Self::Standalone
+        }
+    }
+
+    pub(super) fn description(&self) -> (&'static str, &'static str) {
+        match self {
+            Self::Embedded => (
+                "Sluice account",
+                "Sign in through Sluice Portal. Chat uses your Sluice account. Check agent payment in Settings.",
+            ),
+            Self::Standalone => (
+                "Standalone bridge",
+                "Built-in Sluice sign-in is unavailable. Start your own bridge before signing in. Its provider may charge you.",
+            ),
+            Self::Custom => (
+                "Custom gateway",
+                "Your configured gateway handles sign-in and usage. Check its billing terms before sending requests.",
+            ),
+        }
+    }
+}
+
 /// The sign-in page's view, and the window's subscription to its events.
 pub(super) struct SignInSlot {
     pub(super) view: Entity<SignIn>,

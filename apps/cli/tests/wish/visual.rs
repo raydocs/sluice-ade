@@ -121,5 +121,64 @@ echo '{"type":"turn.completed"}'
         fs::read_to_string(home.join("calls"))?,
         "writer\nreview\nwriter\nreview\nwriter\nwriter\n"
     );
+    fs::remove_file(home.join("switched"))?;
+    desktop_followup(home, &bin)?;
+    Ok(())
+}
+
+fn desktop_followup(home: &std::path::Path, bin: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    use base64::Engine as _;
+    use serde_json::{Value, json};
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sluice"))
+        .current_dir(home)
+        .env_clear()
+        .env("HOME", home)
+        .env("MODE", "ok")
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("NEXUS_CODEX_BIN", bin)
+        .args(["wish", "--stdio"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut next = || loop {
+        let event: Value = serde_json::from_str(&output.next().unwrap().unwrap()).unwrap();
+        if event["kind"] != "progress" {
+            break event;
+        }
+    };
+    let ready = next();
+    assert_eq!(ready["kind"], "ready");
+    let task = &ready["task"];
+    let wave = ready["wave"].as_u64().unwrap() + 1;
+    writeln!(input, "{}", json!({"op":"send","task":task,"text":"/ask claude hi"}))?;
+    assert_eq!(next()["kind"], "rejected");
+    let image = base64::engine::general_purpose::STANDARD.encode(fs::read(home.join("layout.png"))?);
+    writeln!(
+        input,
+        "{}",
+        json!({"op":"send","task":task,"text":"Match this","image":image})
+    )?;
+    writeln!(input, "{}", json!({"op":"send","task":task,"text":"再紧一点"}))?;
+    for (kind, id) in [
+        ("accepted", wave),
+        ("accepted", wave + 1),
+        ("complete", wave),
+        ("started", wave + 1),
+        ("complete", wave + 1),
+    ] {
+        let event = next();
+        assert_eq!(event["task"], *task);
+        assert_eq!(event["kind"], kind, "{event}");
+        assert_eq!(event["wave"], id);
+        if kind != "started" {
+            assert_eq!(event["data"]["reference"], wave);
+        }
+    }
+    drop(input);
+    assert!(child.wait()?.success());
     Ok(())
 }

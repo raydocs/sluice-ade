@@ -139,7 +139,7 @@ fn wish_followups_keep_the_goal_and_recent_constraints_without_replaying_the_tra
     assert_eq!(task.request("新请求", true), "新请求");
 }
 
-fn read(path: &Path) -> Option<Vec<u8>> {
+pub(super) fn read(path: &Path) -> Option<Vec<u8>> {
     use std::io::Read;
     let meta = path.symlink_metadata().ok()?;
     if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES as u64 {

@@ -8,12 +8,19 @@ use nexus_providers::{InstanceId, KeyVendor, ProviderKind};
 use nexus_workbench::provider::ProviderUi as _;
 use serde::{Deserialize, Serialize};
 
-use super::{Auth, View, Workspace, local_mode::Entry};
+use super::{Auth, View, Workspace, local_mode::Entry, sign_in::GatewayEntry};
 use crate::pages::{local_providers, ui};
 use crate::palette::Palette;
 
+mod wish;
+
 pub(super) enum Page {
     Choices,
+    Wish {
+        project: String,
+        view: Entity<wish::Wish>,
+        _close: Subscription,
+    },
     KeyVendor,
     Form {
         editor: Entity<local_providers::Editor>,
@@ -138,7 +145,59 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn open_wish(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.code_form.project.clone() else {
+            return;
+        };
+        if let Some(Page::Wish {
+            view, project: current, ..
+        }) = &self.local_mode.connection
+        {
+            if current == &project {
+                window.focus(&view.read(cx).focus(cx), cx);
+                return;
+            }
+            self.show_notice(
+                "Close Wish in the previous project first.",
+                None,
+                nexus_desktop_core::notice::NOTICE,
+                cx,
+            );
+            return;
+        }
+        if matches!(self.local_mode.connection, Some(Page::Form { .. } | Page::KeyVendor)) {
+            self.show_notice(
+                "Finish or cancel connection setup first.",
+                None,
+                nexus_desktop_core::notice::NOTICE,
+                cx,
+            );
+            return;
+        }
+        let choices = self.local_mode.connection.is_some();
+        let view = cx.new(|cx| wish::Wish::new(path, window, cx));
+        let close = cx.subscribe_in(&view, window, move |this, _, _: &(), window, cx| {
+            if choices {
+                this.show_first_connection(Page::Choices, window, cx);
+            } else {
+                this.show_first_session(window, cx);
+            }
+        });
+        window.focus(&view.read(cx).focus(cx), cx);
+        self.local_mode.connection = Some(Page::Wish {
+            project,
+            view,
+            _close: close,
+        });
+        cx.notify();
+    }
+
     pub(super) fn connection_open(&self) -> bool {
+        if let Some(Page::Wish { project, .. }) = &self.local_mode.connection {
+            return matches!(self.view, View::NewCode)
+                && self.code_form.project.as_ref() == Some(project)
+                && !self.cloud_ui.on;
+        }
         self.is_local() && matches!(self.view, View::NewCode) && self.local_mode.connection.is_some()
     }
 
@@ -158,8 +217,11 @@ impl Workspace {
             ProviderKind::ApiKey => self.show_first_connection(Page::KeyVendor, window, cx),
             ProviderKind::OpenAiCompatible => self.open_connection_form(local_providers::SetupForm::Server, window, cx),
             ProviderKind::NexusCloud => {
+                let entry = GatewayEntry::for_url(self.gateway.url(), cx);
                 self.leave_local(Auth::SignedOut { error: None }, window, cx);
-                self.submit_browser_sign_in(window, cx);
+                if entry != GatewayEntry::Standalone {
+                    self.submit_browser_sign_in(window, cx);
+                }
             }
         }
     }
@@ -299,16 +361,32 @@ impl Workspace {
         };
         let body = v_flex().w_full().max_w(px(500.)).gap(px(12.));
         let body = match page {
+            Page::Wish { view, .. } => return view.clone().into_any_element(),
             Page::Choices => body
                 .child(super::sign_in_parts::heading("Choose a connection", palette))
+                .child(
+                    connection_row(
+                        "local-wish",
+                        "Sluice Wish",
+                        "Use Codex with your ChatGPT subscription in the selected local project. No gateway required.",
+                        Lucide::Terminal,
+                        palette,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.run_workbench(super::side_pane::Command::Wish, window, cx)
+                    })),
+                )
                 .children(ProviderKind::ALL.map(|kind| {
-                    let (title, icon) = match kind {
-                        ProviderKind::CliSubscription => ("CLI subscription", Lucide::Terminal),
-                        ProviderKind::ApiKey => ("API key", Lucide::Key),
-                        ProviderKind::OpenAiCompatible => ("OpenAI-compatible server", Lucide::Server),
-                        ProviderKind::NexusCloud => ("Cloud", Lucide::Cloud),
+                    let (title, detail, icon) = match kind {
+                        ProviderKind::CliSubscription => ("CLI subscription", kind.summary(), Lucide::Terminal),
+                        ProviderKind::ApiKey => ("API key", kind.summary(), Lucide::Key),
+                        ProviderKind::OpenAiCompatible => ("OpenAI-compatible server", kind.summary(), Lucide::Server),
+                        ProviderKind::NexusCloud => {
+                            let (title, detail) = GatewayEntry::for_url(self.gateway.url(), cx).description();
+                            (title, detail, Lucide::Cloud)
+                        }
                     };
-                    connection_row(kind.as_str(), title, kind.summary(), icon, palette)
+                    connection_row(kind.as_str(), title, detail, icon, palette)
                         .on_click(cx.listener(move |this, _, window, cx| this.choose_connection(kind, window, cx)))
                 })),
             Page::KeyVendor => body
