@@ -90,7 +90,7 @@ echo '{"type":"turn.completed"}'
     for (prompt, mode, reason) in [
         ("add test", "guard", "start unconfirmed"),
         ("/verify test", "denied", "review not started"),
-        ("/verify test", "failed", "review failed"),
+        ("/verify test", "failed", "review unavailable"),
         ("/verify test", "lost", "review outcome unknown"),
     ] {
         let error = run(prompt, mode, 1);
@@ -131,8 +131,17 @@ echo '{"type":"turn.completed"}'
             .count(),
         1
     );
-    for (i, mode) in ["no_check", "unclear", "missing_exit"].iter().enumerate() {
-        assert!(run("new change", mode, 1).contains("/verify"));
+    for (i, (mode, reason)) in [
+        ("no_check", "no recognized standalone test"),
+        ("unclear", "expected PASS or FAIL"),
+        ("missing_exit", "missing test exit"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let error = run("new change", mode, 1);
+        assert!(error.contains("/verify") && error.contains(reason), "{error}");
+        assert!(run("/status", mode, 0).contains(reason));
         run("/verify test", "pass", 0);
         assert_eq!(
             fs::read_to_string(root.join("calls"))?
@@ -141,7 +150,7 @@ echo '{"type":"turn.completed"}'
             i + 2
         );
     }
-    assert!(run("new change", "blocked", 1).contains("review failed"));
+    assert!(run("new change", "blocked", 1).contains("no recognized standalone test"));
     assert_eq!(
         fs::read_to_string(root.join("calls"))?
             .matches("workspace-write")
@@ -385,6 +394,14 @@ echo '{"type":"turn.completed"}'
     assert!(writer.contains("Recheck rounding") && !writer.contains("regression risk"));
     assert!(reviewer.contains("regression risk: node --test exit 1") && !reviewer.contains("Recheck rounding"));
     assert!(!fs::read_to_string(cwd.join("modes"))?.contains("batch"));
+    fs::remove_file(cwd.join("modes"))?;
+    fs::remove_file(cwd.join("review-started"))?;
+    let result = run("ChatGPT", "Search all files and fix rounding")?;
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert_eq!(
+        fs::read_to_string(cwd.join("modes"))?,
+        "batch\ndirect\ndirect\ndirect\n"
+    );
     fs::remove_file(cwd.join("modes"))?;
     fs::remove_file(cwd.join("review-started"))?;
     let batch = "/batch Fix rounding in sum.js";

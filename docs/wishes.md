@@ -64,7 +64,9 @@ PDF and other document sessions still stay offline by default. Reopen Wish to re
 Enter `/batch Find the retry policy, fix its limit and run its tests` in the Wish composer.
 From a trusted checkout, run `sluice wish '/batch Find the retry policy, fix its limit and run its tests'`.
 Omit `/batch` for small edits. Extra tool descriptions cost context even if the model only makes direct calls.
-Plain requests mentioning multiple files or all callers can select Code Mode automatically when native history is off.
+With native history off, multi-file requests such as “search all files” can select Code Mode for the writer.
+Automatic selection keeps the reviewer on direct tools to avoid sending extra tool descriptions twice.
+Explicit `/batch` requests Code Mode for both roles. Neither setting proves that Codex used a cell.
 If the feature check fails, automatic selection reports the fallback and uses direct tools. Explicit `/batch` stops instead.
 Use plain text with images. Keep documents, consultations and `/swarm` separate from `/batch`.
 
@@ -258,6 +260,9 @@ One writer runs by default. Do not start separate writers in the same checkout.
 A fresh read-only Codex process reviews each attempt. It must report `PASS` and run a recognized test command with output.
 Examples include `cargo test`, `npm test`, `node --test`, `go test` and `pytest`.
 The CLI checks reported command events, not test coverage. Compound shell commands do not count.
+Reviewers run the test separately and use a 2,048-token tool output setting.
+Check `/status` for missing test commands, incomplete results, invalid verdicts or an unavailable reviewer.
+These states pause the queue without starting a repair. Use `/verify` to retry only the review.
 Some suites need writes that the read-only sandbox denies.
 A failed review goes back for one repair and a fresh review. A wave times out after 30 minutes.
 Inspect partial edits after failures or cancellation. The workflow does not publish changes.
