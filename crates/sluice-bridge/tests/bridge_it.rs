@@ -1370,21 +1370,24 @@ async fn portal_device_login_issues_per_user_key_and_identity() {
             .send()
     };
     assert_eq!(
-        send(derived["token"].as_str().unwrap(), start.clone())
+        send(derived["token"].as_str().expect("derived token"), start.clone())
             .await
-            .unwrap()
+            .expect("derived token response")
             .status(),
         403
     );
     for (id, proof, status) in [("a", "c", 403), ("d", "b", 502)] {
         let body = json!({"action":"read", "id":id.repeat(32),"proof":proof.repeat(64)});
-        assert_eq!(send(&grant.token, body).await.unwrap().status(), status);
+        assert_eq!(
+            send(&grant.token, body).await.expect("read error response").status(),
+            status
+        );
     }
     let read = json!({"action":"read", "id":pending["id"],"proof":start["proof"]});
-    let reply = send(&grant.token, read).await.unwrap();
+    let reply = send(&grant.token, read).await.expect("statement response");
     assert_eq!(reply.headers()["cache-control"], "no-store");
     assert_eq!(
-        reply.json::<Value>().await.unwrap(),
+        reply.json::<Value>().await.expect("statement JSON"),
         json!({"currency":"CNY","balance_micro":3456789,
         "entries":[{"delta_micro":-11,"created_at":1700000000}]})
     );
@@ -1426,16 +1429,22 @@ async fn portal_device_login_issues_per_user_key_and_identity() {
     let forwarded = serde_json::to_string(&masked_bodies).expect("json");
     assert!(!forwarded.contains("sk-ap-portal-user-secret-123"));
 
-    let id = tokens_json["tokens"][0]["id"].as_str().unwrap();
+    let id = tokens_json["tokens"][0]["id"].as_str().expect("device token ID");
     raw_http
         .delete(format!("{bridge_url}/v1/auth/tokens/{id}"))
         .bearer_auth(&grant.token)
         .send()
         .await
-        .unwrap()
+        .expect("revocation response")
         .error_for_status()
-        .unwrap();
-    assert_eq!(send(&grant.token, start).await.unwrap().status(), 401);
+        .expect("revoke device");
+    assert_eq!(
+        send(&grant.token, start)
+            .await
+            .expect("revoked token response")
+            .status(),
+        401
+    );
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
