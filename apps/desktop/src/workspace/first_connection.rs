@@ -400,7 +400,10 @@ impl Workspace {
                 .child(connection_row("subscriptions", "Use existing subscriptions", "Sluice Wish, Codex, Claude Code and other CLI sign-ins.", Lucide::Terminal, palette)
                     .on_click(cx.listener(|this, _, window, cx| this.show_first_connection(Page::Subscriptions, window, cx))))
                 .child(connection_row("advanced", "Advanced setup", "Use an API key or a custom model server. Provider charges may apply.", Lucide::Server, palette)
-                    .on_click(cx.listener(|this, _, window, cx| this.show_first_connection(Page::Advanced, window, cx)))),
+                    .on_click(cx.listener(|this, _, window, cx| this.show_first_connection(Page::Advanced, window, cx))))
+                .child(focusable_connection_control(super::sign_in_parts::button(
+                    "cancel-connection", super::sign_in_parts::Button::Ghost, "Cancel", None, palette,
+                ), palette.strong).on_click(cx.listener(|this, _, window, cx| this.show_first_session(window, cx)))),
             Page::Subscriptions => body
                 .child(super::sign_in_parts::heading("Use existing subscriptions", palette))
                 .child(

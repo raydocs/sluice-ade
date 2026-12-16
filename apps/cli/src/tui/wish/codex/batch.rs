@@ -21,6 +21,29 @@ pub(super) struct Batch<'a> {
     pub repair: bool,
 }
 
+pub(super) fn related_reads(request: &str) -> bool {
+    let text = request.to_lowercase();
+    [
+        "across files",
+        "multiple files",
+        "all callers",
+        "across the repo",
+        "跨文件",
+        "多文件",
+        "所有调用方",
+        "全仓",
+    ]
+    .iter()
+    .any(|phrase| text.contains(phrase))
+}
+
+#[test]
+fn direct_edits_do_not_need_a_feature_probe() {
+    assert!(!related_reads("Change this heading"));
+    assert!(related_reads("Find ALL callers of parse_user"));
+    assert!(related_reads("全仓查找这个函数"));
+}
+
 pub(super) async fn check(bin: &Path, cwd: &Path) -> Result<(), String> {
     let probe = tokio::time::timeout(
         Duration::from_secs(5),

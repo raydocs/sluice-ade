@@ -12,7 +12,9 @@ use std::sync::{
 };
 
 pub(super) enum Input {
-    Send(String, String, Option<Arc<Vec<u8>>>),
+    Send(String, String, Option<Arc<Vec<u8>>>, bool),
+    Recover(String, u64, &'static str, Option<u64>),
+    Evidence(String, u64, u64, u64),
     Stop(String, u64),
 }
 
@@ -63,8 +65,14 @@ pub(super) fn open(path: PathBuf) -> (SyncSender<Input>, mpsc::Receiver<Result<E
         std::thread::spawn(move || {
             for input in rx {
                 let request = match input {
-                    Input::Send(task, text, image) => {
-                        json!({"op":"send","task":task,"text":text,"image":image.map(|b|STANDARD.encode(&*b))})
+                    Input::Send(task, text, image, save) => {
+                        json!({"op":"send","task":task,"text":text,"save":save,"image":image.map(|b|STANDARD.encode(&*b))})
+                    }
+                    Input::Recover(task, wave, action, waiting) => {
+                        json!({"op":"recover","task":task,"wave":wave,"action":action,"waiting":waiting})
+                    }
+                    Input::Evidence(task, wave, id, page) => {
+                        json!({"op":"evidence","task":task,"wave":wave,"id":id,"page":page})
                     }
                     Input::Stop(task, wave) => json!({"op":"stop","task":task,"wave":wave}),
                 };
@@ -98,7 +106,7 @@ pub(super) fn open(path: PathBuf) -> (SyncSender<Input>, mpsc::Receiver<Result<E
         }
         drop(stdout);
         push(Err(
-            "Wish disconnected. Nothing was resent. Check sluice wish /status before reopening.".into(),
+            "Wish disconnected. The write outcome is unknown. Inspect edits, then close and reopen Wish. Nothing was resent.".into(),
         ));
         if let Err(error) = child.wait() {
             log::warn!("Wish process: {error}");

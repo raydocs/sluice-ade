@@ -760,6 +760,13 @@ impl App {
         self.enqueue(prompt, images, width, now_ms)
     }
 
+    pub(super) fn resume_desktop_wish(&mut self) -> Option<Command> {
+        let (_, text, images) = self.queued.remove(0);
+        // A recovery click authorizes one waiting request, never the whole saved queue.
+        self.paused = !self.queued.is_empty();
+        self.submit(text, images, 100, 0)
+    }
+
     pub(super) fn desktop_wish(
         &mut self,
         mut prompt: String,

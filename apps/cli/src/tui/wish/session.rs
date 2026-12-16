@@ -55,6 +55,8 @@ impl Review {
 
 struct FileState {
     checkpoint: Option<(File, PathBuf)>,
+    revision: Option<[u8; 32]>,
+    save_next: bool,
     data: State,
     evidence: super::evidence::Trace,
     receipt: Option<Receipt>,
@@ -189,6 +191,14 @@ pub(super) fn register(mark: &nexus_workbench::run_mark::RunMark) -> Result<(), 
         .unwrap_or(Ok(()))
 }
 
+pub(super) fn record_command(stage: &str, item: &Value) {
+    let _ = CURRENT.try_with(|journal| {
+        if let Some(journal) = journal {
+            journal.record(stage, item);
+        }
+    });
+}
+
 // A cancelled future cannot report completion. Count each parallel child separately.
 pub(super) fn dispatched() {
     let _ = OUTSTANDING.try_with(|count| count.set(count.get() + 1));
@@ -264,6 +274,8 @@ impl Journal {
     pub fn in_memory(folder: &Path) -> Self {
         Self(Arc::new(Mutex::new(FileState {
             checkpoint: None,
+            revision: None,
+            save_next: false,
             evidence: Default::default(),
             receipt: None,
             data: State {
@@ -299,8 +311,11 @@ impl Journal {
             .map_err(|_| Error::other("Wish already open for this project. Return to that terminal."))?;
         let path = dir.join(format!("{key}.json"));
         let repository = Repository::discover(&folder).map(|r| r.fingerprint());
+        let mut revision = None;
         let data = if path.try_exists()? {
-            let mut saved: State = serde_json::from_slice(&fs::read(&path)?)?;
+            let bytes = fs::read(&path)?;
+            revision = Some(Sha256::digest(&bytes).into());
+            let mut saved: State = serde_json::from_slice(&bytes)?;
             // Older checkpoints entered this stage only after a successful writer turn.
             if saved.active && saved.progress.starts_with("independent review ") && saved.review.is_none() {
                 saved.review = Some(Review::Interrupted);
@@ -332,6 +347,8 @@ impl Journal {
         };
         Ok(Self(Arc::new(Mutex::new(FileState {
             checkpoint: Some((lock, path)),
+            revision,
+            save_next: false,
             data,
             evidence: Default::default(),
             receipt: None,
@@ -344,16 +361,28 @@ impl Journal {
             change(&mut file.data);
             return Ok(());
         };
+        let revision = if path.try_exists()? {
+            Some(Sha256::digest(fs::read(path)?).into())
+        } else {
+            None
+        };
+        if file.revision != revision {
+            return Err(Error::other(
+                "Checkpoint changed outside this session. Stop and inspect /status. No replay.",
+            ));
+        }
         let mut next = file.data.clone();
         change(&mut next);
         let dir = path.parent().expect("session directory");
         let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-        serde_json::to_writer(&mut tmp, &next)?;
+        let bytes = serde_json::to_vec(&next)?;
+        tmp.write_all(&bytes)?;
         tmp.flush()?;
         tmp.as_file().sync_all()?;
         tmp.persist(path)?;
         #[cfg(unix)]
         File::open(dir)?.sync_all()?;
+        file.revision = Some(Sha256::digest(bytes).into());
         file.data = next;
         Ok(())
     }
@@ -423,6 +452,10 @@ impl Journal {
         self.0.lock().expect("checkpoint").evidence.record(stage, item);
     }
 
+    pub(super) fn receipts(&self) -> Value {
+        self.0.lock().expect("checkpoint").evidence.index()
+    }
+
     pub fn control(&self, text: &str) -> io::Result<String> {
         if text.split_whitespace().next() == Some("/evidence") {
             return Ok(self.0.lock().expect("checkpoint").evidence.show(text));
@@ -474,6 +507,10 @@ impl Journal {
         Ok(self.status())
     }
 
+    pub(super) fn save_next_waiting_text(&self, save: bool) {
+        self.0.lock().expect("checkpoint").save_next = save;
+    }
+
     pub fn update(
         &self,
         serial: u64,
@@ -483,10 +520,20 @@ impl Journal {
     ) -> io::Result<()> {
         if start.is_some() {
             let mut file = self.0.lock().expect("checkpoint");
+            if (!file.data.waiting.is_empty() || file.data.review.is_some())
+                && let Some(expected) = &file.data.artifact
+                && artifact(&file.data.folder).as_ref() != Some(expected)
+            {
+                return Err(Error::other(
+                    "Workspace changed since checkpoint. Inspect edits, then resolve or drop stale work.",
+                ));
+            }
             file.evidence = Default::default();
             file.receipt = None;
         }
+        let save_next = std::mem::take(&mut self.0.lock().expect("checkpoint").save_next);
         self.edit(|s| {
+            let previous = s.serial;
             s.serial = serial;
             s.needs_reference |= start.is_some_and(|(_, reference)| reference);
             let mut omit = private || s.needs_reference;
@@ -494,7 +541,12 @@ impl Journal {
                 .iter()
                 .map(|(id, prompt, files)| {
                     omit |= !files.is_empty() || prompt.trim() == "/new";
-                    (*id, (s.native && !omit && retainable(prompt)).then(|| prompt.clone()))
+                    let saved = s.native
+                        || (save_next && *id > previous)
+                        || s.waiting
+                            .iter()
+                            .any(|(n, text)| n == id && text.as_ref() == Some(prompt));
+                    (*id, (saved && !omit && retainable(prompt)).then(|| prompt.clone()))
                 })
                 .collect();
             if let Some((wave, _)) = start {
@@ -572,6 +624,27 @@ impl Journal {
             }
         })
     }
+}
+
+#[test]
+fn replaced_checkpoint_rejects_old_writers_without_overwriting_the_handoff() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let config = root.path().join("config.json");
+    let journal = Journal::open(&config, root.path())?;
+    journal.update(0, &[], false, Some((1, false)))?;
+    assert!(Journal::open(&config, root.path()).is_err());
+    let path = fs::read_dir(directory(&config)?)?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|p| p.extension().is_some_and(|ext| ext == "json"))
+        .expect("checkpoint");
+    let mut next: State = serde_json::from_slice(&fs::read(&path)?)?;
+    next.id = sessions::new_id();
+    let handoff = serde_json::to_vec(&next)?;
+    fs::write(&path, &handoff)?;
+    assert!(journal.progress("implementation 2", false, false).is_err());
+    assert_eq!(fs::read(&path)?, handoff);
+    Ok(())
 }
 
 #[test]

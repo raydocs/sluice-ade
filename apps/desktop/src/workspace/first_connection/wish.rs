@@ -1,5 +1,6 @@
 //! Desktop owns a draft and the latest receipt. The CLI owns the project lock and queue.
 mod pipe;
+mod receipts;
 
 use crate::{
     attachments,
@@ -41,6 +42,10 @@ pub(in crate::workspace) struct Wish {
     summary: String,
     details: String,
     expanded: bool,
+    recovery: Option<serde_json::Value>,
+    save_next: bool,
+    failed: bool,
+    receipts: receipts::Receipts,
 }
 
 impl EventEmitter<()> for Wish {}
@@ -102,6 +107,10 @@ impl Wish {
             summary: String::new(),
             details: String::new(),
             expanded: false,
+            recovery: None,
+            save_next: false,
+            failed: false,
+            receipts: Default::default(),
         }
     }
 
@@ -113,6 +122,8 @@ impl Wish {
         self.task = None;
         self.active = None;
         self.pending = None;
+        self.recovery = None;
+        self.receipts = Default::default();
         self.render = None;
         self.summary.clear();
         self.status = reason;
@@ -121,7 +132,12 @@ impl Wish {
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(task) = &self.task else { return };
         let text = self.frame.text.read(cx).value().to_string();
-        if self.pending.is_some() || self.paste_note.is_some() || text.trim().is_empty() {
+        if self.failed
+            || self.recovery.is_some()
+            || self.pending.is_some()
+            || self.paste_note.is_some()
+            || text.trim().is_empty()
+        {
             return;
         }
         if self
@@ -130,6 +146,7 @@ impl Wish {
                 task.clone(),
                 text.clone(),
                 self.draft.as_ref().map(|a| a.bytes.clone()),
+                std::mem::take(&mut self.save_next),
             ))
             .is_err()
         {
@@ -155,11 +172,29 @@ impl Wish {
             self.disconnect(message());
             return;
         }
-        if kind == "ready" && self.task.is_none() {
+        if matches!(kind.as_str(), "ready" | "paused")
+            && self.active.is_none()
+            && (self.task.is_none() || self.task.as_ref() == Some(&task) && self.finished == wave)
+        {
             window.focus(&self.focus(cx), cx);
             self.task = Some(task);
             self.finished = wave;
             self.latest = wave;
+            self.recovery = None;
+            if kind == "paused" {
+                self.prompt = format!("Paused · Wave {wave}");
+                self.status = if data["review"] == true {
+                    "Writer finished. Review is unverified. Use sluice wish /verify in a terminal to retry review only."
+                } else if data["interrupted"] == true {
+                    "Write outcome unknown. Check running processes and edits before acknowledging. Nothing was resent."
+                } else {
+                    "Only the next waiting wish will run, with your ChatGPT login."
+                }
+                .into();
+                self.recovery = Some(data);
+                return;
+            }
+            self.prompt.clear();
             self.status = if data["expired"] == true {
                 "Reference expired. Paste it again with your goal, or send /new."
             } else {
@@ -172,6 +207,20 @@ impl Wish {
             return;
         }
         match kind.as_str() {
+            "resumed" if self.recovery.is_some() && wave == self.finished + 1 => {
+                if data["remaining"] != true {
+                    self.recovery = None;
+                }
+                self.latest = wave;
+                self.active = Some(wave);
+                self.prompt = data["text"].as_str().unwrap_or_default().to_owned();
+                self.status = format!("Wave {wave} · Working…");
+                self.summary.clear();
+                self.details.clear();
+                self.receipts = Default::default();
+                self.expanded = false;
+            }
+            "evidence" if wave == self.finished && self.active.is_none() => self.receipts.page = data,
             "rejected" => {
                 if let Some((text, image)) = self.pending.take() {
                     if self.frame.text.read(cx).value().is_empty() {
@@ -195,6 +244,7 @@ impl Wish {
                 self.summary.clear();
                 self.details.clear();
                 self.expanded = false;
+                self.receipts = Default::default();
                 if let Some(image) = image {
                     self.reference = attachments::full_size(&image).map(|full| (wave, full.image));
                 }
@@ -228,6 +278,7 @@ impl Wish {
             }
             "complete" if self.active == Some(wave) => {
                 self.active = None;
+                self.save_next = false;
                 self.finished = wave;
                 if wave != self.latest {
                     return;
@@ -244,13 +295,23 @@ impl Wish {
                     format!("Wave {wave} · Complete")
                 };
                 self.details.push_str(data["review"].as_str().unwrap_or_default());
+                self.receipts.index = data["receipts"].clone();
                 self.summary = data["summary"].as_str().unwrap_or_default().into();
                 self.render = render;
             }
-            "failed" if self.active == Some(wave) => self.disconnect(format!(
-                "{}\nCheck sluice wish /status. Waiting work was not replayed.",
-                message()
-            )),
+            "failed" if self.active == Some(wave) => {
+                self.active = None;
+                self.recovery = None;
+                self.finished = wave;
+                self.failed = true;
+                self.receipts.index = data["receipts"].clone();
+                self.prompt = format!("Wave {wave} stopped");
+                self.reference = None;
+                self.status = format!(
+                    "{}\nClose and reopen Wish to inspect waiting work. Nothing was resent.",
+                    data["reason"].as_str().unwrap_or("Execution failed.")
+                );
+            }
             _ => {}
         }
     }
@@ -359,6 +420,26 @@ impl Wish {
                             .text_color(p.muted)
                             .child("Codex · ChatGPT login · No API fallback"),
                     )
+                    .when(
+                        self.active.is_some() && self.reference.is_none() && self.draft.is_none(),
+                        |row| {
+                            row.child(
+                                div()
+                                    .id("save-next")
+                                    .cursor_pointer()
+                                    .text_color(p.muted)
+                                    .child(if self.save_next {
+                                        "☑ Save next queued text locally"
+                                    } else {
+                                        "☐ Save next queued text locally"
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.save_next = !this.save_next;
+                                        cx.notify();
+                                    })),
+                            )
+                        },
+                    )
                     .child(
                         div()
                             .id("wish-send")
@@ -446,6 +527,10 @@ impl Render for Wish {
                                 }),
                         )
                         .child(div().text_color(p.muted).child(self.status.clone()))
+                        .when_some(
+                            self.recovery.as_ref().filter(|_| self.active.is_none()),
+                            |body, state| body.child(self.recovery_controls(state, p, cx)),
+                        )
                         .child(
                             h_flex()
                                 .w_full()
@@ -462,7 +547,7 @@ impl Render for Wish {
                                 ),
                         )
                         .child(self.summary.clone())
-                        .when(!self.details.is_empty(), |body| {
+                        .when(!self.details.is_empty() || self.receipts.index.is_array(), |body| {
                             body.child(
                                 action(
                                     "wish-details",
@@ -475,10 +560,13 @@ impl Render for Wish {
                             )
                         })
                         .when(self.expanded, |body| {
-                            body.child(div().text_color(p.muted).child(self.details.clone()))
+                            body.child(self.command_receipts(p, cx))
+                                .child(div().text_color(p.muted).child(self.details.clone()))
                         }),
                 )
-                .when(self.task.is_some(), |body| body.child(self.frame.element())),
+                .when(self.task.is_some() && !self.failed && self.recovery.is_none(), |body| {
+                    body.child(self.frame.element())
+                }),
         )
     }
 }
