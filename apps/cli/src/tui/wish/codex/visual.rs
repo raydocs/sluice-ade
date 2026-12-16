@@ -61,6 +61,7 @@ impl Task {
         bin: &Path,
         request: &str,
         files: &mut [File],
+        native: bool,
         note: &dyn Fn(String),
     ) -> Result<String, String> {
         let profile = match probe(bin, !files.is_empty()).await {
@@ -83,11 +84,12 @@ impl Task {
             ));
             files[0].vision = Some(profile);
         }
-        Ok(self.request(request))
+        Ok(self.request(request, native))
     }
 
-    fn request(&mut self, request: &str) -> String {
-        let prompt = if self.goal.is_empty() {
+    fn request(&mut self, request: &str, native: bool) -> String {
+        // A new persistent writer cannot inherit temporary requests, even after /persist on.
+        let prompt = if native || self.goal.is_empty() {
             request.to_owned()
         } else {
             format!(
@@ -112,18 +114,19 @@ impl Task {
 #[test]
 fn wish_followups_keep_the_goal_and_recent_constraints_without_replaying_the_transcript() {
     let mut task = Task::default();
-    assert_eq!(task.request("调整订单页"), "调整订单页");
-    task.request("保留字体");
-    task.request("保留边框");
-    task.request("按照这个去修改");
-    let fifth = task.request("再紧一点");
+    assert_eq!(task.request("调整订单页", false), "调整订单页");
+    assert_eq!(task.request("保留字体", true), "保留字体");
+    task.request("保留边框", false);
+    task.request("按照这个去修改", false);
+    let fifth = task.request("再紧一点", false);
     for text in ["调整订单页", "保留字体", "保留边框", "按照这个去修改", "再紧一点"] {
         assert_eq!(fifth.matches(text).count(), 1);
     }
-    task.request("secret value");
-    let next = task.request("换图");
+    task.request("secret value", false);
+    let next = task.request("换图", false);
     assert!(!next.contains("secret value") && !next.contains("保留字体"));
     assert!(next.contains("调整订单页") && next.contains("再紧一点"));
+    assert_eq!(task.request("新请求", true), "新请求");
 }
 
 fn read(path: &Path) -> Option<Vec<u8>> {

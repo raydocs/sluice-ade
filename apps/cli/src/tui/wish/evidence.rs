@@ -61,7 +61,7 @@ fn command_output_is_local_bounded_and_scoped_to_one_wave() -> std::io::Result<(
     let root = tempfile::tempdir()?;
     let config = root.path().join("config.json");
     let journal = Journal::open(&config, root.path())?;
-    journal.update(0, &[], false, Some(1))?;
+    journal.update(0, &[], false, Some((1, false)))?;
     let item = serde_json::json!({"command":"rg needle", "exit_code":1, "aggregated_output":"界".repeat(25_000)});
     for _ in 0..17 {
         journal.record("review", &item);
@@ -72,7 +72,7 @@ fn command_output_is_local_bounded_and_scoped_to_one_wave() -> std::io::Result<(
     assert!(journal.control("/evidence 17")?.contains("rg needle"));
     assert!(journal.control("/evidence 17 11")?.contains("[output truncated]"));
     assert!(journal.control("/evidence 17 0")?.contains("pages 1 to 11"));
-    journal.update(0, &[], false, Some(2))?;
+    journal.update(0, &[], false, Some((2, false)))?;
     assert!(journal.control("/evidence")?.contains("No batch"));
     journal.record("writer", &item);
     journal.progress("done", true, false)?;

@@ -319,7 +319,7 @@ pub(super) async fn deliver(
     let prompt = if (!current.starts_with('/') || batch.is_some()) && (task.is_some() || !files.is_empty()) {
         prepared = task
             .unwrap_or(&mut Task::default())
-            .prepare(&bin, prompt, files, note)
+            .prepare(&bin, prompt, files, native, note)
             .await?;
         if !files.is_empty()
             && let Some(journal) = journal

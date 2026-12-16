@@ -148,8 +148,9 @@ fn once(
         } else if !waiting.is_empty() && !matches!(prompt.split_whitespace().next(), Some("/verify" | "/continue")) {
             return Err(journal.status());
         }
+        let reference = !files.is_empty() && !files.iter().any(document) && !prompt.trim_start().starts_with('/');
         journal
-            .update(serial, &waiting, false, Some(wave + 1))
+            .update(serial, &waiting, false, Some((wave + 1, reference)))
             .map_err(|e| e.to_string())?;
     }
     let (_stop, stopped) = oneshot::channel();
@@ -170,10 +171,7 @@ pub(super) fn attachment(cwd: &Path, text: &str) -> Option<Result<Value, String>
     let text = text.trim().trim_matches(['\'', '"']);
     let path = cwd.join(text.strip_prefix("file://").unwrap_or(text));
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-    if matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp")
-        && (text.starts_with("file://") || Path::new(text).is_absolute() || !text.contains(char::is_whitespace))
-        && !path.is_file()
-    {
+    if matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp") && !path.is_file() {
         return Some(Err("Image file missing. Paste the image again.".into()));
     }
     if !matches!(extension.as_str(), "pdf" | "txt" | "md" | "csv") {
@@ -196,6 +194,17 @@ pub(super) fn attachment(cwd: &Path, text: &str) -> Option<Result<Value, String>
             "data":base64::engine::general_purpose::STANDARD.encode(bytes)}),
         )
     })())
+}
+
+#[test]
+fn wish_missing_image_paths_cannot_fall_back_to_an_old_reference() {
+    for input in [
+        "\"screens/new layout.png\"",
+        "screens/new layout.png",
+        "./new layout.jpg",
+    ] {
+        assert!(matches!(attachment(Path::new("."), input), Some(Err(_))));
+    }
 }
 
 pub(super) fn document(file: &Value) -> bool {
@@ -382,7 +391,7 @@ fn execute(
         }
         context.task = None;
         if let Some(journal) = journal {
-            journal.reference(false)?;
+            journal.clear_reference()?;
         }
         return Ok("Cleared the task and reference. Workspace edits remain.".into());
     }
@@ -394,14 +403,6 @@ fn execute(
     }
     if !analyze && !prompt.starts_with('/') && files.is_empty() && journal.is_some_and(Journal::needs_reference) {
         return Err("Reference expired. Reattach the image and goal or use /new. Nothing sent.".into());
-    }
-    if !analyze
-        && !prompt.starts_with('/')
-        && !files.is_empty()
-        && !files.iter().any(document)
-        && let Some(journal) = journal
-    {
-        journal.reference(true)?;
     }
     if prompt.is_empty() {
         return Err("Add a request for the attachments.".into());

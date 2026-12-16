@@ -389,7 +389,7 @@ impl App {
         self.journal = Some(journal);
     }
 
-    fn checkpoint(&mut self, start: Option<u64>) -> bool {
+    fn checkpoint(&mut self, start: Option<(u64, bool)>) -> bool {
         if let Some(journal) = &self.journal
             && let Err(error) = journal.update(self.last_queued, &self.queued, self.model.starts_with("Offline"), start)
         {
@@ -801,7 +801,12 @@ impl App {
         self.history.push(String::new());
         self.fresh = false;
         self.turns += 1;
-        if !self.checkpoint(Some(self.turns)) {
+        let reference = self.wishes
+            && !self.analyze
+            && !images.is_empty()
+            && !images.iter().any(super::wish::document)
+            && !prompt.trim_start().starts_with('/');
+        if !self.checkpoint(Some((self.turns, reference))) {
             return None;
         }
         self.turn = Some(Turn {
