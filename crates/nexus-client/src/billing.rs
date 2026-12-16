@@ -15,6 +15,8 @@ use crate::url::segment;
 
 /// `GET`: the organization's balance, how it pays and what it costs. Owners only.
 pub const SUMMARY: &str = "/v1/billing";
+/// `POST`: start or consume one explicitly approved Sluice wallet read.
+pub const STATEMENT: &str = "/v1/billing/statement";
 /// `GET`: the plans Gateway sells ([`Plans`]).
 pub const PLANS: &str = "/v1/billing/plans";
 /// `GET`: the organization's payments and monthly invoices, newest first.

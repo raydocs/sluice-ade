@@ -873,6 +873,7 @@ impl Render for UsagePage {
                         this.load_money(cx);
                         cx.notify();
                     })),
+                    None,
                 )
                 .into_any_element();
         }

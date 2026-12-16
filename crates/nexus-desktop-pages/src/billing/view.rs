@@ -411,11 +411,17 @@ impl Render for BillingPage {
             return account.view(
                 palette,
                 ui::button("billing-refresh", "Refresh", palette).on_click(cx.listener(|this, _, _, cx| {
+                    this.statement = statement::Read::Idle;
                     this.billing = Load::Loading;
                     this.member_billing = None;
                     this.read_me(cx);
                     cx.notify();
                 })),
+                account
+                    .portal
+                    .as_ref()
+                    .filter(|_| self.ctx.gateway.url() == nexus_client::config::DEFAULT_URL)
+                    .map(|portal| self.statement_view(portal.clone(), palette, cx)),
             );
         }
         let name = match &self.me {

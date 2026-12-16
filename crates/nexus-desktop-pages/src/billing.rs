@@ -82,6 +82,7 @@ mod plans_view;
 mod seats;
 mod seats_view;
 mod state;
+mod statement;
 #[cfg(test)]
 mod tests;
 mod view;

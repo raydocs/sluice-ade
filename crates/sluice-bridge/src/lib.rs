@@ -8,6 +8,7 @@ pub mod privacy_mask;
 pub mod proxy;
 pub mod quota;
 pub mod state;
+mod statement;
 pub mod store;
 
 use axum::Router;
@@ -90,6 +91,7 @@ pub fn router(state: BridgeState) -> Router {
             get(control_plane::get_person_budget).put(control_plane::put_person_budget),
         )
         .route("/v1/billing", get(control_plane::get_billing_summary))
+        .route("/v1/billing/statement", post(statement::request))
         .route("/v1/billing/after-the-fact", put(control_plane::put_after_the_fact))
         .route("/v1/billing/plans", get(control_plane::get_billing_plans))
         .route("/v1/billing/receipts", get(control_plane::get_billing_receipts))

@@ -11,7 +11,7 @@ pub(crate) struct Account {
     windows: Vec<(String, String, String)>,
     calls: Option<u64>,
     recent: Vec<(String, String, String)>,
-    portal: Option<String>,
+    pub(crate) portal: Option<String>,
 }
 
 impl Account {
@@ -88,7 +88,7 @@ impl Account {
         })
     }
 
-    pub(crate) fn view(&self, palette: Palette, refresh: impl IntoElement) -> Div {
+    pub(crate) fn view(&self, palette: Palette, refresh: impl IntoElement, statement: Option<Div>) -> Div {
         let calls = self
             .calls
             .map_or_else(|| "Unavailable".to_string(), |count| count.to_string());
@@ -100,11 +100,16 @@ impl Account {
                     .into_any_element(),
             )
         };
-        let quota = [row(
-            "Available balance".into(),
-            "Check your balance and statements in Sluice Portal.".into(),
-            "Unavailable".into(),
-        )]
+        let quota = [statement
+            .is_none()
+            .then(|| {
+                row(
+                    "Available balance".into(),
+                    "Check your balance and statements in Sluice Portal.".into(),
+                    "Unavailable".into(),
+                )
+            })
+            .flatten()]
         .into_iter()
         .chain(
             self.windows
@@ -128,6 +133,7 @@ impl Account {
             .w_full()
             .gap(px(12.))
             .child(ui::setting("Sluice account", self.account.clone(), refresh, palette))
+            .children(statement)
             .child(ui::group(quota, palette))
             .when_some(self.portal.clone(), |page, link| {
                 page.child(ui::setting(
