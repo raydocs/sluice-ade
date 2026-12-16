@@ -52,7 +52,8 @@ pub(super) enum SignInEvent {
     /// The form switched between the browser and a key: an error on screen is about the other way.
     Switched,
     /// Continue without an account (a local workspace).
-    ContinueWithoutAccount,
+    Subscriptions,
+    Advanced,
     /// A second passed while a code waits: the window checks whether it expired.
     Tick,
 }
@@ -362,10 +363,14 @@ impl SignIn {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let key_mode = self.key_mode;
+        let entry = super::sign_in::GatewayEntry::for_url(&screen.gateway_url, cx);
+        let (title, detail) = entry.description();
         let mut column = vec![rise(
             parts::heading(
                 if key_mode {
                     "Sign in with a key"
+                } else if entry != super::sign_in::GatewayEntry::Embedded {
+                    title
                 } else {
                     "Sign in to Sluice"
                 },
@@ -377,7 +382,7 @@ impl SignIn {
         let lede = if key_mode {
             "Paste a personal API key. It stays in this computer's keychain."
         } else {
-            "Sign in with your browser. Your token stays in this computer's keychain."
+            detail
         };
         column.push(match error {
             Some(error) => parts::error_line(error, palette),
@@ -385,11 +390,7 @@ impl SignIn {
         });
         let editable_gateway = crate::channel::gateway_editable() && locked_url().is_none();
         if editable_gateway && self.gateway_open {
-            column.push(rise(
-                parts::field("Sluice Gateway", &self.gateway, palette),
-                "gateway",
-                2,
-            ));
+            column.push(rise(parts::field("Gateway", &self.gateway, palette), "gateway", 2));
         }
         if key_mode {
             column.push(rise(parts::field("API key", &self.key, palette), "key", 2));
@@ -399,7 +400,7 @@ impl SignIn {
             (true, true) => "Checking the key…",
             (true, false) => "Sign in",
             (false, true) => "Opening your browser…",
-            (false, false) if byo => "Sign in",
+            (false, false) if byo => entry.action(),
             (false, false) => "Continue with your browser",
         };
         let primary = parts::button(
@@ -450,19 +451,22 @@ impl SignIn {
                                 parts::button(
                                     "continue-without-account",
                                     Button::Secondary,
-                                    "Continue without an account",
+                                    "Use existing subscriptions",
                                     None,
                                     palette,
                                 ),
                                 palette.strong,
                             )
                             .debug_selector(|| "continue-without-account".into())
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(SignInEvent::ContinueWithoutAccount))),
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(SignInEvent::Subscriptions))),
                         )
-                        .child(parts::lede(
-                            "Use your own Claude Code or Codex sign-in, an API key, or your own model server.",
-                            palette,
-                        ))
+                        .child(
+                            super::first_connection::focusable_connection_control(
+                                parts::button("advanced-setup", Button::Ghost, "Advanced setup", None, palette),
+                                palette.strong,
+                            )
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(SignInEvent::Advanced))),
+                        )
                 })
                 .into_any_element(),
             "actions",
@@ -619,7 +623,7 @@ impl SignIn {
                 .child("Change")
                 .when(screen.byo && matches!(screen.auth, Auth::SignedOut { .. }), |button| {
                     super::first_connection::focusable_connection_control(button, palette.strong)
-                        .aria_label("Change Sluice Gateway")
+                        .aria_label("Change gateway")
                         .px(px(2.))
                         .rounded_sm()
                 })

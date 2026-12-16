@@ -198,6 +198,7 @@ impl Scope {
 pub(super) enum Command {
     Toggle,
     Wish,
+    Connection,
     NewTerminal,
     Browser,
     Changes,
@@ -2383,10 +2384,23 @@ impl Workspace {
     pub(super) fn run_workbench(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         match command {
             Command::Toggle => self.toggle_side_pane(window, cx),
+            Command::Connection => {
+                if self.is_local() && matches!(self.view, View::NewCode) && self.local_mode.connection.is_none() {
+                    self.show_first_connection(super::first_connection::Page::Choices, window, cx);
+                } else {
+                    self.show_notice(
+                        "Open a local New session and finish any active setup or Wish first.",
+                        None,
+                        nexus_desktop_core::notice::NOTICE,
+                        cx,
+                    );
+                }
+            }
             Command::Wish => {
                 let scope = self.side_scope(cx);
                 if !matches!(self.view, View::NewCode)
-                    || !matches!(scope, Scope::Project(_))
+                    || self.code_form.plain
+                    || !matches!(&scope, Scope::Project(id) if self.projects.iter().any(|p| &p.id == id && !p.empty_workspace))
                     || self.scope_machine(&scope).is_some()
                 {
                     self.show_notice(
@@ -2397,7 +2411,12 @@ impl Workspace {
                     );
                     return;
                 }
-                self.run_in_side_terminal("sluice wish", Some("Wish"), window, cx);
+                match self.scope_folder(&scope) {
+                    Ok(folder) => self.open_wish(folder.path, window, cx),
+                    Err(error) => {
+                        self.show_notice(error, None, nexus_desktop_core::notice::NOTICE, cx);
+                    }
+                }
             }
             Command::NewTerminal => self.new_side_terminal(window, cx),
             Command::Browser => self.pick_tool(Tool::Browser, window, cx),

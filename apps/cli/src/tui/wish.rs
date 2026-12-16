@@ -1,6 +1,7 @@
 //! Documents stay offline unless the user opens an analysis session explicitly.
 
 mod codex;
+mod desktop;
 mod documents;
 mod evidence;
 mod memory;
@@ -40,6 +41,9 @@ pub(crate) fn run(args: &[String], ctx: &Context) -> i32 {
 }
 
 fn launch(args: &[String], ctx: &Context) -> Result<(), String> {
+    if args == ["--stdio"] {
+        return desktop::run(ctx);
+    }
     let analyze = args.first().is_some_and(|arg| arg == "--analyze");
     let mut args = &args[usize::from(analyze)..];
     let mut cwd = ctx.cwd.clone();
@@ -216,8 +220,20 @@ pub(super) struct Queue {
     pub analyze: bool,
     pub journal: Option<Journal>,
     stop: Option<oneshot::Sender<()>>,
+    worker: Option<std::thread::JoinHandle<()>>,
     offline: bool,
     completed: Option<oneshot::Receiver<ContextSnapshot>>,
+}
+
+impl Drop for Queue {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
 }
 
 #[derive(Default)]
@@ -263,6 +279,9 @@ impl Queue {
                     if plain && !new_files {
                         std::mem::take(&mut task.images)
                     } else {
+                        if plain {
+                            task.reference_wave = turn;
+                        }
                         images
                     }
                 } else {
@@ -279,7 +298,7 @@ impl Queue {
                     };
                 let cwd = cwd.to_owned();
                 let journal = self.journal.clone();
-                std::thread::spawn(move || {
+                self.worker = Some(std::thread::spawn(move || {
                     let note = |msg| {
                         let _ = events.send((turn, TurnEvent::Note(format!("Wave {turn} · {msg}"))));
                     };
@@ -307,21 +326,29 @@ impl Queue {
                         _ => MODEL,
                     };
                     let result = outcome
-                        .map(|answer| {
+                        .map(|mut answer| {
+                            let mut reference = None;
                             if local || analyze {
                                 context.documents = files;
                             } else if plain && let Some(task) = &mut context.task {
+                                if !files.is_empty() {
+                                    reference = Some(task.reference_wave);
+                                    answer.push_str(&format!(
+                                        "\nReference from wave {} · /new clears it",
+                                        task.reference_wave
+                                    ));
+                                }
                                 task.images = files;
                             }
                             if analyze {
                                 context.previous = prompt.chars().take(2000).collect();
                             }
                             let _ = save.send(context);
-                            json!({"content":safe_text(&answer), "model":model})
+                            json!({"content":safe_text(&answer), "model":model,"reference":reference})
                         })
                         .map_err(|msg| CliError::new(format!("Wave {turn}: {}", safe_text(&msg))));
                     let _ = events.send((turn, TurnEvent::Done(result)));
-                });
+                }));
             }
             Command::Btw { question, .. } if !self.offline && !self.analyze => {
                 let cwd = cwd.to_owned();

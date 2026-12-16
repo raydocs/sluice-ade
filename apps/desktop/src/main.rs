@@ -78,6 +78,9 @@ pub(crate) use ui::{appearance, assets, chat_width, file_icons, frost, crew_rout
 
 use gpui_kit::*;
 
+struct EmbeddedGateway;
+impl Global for EmbeddedGateway {}
+
 use crate::workspace::{
     AskAboutNexus, FindChat, MaximizeTerminal, NewConversation, NewTerminal, OpenAssistant, OpenSettings, ResetLayout,
     StashPrompt, SwitchAccount, ToggleChatBrowser, TogglePageCommentMode, ToggleSidebar,
@@ -266,7 +269,7 @@ fn main() {
         }
     };
     // Bind before restoring credentials. Never hand a packaged sign-in to another process on the port.
-    let _bridge = if gateway::app_gateway_url() == nexus_client::config::DEFAULT_URL {
+    let bridge = if gateway::app_gateway_url() == nexus_client::config::DEFAULT_URL {
         match sluice_bridge::desktop::start(
             option_env!("SLUICE_DESKTOP_PORTAL"),
             option_env!("SLUICE_DESKTOP_UPSTREAM"),
@@ -328,8 +331,12 @@ fn main() {
     if let Some(http) = http::Http::new() {
         app = app.with_http_client(http);
     }
+    let embedded = bridge.is_some();
     app.run(move |cx: &mut App| {
         ui_thread::mark();
+        if embedded {
+            cx.set_global(EmbeddedGateway);
+        }
         log::debug!("start: GPUI runs (+{} ms)", logging::since_start_ms());
         gpui_kit::init(cx);
         local_providers_opt_in::start(cx);

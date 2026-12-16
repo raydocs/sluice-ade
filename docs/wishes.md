@@ -3,9 +3,21 @@
 Use `sluice wish` in a terminal to compare documents locally or request changes in a trusted project.
 Build the CLI with `cargo build --locked -p nexus-cli`.
 Run `target/debug/sluice wish` from the repository root.
-For Desktop, put this build's `sluice` on your shell's `PATH`.
-Select a local project in New session. Press Ctrl+K or Cmd+K and choose Sluice Wish.
-The existing terminal opens the composer. Remote and shared sessions cannot launch this command.
+For Desktop, install the matching `sluice` executable in an absolute directory on Desktop's `PATH`. Restart Desktop after installation.
+Select a trusted local project in New session. Choose Use existing subscriptions, then Sluice Wish.
+Press Ctrl+K or Cmd+K to find Sluice Wish or Switch connection. Remote and shared sessions cannot launch Wish.
+The local workspace skips setup after you choose a CLI subscription. Advanced setup configures keys and custom model servers.
+Paste one screenshot up to 5 MiB and type your goal. Press Enter. Send refinements while the writer works.
+Compare the reference and latest review image. Select Show details for the checks. Stop cancels the active wave.
+Desktop accepts plain requests and `/new`. The local `sluice wish --stdio` process owns the project queue and checkpoint.
+After a disconnect, inspect your files and run `sluice wish /status` in the project. Desktop never resends requests automatically.
+Use the terminal for recovery and other commands. Close the terminal session before reopening Desktop Wish.
+
+Wish uses the Codex ChatGPT login independently of the chat gateway and agent payment settings.
+The embedded Sluice bridge needs both configured origins and a free default listener. Otherwise check your standalone bridge or custom gateway.
+
+## Use the terminal queue
+
 Enter queues a request without interrupting the current wave.
 Use `/next 2` to move waiting wish #2 first or `/drop 2` to remove it.
 Numbers stay fixed. Keep attachments, task resets and their follow-ups in order.
@@ -19,6 +31,7 @@ Existing chat and agent commands keep their own routing and tools.
 
 Describe the goal, then send refinements in the same coding composer. Paste a screenshot with Ctrl+V and describe the change.
 Send “a little tighter” to use the same reference. A new image set replaces the old one.
+Each visual result in the composer identifies the wave that supplied the reference images.
 Enter `/new` alone before changing tasks. This clears the brief and images without reverting edits or deleting Codex history.
 
 Wish keeps the first eligible goal and three recent refinements in memory, capped at 512 and 256 characters respectively.

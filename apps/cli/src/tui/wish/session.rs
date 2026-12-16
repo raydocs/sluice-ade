@@ -57,6 +57,13 @@ struct FileState {
     checkpoint: Option<(File, PathBuf)>,
     data: State,
     evidence: super::evidence::Trace,
+    receipt: Option<Receipt>,
+}
+
+pub(super) struct Receipt {
+    pub summary: String,
+    pub review: String,
+    pub render: Option<Vec<u8>>,
 }
 
 #[derive(Clone)]
@@ -258,6 +265,7 @@ impl Journal {
         Self(Arc::new(Mutex::new(FileState {
             checkpoint: None,
             evidence: Default::default(),
+            receipt: None,
             data: State {
                 id: sessions::new_id(),
                 folder: folder.to_owned(),
@@ -326,6 +334,7 @@ impl Journal {
             checkpoint: Some((lock, path)),
             data,
             evidence: Default::default(),
+            receipt: None,
         }))))
     }
 
@@ -473,7 +482,9 @@ impl Journal {
         start: Option<(u64, bool)>,
     ) -> io::Result<()> {
         if start.is_some() {
-            self.0.lock().expect("checkpoint").evidence = Default::default();
+            let mut file = self.0.lock().expect("checkpoint");
+            file.evidence = Default::default();
+            file.receipt = None;
         }
         self.edit(|s| {
             s.serial = serial;
@@ -493,6 +504,10 @@ impl Journal {
                 s.progress = if s.review.is_some() { "review retry" } else { "started" }.into();
             }
         })
+    }
+
+    pub(super) fn swap_receipt(&self, receipt: Option<Receipt>) -> Option<Receipt> {
+        std::mem::replace(&mut self.0.lock().expect("checkpoint").receipt, receipt)
     }
 
     pub(super) fn needs_reference(&self) -> bool {

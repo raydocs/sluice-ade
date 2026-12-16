@@ -9,6 +9,50 @@ use gpui_kit::*;
 use super::sign_in_view::{Screen, SignIn, SignInEvent, locked_url};
 use super::{Auth, Workspace};
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum GatewayEntry {
+    Embedded,
+    Standalone,
+    Custom,
+}
+
+impl GatewayEntry {
+    pub(super) fn for_url(url: &str, cx: &App) -> Self {
+        if url != nexus_client::config::DEFAULT_URL {
+            Self::Custom
+        } else if cx.has_global::<crate::EmbeddedGateway>() {
+            Self::Embedded
+        } else {
+            Self::Standalone
+        }
+    }
+
+    pub(super) fn action(&self) -> &'static str {
+        match self {
+            Self::Embedded => "Continue with Sluice",
+            Self::Standalone => "Connect to standalone bridge",
+            Self::Custom => "Continue with custom gateway",
+        }
+    }
+
+    pub(super) fn description(&self) -> (&'static str, &'static str) {
+        match self {
+            Self::Embedded => (
+                "Sluice account",
+                "Sign in through Sluice Portal. Chat uses your Sluice account. Check agent payment in Settings.",
+            ),
+            Self::Standalone => (
+                "Standalone bridge",
+                "Built-in Sluice sign-in is unavailable. Start your own bridge before signing in. Its provider may charge you.",
+            ),
+            Self::Custom => (
+                "Custom gateway",
+                "Your configured gateway handles sign-in and usage. Check its billing terms before sending requests.",
+            ),
+        }
+    }
+}
+
 /// The sign-in page's view, and the window's subscription to its events.
 pub(super) struct SignInSlot {
     pub(super) view: Entity<SignIn>,
@@ -42,7 +86,18 @@ impl Workspace {
                 }
                 cx.notify();
             }
-            SignInEvent::ContinueWithoutAccount => self.continue_without_account(window, cx),
+            SignInEvent::Subscriptions | SignInEvent::Advanced => {
+                use super::first_connection::Page;
+                self.continue_without_account(window, cx);
+                if self.is_local() && matches!(self.local_mode.connection, None | Some(Page::Choices)) {
+                    let page = if event == SignInEvent::Subscriptions {
+                        Page::Subscriptions
+                    } else {
+                        Page::Advanced
+                    };
+                    self.show_first_connection(page, window, cx);
+                }
+            }
             SignInEvent::Tick => {
                 if self.local_mode.signing_in
                     && matches!(self.auth, Auth::Waiting { deadline, .. } if deadline <= cx.background_executor().now())

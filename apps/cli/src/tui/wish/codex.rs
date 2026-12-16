@@ -328,7 +328,7 @@ pub(super) async fn deliver(
             && let Some(journal) = journal
         {
             if batch::check(&bin, cwd).await.is_ok() {
-                note("Visual task · Code Mode available for reads · /evidence".into());
+                note("Visual task · requesting Code Mode for reads · /evidence".into());
                 batch = Some(batch::Batch {
                     journal,
                     note,
@@ -440,6 +440,17 @@ async fn implement(
         }
         match result {
             Ok(evidence) => {
+                if let Some(journal) = journal {
+                    let render = review_files.get(files.len()).and_then(|file| {
+                        let bytes = visual::read(&file.path)?;
+                        (file.digest.as_ref() == Some(&nexus_client::base::sha256_hex(&[&bytes]))).then_some(bytes)
+                    });
+                    journal.swap_receipt(Some(super::session::Receipt {
+                        summary: super::safe_text(&summary),
+                        review: super::safe_text(&evidence),
+                        render,
+                    }));
+                }
                 if let (Some(context), Some(suite)) = (&memory, checks.suite) {
                     context.record(cwd, suite, failure, &evidence, note);
                 }

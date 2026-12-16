@@ -757,6 +757,29 @@ impl App {
         }
         let prompt = self.composer.take()?;
         let images = std::mem::take(&mut self.images);
+        self.enqueue(prompt, images, width, now_ms)
+    }
+
+    pub(super) fn desktop_wish(
+        &mut self,
+        mut prompt: String,
+        image: Option<Value>,
+    ) -> Result<(u64, Option<Command>), String> {
+        if self.paused || self.quit || self.queued.len() >= 8 {
+            return Err("Queue paused or full. Check sluice wish /status before continuing.".into());
+        }
+        if image.is_some() {
+            prompt.insert_str(0, "[Image #1] ");
+        }
+        let wave = self.turns + self.queued.len() as u64 + 1;
+        let command = self.enqueue(prompt, image.into_iter().collect(), 100, 0);
+        if self.quit {
+            return Err("Cannot checkpoint this wish. Inspect the project before retrying.".into());
+        }
+        Ok((wave, command))
+    }
+
+    fn enqueue(&mut self, prompt: String, images: Vec<Value>, width: usize, now_ms: u64) -> Option<Command> {
         if self.wishes && !self.analyze && images.iter().any(super::wish::document) {
             self.model = "Offline · reopen for coding".into();
         }

@@ -11,6 +11,18 @@ use crate::code_run::{CodeEvent, CodeRunner};
 use crate::pages::local_providers::{self, SetupForm};
 use crate::workspace::{Auth, View, Workspace, local_mode::Entry, machine_source::MachineSource, overlay::OverlaySlot};
 
+#[gpui_kit::test]
+fn only_the_running_bridge_at_the_default_address_offers_sluice_sign_in(cx: &mut TestAppContext) {
+    use super::GatewayEntry;
+    let default = nexus_client::config::DEFAULT_URL;
+    cx.update(|cx| {
+        assert_eq!(GatewayEntry::for_url(default, cx), GatewayEntry::Standalone);
+        cx.set_global(crate::EmbeddedGateway);
+        assert_eq!(GatewayEntry::for_url(default, cx), GatewayEntry::Embedded);
+        assert_eq!(GatewayEntry::for_url("https://other.example", cx), GatewayEntry::Custom);
+    });
+}
+
 fn fixture<'a>(
     cx: &'a mut TestAppContext,
     gateway: &str,
@@ -621,6 +633,13 @@ fn first_connection_keeps_a_rejected_start_in_its_original_project(cx: &mut Test
         assert_eq!(workspace.composer.text.read(cx).value().as_str(), both);
         assert_eq!(workspace.failed_provider_draft(), Some("The server no longer exists."));
         assert!(workspace.start_blocked(cx));
+        workspace.code_form.take_agent(SessionAgent::Opencode);
+        workspace.show_first_connection(Page::Subscriptions, window, cx);
+        workspace.choose_connection(ProviderKind::CliSubscription, window, cx);
+        assert!(workspace.failed_provider_draft().is_none());
+        assert!(!workspace.code_form.needs_local_provider());
+        assert!(workspace.code_form.provider.is_none());
+        assert_eq!(workspace.composer.text.read(cx).value().as_str(), both);
     });
 }
 

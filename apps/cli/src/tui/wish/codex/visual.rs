@@ -10,6 +10,7 @@ pub(in crate::tui::wish) struct Task {
     goal: String,
     changes: VecDeque<String>,
     pub(in crate::tui::wish) images: Vec<Value>,
+    pub(in crate::tui::wish) reference_wave: u64,
 }
 
 #[derive(Clone, PartialEq)]
@@ -87,7 +88,7 @@ impl Task {
         self.account = Some(profile.account);
         if !files.is_empty() {
             note(format!(
-                "{} · {} reference image(s) for this task · /new clears them",
+                "{} · {} reference image(s) · /new clears them",
                 profile.model,
                 files.len()
             ));
@@ -138,7 +139,7 @@ fn wish_followups_keep_the_goal_and_recent_constraints_without_replaying_the_tra
     assert_eq!(task.request("新请求", true), "新请求");
 }
 
-fn read(path: &Path) -> Option<Vec<u8>> {
+pub(super) fn read(path: &Path) -> Option<Vec<u8>> {
     use std::io::Read;
     let meta = path.symlink_metadata().ok()?;
     if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES as u64 {
