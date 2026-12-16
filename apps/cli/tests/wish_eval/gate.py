@@ -16,13 +16,14 @@ TEST = 'node --test --test-reporter=tap check.js'
 
 def measured(command, receipt):
     start = time.monotonic()
-    metrics = dict(cells=0, commands=0, test=False, passed=False, usage=None)
+    metrics = dict(cells=0, commands=0, test=False, passed=False, completed=False, usage=None)
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as child:
         for line in child.stdout:
             sys.stdout.buffer.write(line)
             sys.stdout.buffer.flush()
             event = json.loads(line)
             if event['type'] == 'turn.completed':
+                metrics['completed'] = True
                 metrics['usage'] = event.get('usage')
             if event['type'] != 'item.completed':
                 continue
@@ -58,12 +59,12 @@ def main(args):
     if phase == 'export' and role == 'reviewer':
         role = 'report'
     if role not in phase.split(',') and not (phase == 'export' and role == 'report'):
-        (state / 'blocked').touch()
+        (state / ('refused-' + role)).touch()
         return 90
     try:
         (state / role).touch(exist_ok=False)
     except FileExistsError:
-        (state / 'blocked').touch()
+        (state / ('duplicate-' + role)).touch()
         return 91
     command = [real, 'exec', '--ignore-user-config', '--json', '--ephemeral', '--model', MODEL,
                '--sandbox', sandbox, '-c', 'model_provider="openai"', '-c', 'forced_login_method="chatgpt"',
@@ -73,7 +74,15 @@ def main(args):
                '-c', 'sandbox_workspace_write.exclude_slash_tmp=true']
     if role == 'reviewer':
         command.extend(['-c', 'tool_output_token_limit=2048'])
-    return measured([*command, '-'], state / (role + '.json'))
+    # Wish creates a process group for each gate. Register it before starting Codex.
+    active = state / 'active'
+    active.write_text(str(os.getpgrp()))
+    try:
+        if os.getpid() != os.getsid(0) and os.getppid() != os.getsid(0):
+            return 93
+        return measured([*command, '-'], state / (role + '.json'))
+    finally:
+        active.unlink(missing_ok=True)
 
 
 if __name__ == '__main__':

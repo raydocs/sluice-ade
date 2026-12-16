@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess as sp
 import tempfile
 import time
@@ -17,13 +18,38 @@ GATE = HERE / 'gate.py'
 GROUPS = ('native', 'reviewed', 'wish')
 
 
+def bounded(args, root, env, prompt, timeout=600):
+    with sp.Popen(args, cwd=root, env=env, start_new_session=True, stdin=sp.PIPE,
+                  stdout=sp.DEVNULL, stderr=sp.DEVNULL) as process:
+        try:
+            process.communicate(prompt.encode(), timeout=timeout)
+            return process.returncode
+        except (sp.TimeoutExpired, KeyboardInterrupt) as error:
+            active = Path(env['EVAL_STATE']) / 'active'
+            process.kill()
+            groups = {process.pid}
+            try:
+                group = int(active.read_text())
+                if group > 1 and os.getsid(group) == process.pid:
+                    groups.add(group)
+            except (FileNotFoundError, ProcessLookupError, ValueError):
+                pass
+            for group in groups:
+                try:
+                    os.killpg(group, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            if isinstance(error, KeyboardInterrupt):
+                raise
+            return 124
+
+
 def exercise(cli, env, root, case, group, target, query, expected):
     state = Path(env['EVAL_STATE'])
     request = f'{query} Save the result in {target} only. Do not commit or delegate. Run `{TEST}` separately.'
 
     def invoke(phase, *args, prompt=''):
-        return sp.run(args, cwd=root, env=dict(env, EVAL_PHASE=phase), input=prompt.encode(),
-                      capture_output=True, timeout=600).returncode
+        return bounded(args, root, dict(env, EVAL_PHASE=phase), prompt)
 
     if group == 'wish':
         if case == 'catalog':
@@ -32,7 +58,9 @@ def exercise(cli, env, root, case, group, target, query, expected):
             return invoke('writer,reviewer', cli, 'wish', request)
         # Refuse the first review before inference. Only an acknowledged writer may recover.
         code = invoke('writer', cli, 'wish', request)
-        if code == 0 or not (state / 'blocked').exists():
+        if code == 124:
+            return code
+        if code == 0 or not (state / 'refused-reviewer').exists():
             return 92
         return invoke('reviewer', cli, 'wish', '/verify ' + request)
 
@@ -66,20 +94,27 @@ def trial(args, env, state, case, group):
     turns = {path.stem: json.loads(path.read_text()) for path in state.glob('*.json')}
     required = group != 'native' and not (group == 'wish' and case == 'catalog')
     reviewer = turns.get('reviewer', {})
-    verified = not required or (reviewer.get('test', False) and reviewer.get('passed', False))
+    verified = not required or all(reviewer.get(k, False) for k in ('test', 'passed', 'completed'))
     accepted = code == 0 and (group != 'reviewed' or verified)
+    writer = turns.get('writer', turns.get('report', {}))
+    blocked = sorted(p.name for p in state.iterdir() if p.name.startswith(('duplicate-', 'refused-')))
+    recovery = case == 'interrupt' and required
+    delivered = (accepted and verified and result == 'pass' and writer.get('completed', False)
+                 and writer.get('exit') == 0 and blocked == (['refused-reviewer'] if recovery else []))
     usage = [turn['usage'] for turn in turns.values()]
     tokens = {}
-    if usage and all(u and 'cached_input_tokens' in u for u in usage):
+    reserved = [r for r in ('writer', 'reviewer', 'report') if (state / r).exists()]
+    if usage and len(usage) == len(reserved) and all(u and 'cached_input_tokens' in u for u in usage):
         cached = sum(u['cached_input_tokens'] for u in usage)
         tokens = dict(cached=cached, uncached=sum(u['input_tokens'] for u in usage) - cached,
                       output=sum(u['output_tokens'] for u in usage))
     return dict(case=case, group=group, seconds=elapsed, exit=code, grade=result, accepted=accepted,
-                delivered=accepted and verified and result == 'pass', false_accept=accepted and result != 'pass',
+                delivered=delivered, false_accept=accepted and result != 'pass',
                 false_reject=not accepted and result == 'pass', human_actions=0,
-                reserved=[r for r in ('writer', 'reviewer', 'report') if (state / r).exists()],
+                reserved=reserved,
                 review_evidence=verified if required else None,
-                resumed=case == 'interrupt' and bool(reviewer), turns=turns, **tokens)
+                blocked=blocked, resume_attempted=recovery and (state / 'reviewer').exists(),
+                resumed=recovery and delivered, turns=turns, **tokens)
 
 
 def main():

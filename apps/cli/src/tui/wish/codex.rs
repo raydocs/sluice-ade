@@ -818,7 +818,8 @@ async fn run_with_history(
         .await
         .map_err(|e| e.to_string())?;
     let stdout = child.stdout.take().ok_or("Missing Codex output")?;
-    let mut lines = BufReader::new(stdout.take(16 * 1024 * 1024)).lines();
+    let bounded = batch.is_some() || role == Role::Report;
+    let mut lines = BufReader::new(stdout.take(if bounded { 16 * 1024 * 1024 } else { u64::MAX })).lines();
     let mut message = String::new();
     let mut report = None;
     let mut checks = Checks::default();

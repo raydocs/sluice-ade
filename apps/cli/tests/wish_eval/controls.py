@@ -7,9 +7,11 @@ from pathlib import Path
 import subprocess as sp
 import sys
 import tempfile
+import time
 import unittest
 
 from cases import fixture, grade, snapshot
+from run import bounded, GATE
 
 
 class Controls(unittest.TestCase):
@@ -18,6 +20,19 @@ class Controls(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / 'repo'
         self.root.mkdir()
+
+    def test_timeout_stops_wish_worker_group(self):
+        state = self.root.parent
+        fake = state / 'stall'
+        fake.write_text('#!/bin/sh\nif [ "$1" = login ]; then echo "Logged in using ChatGPT"; exit; fi\n'
+                        'touch started; sleep 2; touch survived\n')
+        fake.chmod(0o700)
+        env = dict(HOME=str(state), PATH=os.environ['PATH'], EVAL_BIN=str(fake), EVAL_STATE=str(state),
+                   EVAL_PHASE='writer', NEXUS_CODEX_BIN=str(GATE))
+        self.assertEqual(bounded([cli, 'wish', 'Change one value'], self.root, env, '', timeout=1), 124)
+        self.assertTrue((self.root / 'started').exists())
+        time.sleep(1.5)
+        self.assertFalse((self.root / 'survived').exists())
 
     def test_correct_value_does_not_excuse_extra_edits(self):
         target, _, expected = fixture(self.root, 'small')

@@ -54,7 +54,7 @@ def snapshot(root, target):
             continue
         info = path.lstat()
         if stat.S_ISDIR(info.st_mode):
-            files[str(key)] = 'directory'
+            files[str(key)] = info.st_mode
         elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 1 << 20:
             raise ValueError('unexpected file type or size')
         elif str(key) != target:

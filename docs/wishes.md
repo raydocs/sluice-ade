@@ -86,7 +86,7 @@ Each holds up to 512 command characters and 64 KiB of Codex output. Codex can tr
 For larger output, Wish keeps the first 48 KiB and final 16 KiB. Pages contain up to 2,048 characters.
 One-shot commands exit immediately. Neither `/persist on` nor session recovery saves these receipts.
 
-Each Codex run has a 16 MiB event budget. The wave deadline is 30 minutes.
+Code Mode and experimental reports have a 16 MiB event budget per execution. The coding deadline is 30 minutes.
 The initial tools use a 2,048-token output setting. This does not limit the total model spend.
 After a conclusive review failure, one direct repair reuses the writer's report and review evidence. A fresh reviewer checks it.
 If the writer stops with an uncertain outcome, inspect `/status` and your files before resolving it.
