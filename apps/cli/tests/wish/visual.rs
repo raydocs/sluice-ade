@@ -177,6 +177,7 @@ fn desktop_followup(home: &std::path::Path, bin: &std::path::Path) -> Result<(),
     };
     let ready = next();
     assert_eq!(ready["kind"], "ready");
+    assert_eq!(ready["data"]["protocol"], 1);
     let task = &ready["task"];
     let wave = ready["wave"].as_u64().ok_or("missing initial wave")? + 1;
     writeln!(input, "{}", json!({"op":"send","task":task,"text":"/ask claude hi"}))?;
@@ -228,6 +229,7 @@ fn desktop_followup(home: &std::path::Path, bin: &std::path::Path) -> Result<(),
     let failure = next();
     assert_eq!(failure["kind"], "failed", "{failure}");
     assert_eq!(failure["data"]["recovery"]["interrupted"], true);
+    assert_eq!(failure["data"]["recovery"]["checks"], "Independent checks unknown");
     let calls = fs::read(home.join("calls"))?;
     fs::remove_file(&running)?;
     fs::remove_file(home.join("hold"))?;

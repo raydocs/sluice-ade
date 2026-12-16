@@ -687,7 +687,10 @@ impl Journal {
         self.edit(|s| if chat { s.chat = id } else { s.writer = id })
     }
     pub fn pending_review(&self) -> bool {
-        self.0.lock().expect("checkpoint").data.review.is_some()
+        self.review().is_some()
+    }
+    pub(super) fn review(&self) -> Option<Review> {
+        self.0.lock().expect("checkpoint").data.review
     }
     pub fn can_verify(&self, prompt: &str) -> bool {
         self.pending_review()

@@ -760,6 +760,14 @@ impl App {
         self.enqueue(prompt, images, width, now_ms)
     }
 
+    pub(super) fn verify_desktop_wish(&mut self, expected: &str) -> Option<Command> {
+        let prompt = format!("/verify {}", expected.trim());
+        if !self.paused || self.running() || expected.len() > 32_768 || !self.journal.as_ref()?.can_verify(&prompt) {
+            return None;
+        }
+        self.submit(prompt, vec![], 100, 0)
+    }
+
     pub(super) fn resume_desktop_wish(&mut self) -> Option<Command> {
         let (_, text, images) = self.queued.remove(0);
         // A recovery click authorizes one waiting request, never the whole saved queue.

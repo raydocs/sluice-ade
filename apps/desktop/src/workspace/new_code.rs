@@ -914,6 +914,10 @@ impl Workspace {
 
     /// Pick a folder with the system's picker and add it as a project; a new session in it opens once it is added.
     pub(super) fn add_project(&mut self, cx: &mut Context<Self>) {
+        self.pick_local_project(false, cx);
+    }
+
+    pub(super) fn pick_local_project(&mut self, wish: bool, cx: &mut Context<Self>) {
         self.overlay.close_launch_menu();
         if !self.project_scope_ready(cx) {
             self.project_add_refused("Wait for the workspace to open before adding a folder.", cx);
@@ -953,6 +957,17 @@ impl Workspace {
                             {
                                 reason.into()
                             } else if let Some(runner) = &this.runner {
+                                if wish {
+                                    use super::first_connection::Page;
+                                    if !this.is_local()
+                                        || !this.connection_open()
+                                        || !matches!(this.local_mode.connection, Some(Page::Subscriptions))
+                                    {
+                                        return;
+                                    }
+                                    this.local_mode.connection = Some(Page::AddingWish(path.clone()));
+                                    cx.notify();
+                                }
                                 runner.add_project(path, Some(cx.entity_id()));
                                 return;
                             } else {

@@ -349,7 +349,11 @@ impl Workspace {
                 }
                 // A project added from the sidebar or the project menu opens a new session in it.
                 CodeEvent::ProjectAdded {
-                    id, scope, generation, ..
+                    id,
+                    scope,
+                    generation,
+                    origin,
+                    ..
                 } => {
                     if self.project_scope_ready(cx)
                         && self.code_scope.as_deref() == Some(scope.as_str())
@@ -362,13 +366,31 @@ impl Workspace {
                         super::project_clone_here::CloneHere::link(self, &id, cx);
                         // Its head joins the list wherever its order puts it: the list scrolls to it.
                         self.sidebar.edit(cx, |sidebar, cx| sidebar.reveal(&id, cx));
+                        let wish = if origin == Some(cx.entity_id())
+                            && self.is_local()
+                            && self.connection_open()
+                            && let Some(super::first_connection::Page::AddingWish(path)) = &self.local_mode.connection
+                        {
+                            Some(super::first_connection::Page::OpeningWish(id.clone(), path.clone()))
+                        } else {
+                            None
+                        };
                         self.open_new_code_in(id, window, cx);
+                        if let Some(page) = wish {
+                            self.show_first_connection(page, window, cx);
+                        }
                     } else {
                         self.project_add_refused("The project was added, but the active workspace changed.", cx);
                     }
                 }
                 CodeEvent::ProjectAddFailed { error, .. } => {
                     self.groups.link_next_added = None;
+                    if matches!(
+                        self.local_mode.connection,
+                        Some(super::first_connection::Page::AddingWish(_))
+                    ) {
+                        self.show_first_connection(super::first_connection::Page::Subscriptions, window, cx);
+                    }
                     self.show_project_add_failure(&error, cx)
                 }
                 CodeEvent::Cloned(cloned) => self.cloned(cloned, window, cx),

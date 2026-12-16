@@ -89,6 +89,15 @@ pub(crate) fn start_first_turn_from_added_projects(
         .expect("Open a folder in the Local sidebar");
     cx.simulate_click(open_folder.center(), Modifiers::default());
     assert!(app.did_prompt_for_paths(), "Open a folder must show the folder picker");
+    app.simulate_path_prompt_response(|_| None);
+    cx.run_until_parked();
+    draw(&mut cx);
+    let wish = cx.debug_bounds("local-wish").expect("Wish in the subscription chooser");
+    cx.simulate_click(wish.center(), Modifiers::default());
+    assert!(
+        app.did_prompt_for_paths(),
+        "Wish must open the picker without a project"
+    );
     app.simulate_path_prompt_response(|options| {
         assert!(options.directories && !options.files && !options.multiple);
         Some(vec![folder.to_path_buf()])
@@ -110,7 +119,8 @@ pub(crate) fn start_first_turn_from_added_projects(
         assert!(workspace.projects.iter().any(|entry| entry.id == project));
         assert!(matches!(workspace.view, View::NewCode));
         assert_eq!(workspace.code_form.project.as_ref(), Some(&project));
-        assert!(!workspace.connection_open());
+        assert!(matches!(&workspace.local_mode.connection, Some(Page::Wish { project: id, .. }) if id == &project));
+        workspace.show_first_session(window, cx);
         workspace.open_project_dialog(None, window, cx);
     });
     draw(&mut cx);

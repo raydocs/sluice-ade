@@ -68,7 +68,7 @@ fn signed_out_first_connection_finishes_each_local_turn() {
                     .args([
                         "--ignored",
                         "--exact",
-                        "code_run::tests::service::first_connection::signed_out_first_connection_finishes_each_local_turn",
+                        "workspace::first_connection::service_tests::signed_out_first_connection_finishes_each_local_turn",
                     ])
                     .env(CHILD, format!("{owner}:{mode}"))
                     .env("NEXUS_BYO_PROVIDERS", if mode == "flag-off" { "0" } else { "1" })
@@ -93,6 +93,14 @@ fn signed_out_first_connection_finishes_each_local_turn() {
 
     let selection = std::env::var(CHILD).unwrap();
     let (owner, mode) = selection.split_once(':').unwrap();
+    // GPUI test agents ignore environment overrides. Install fixtures on this child's private PATH.
+    let bin = test_agents::bin();
+    process::write_fake_script(&bin.join("sluice"), "#!/bin/sh\nexit 1\n");
+    std::fs::copy(built("NEXUS_FAKE_CLAUDE_BIN"), bin.join("claude")).unwrap();
+    std::fs::copy(built("NEXUS_OPENCODE_BIN"), bin.join("opencode")).unwrap();
+    if std::env::var_os("NEXUS_FAKE_CODEX_BIN").is_some() {
+        std::fs::copy(built("NEXUS_FAKE_CODEX_BIN"), bin.join("codex")).unwrap();
+    }
     let data = root("first-connection");
     let repo = data.join("repo");
     std::fs::create_dir_all(&repo).unwrap();

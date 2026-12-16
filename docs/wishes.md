@@ -3,19 +3,30 @@
 Use `sluice wish` in a terminal to compare documents locally or request changes in a trusted project.
 Build the CLI with `cargo build --locked -p nexus-cli`.
 Run `target/debug/sluice wish` from the repository root.
-For Desktop, install the matching `sluice` executable in an absolute directory on Desktop's `PATH`. Restart Desktop after installation.
-Select a trusted local project in New session. Choose Use existing subscriptions, then Sluice Wish.
+Desktop needs a matching `sluice` CLI in addition to Codex. Run this from the matching source checkout:
+
+```sh
+cargo install --locked --path apps/cli --root ~/.local --bin sluice
+```
+
+Desktop checks absolute PATH entries and standard locations including `~/.local/bin` and `~/.cargo/bin`.
+Use `codex login` with ChatGPT. Choose Use existing subscriptions, then Sluice Wish.
+Without a project, choose a trusted local folder in the picker. Wish opens in that folder.
 Press Ctrl+K or Cmd+K to find Sluice Wish or Switch connection. Remote and shared sessions cannot launch Wish.
 The local workspace skips setup after you choose a CLI subscription. Advanced setup configures keys and custom model servers.
 Paste one screenshot up to 5 MiB and type your goal. Press Enter. Send refinements while the writer works.
 Compare the reference and latest review image. Select Show details for the checks. Stop cancels the active wave.
 Keep editing your unsent draft while sending pauses. Desktop keeps its screenshot in memory until you close Wish.
+If a request loses confirmation while you type, select Switch drafts to inspect both drafts before discarding either.
+Check the queue before sending again. An unconfirmed request might already have started.
 The previous comparison shows an earlier wave. It does not verify the current files or supply the next reference.
 Check processes and edits before selecting Acknowledge without retry. Review waiting items before sending the draft.
 Desktop accepts plain requests and `/new`. The local `sluice wish --stdio` process owns the project queue and checkpoint.
-After a disconnect, inspect your files and run `sluice wish /status` in the project. Desktop never resends requests automatically.
-Close the terminal session before reopening Desktop Wish. Check running processes before acknowledging an interrupted write.
-Acknowledging never retries that write. For an interrupted review, close Wish and use `/verify` before skipping review.
+After a disconnect, select Show local diff to inspect tracked edits since HEAD, including unrelated changes.
+Check untracked files separately. Select Reconnect without resending to read the checkpoint and independent check status.
+Check running processes before acknowledging an interrupted write. Acknowledging never retries that write.
+If the writer finished, enter the expected result in the reviewer field and select Continue review only.
+This runs `/verify` with your subscription. It sends neither your draft nor images. Skipping review leaves the result unverified.
 Remove the next waiting item or continue its saved text once. Each remaining item needs a separate choice.
 During execution, select Save next queued text locally before sending a self-contained request to retain it across restarts.
 This saves eligible text in the local checkpoint without enabling Codex history. Never include secrets. Filters can miss them.
