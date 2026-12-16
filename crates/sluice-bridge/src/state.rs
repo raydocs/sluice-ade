@@ -300,6 +300,8 @@ pub struct ChatMessageRecord {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatSessionRecord {
+    #[serde(skip)]
+    pub(crate) turn: Arc<Mutex<()>>,
     #[serde(default)]
     pub scope: String,
     pub id: String,

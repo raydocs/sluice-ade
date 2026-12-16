@@ -55,7 +55,7 @@ pub enum Retry {
 
 /// Whether an answer says the model is busy: HTTP 429 or 529, or the code `overloaded`.
 pub fn busy_model(status: u16, code: Option<&str>) -> bool {
-    matches!(status, 429 | 529) || code == Some("overloaded")
+    matches!(status, 429 | 529) || (status != 402 && code == Some("overloaded"))
 }
 
 /// One send's tries at a busy model.
@@ -202,5 +202,6 @@ mod tests {
         assert!(!busy_model(503, None));
         assert!(!busy_model(500, Some("internal")));
         assert!(!busy_model(402, Some("budget_exceeded")));
+        assert!(!busy_model(402, Some("overloaded")));
     }
 }

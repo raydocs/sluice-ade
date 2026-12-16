@@ -100,6 +100,7 @@ Use the signed-in Portal for account totals. Official provider plans keep their 
 Desktop shows remaining quota separately from local activity. It marks missing figures as unavailable.
 When the default bridge returns HTTP 402 before acceptance, Chat offers **View billing** without retrying.
 Chat restores the direct draft or holds the queued request. The bridge excludes rejected questions from later turns.
+While a turn runs, the bridge returns HTTP 409 for another send or rewind in that chat.
 
 ## 3. Thin-Fork & Safety Guardrails
 

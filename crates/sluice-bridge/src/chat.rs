@@ -82,6 +82,7 @@ pub async fn create_session(
         .unwrap_or("New Chat")
         .to_string();
     let session = ChatSessionRecord {
+        turn: Default::default(),
         scope,
         id: id.clone(),
         title,
@@ -205,6 +206,13 @@ pub async fn rewind_session(
     let Some(session) = inner.chat_sessions.iter_mut().find(|s| s.id == id && s.scope == scope) else {
         return api_error(StatusCode::NOT_FOUND, "session_not_found", "Chat session not found.");
     };
+    let Ok(_turn) = session.turn.clone().try_lock_owned() else {
+        return api_error(
+            StatusCode::CONFLICT,
+            "chat_busy",
+            "Wait for the current answer before rewinding.",
+        );
+    };
     let Some(idx) = session.messages.iter().position(|m| m.id == body.message_id) else {
         return api_error(StatusCode::NOT_FOUND, "message_not_found", "Target message not found.");
     };
@@ -289,11 +297,20 @@ pub async fn send_message(
     };
     let question_json = message_to_json(&question_record);
 
+    let turn;
     let history_messages: Vec<Value> = {
         let inner = state.inner.lock().await;
         let Some(session) = inner.chat_sessions.iter().find(|s| s.id == id && s.scope == scope) else {
             return api_error(StatusCode::NOT_FOUND, "session_not_found", "Chat session not found.");
         };
+        let Ok(guard) = session.turn.clone().try_lock_owned() else {
+            return api_error(
+                StatusCode::CONFLICT,
+                "chat_busy",
+                "Wait for the current answer before sending again.",
+            );
+        };
+        turn = guard;
         session
             .messages
             .iter()
@@ -361,7 +378,7 @@ pub async fn send_message(
     let upstream = crate::proxy::tracked_stream(state.clone(), scope, "chat", resolved_model.clone(), upstream_resp);
     let stream = build_chat_sse_stream(
         state,
-        id,
+        (id, turn),
         resolved_model,
         requested_model,
         question_json,
@@ -377,7 +394,7 @@ pub async fn send_message(
 
 fn build_chat_sse_stream(
     state: BridgeState,
-    session_id: String,
+    (session_id, turn): (String, tokio::sync::OwnedMutexGuard<()>),
     model: String,
     requested_model: Option<String>,
     question_json: Value,
@@ -447,6 +464,7 @@ fn build_chat_sse_stream(
             summary
         };
 
+        drop(turn);
         let final_ev = format!(
             "data: {}\n\ndata: [DONE]\n\n",
             json!({ "nexus": { "session": session_json, "message": answer_json } })

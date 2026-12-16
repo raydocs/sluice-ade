@@ -114,7 +114,7 @@ impl Account {
         );
         let local = [row(
             "Recent calls".into(),
-            "On this device for this account".into(),
+            "For this key among the last 500 requests on this device".into(),
             calls,
         )]
         .into_iter()
