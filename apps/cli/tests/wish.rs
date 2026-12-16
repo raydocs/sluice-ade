@@ -175,6 +175,7 @@ fn interrupted_wish_never_replays_and_continues_only_the_named_writer() -> std::
     ] {
         assert!(Command::new("git").current_dir(&a).args(args).status()?.success());
     }
+    fs::write(a.join(".git/info/exclude"), "/input\n")?;
     let bin = root.join("codex");
     fs::write(
         &bin,

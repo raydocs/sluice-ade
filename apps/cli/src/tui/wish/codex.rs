@@ -263,6 +263,9 @@ pub(super) async fn deliver(
         }
         note("Independent review only · read-only".into());
         let before = super::session::artifact(cwd);
+        if before.as_deref() == Some(super::session::INCOMPLETE) {
+            return Err("Cannot verify all workspace files. Inspect /status before retrying.".into());
+        }
         let verdict = review(&bin, cwd, request, files, None).await?.0;
         if before != super::session::artifact(cwd)
             || journal.is_some_and(|j| j.pending_review() && j.changed_since_write())

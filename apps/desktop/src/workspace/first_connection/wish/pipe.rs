@@ -12,7 +12,7 @@ use std::sync::{
 };
 
 pub(super) enum Input {
-    Send(String, String, Option<Arc<Vec<u8>>>, bool),
+    Send(String, String, Option<Arc<Vec<u8>>>, bool, Option<u64>),
     Recover(String, u64, &'static str, Option<u64>, Option<String>),
     Evidence(String, u64, u64, u64),
     Stop(String, u64),
@@ -65,8 +65,8 @@ pub(super) fn open(path: PathBuf) -> (SyncSender<Input>, mpsc::Receiver<Result<E
         std::thread::spawn(move || {
             for input in rx {
                 let request = match input {
-                    Input::Send(task, text, image, save) => {
-                        json!({"op":"send","task":task,"text":text,"save":save,"image":image.map(|b|STANDARD.encode(&*b))})
+                    Input::Send(task, text, image, save, after_failure) => {
+                        json!({"op":"send","task":task,"text":text,"save":save,"after_failure":after_failure,"image":image.map(|b|STANDARD.encode(&*b))})
                     }
                     Input::Recover(task, wave, action, waiting, version) => {
                         json!({"op":"recover","task":task,"wave":wave,"action":action,"waiting":waiting,"version":version})

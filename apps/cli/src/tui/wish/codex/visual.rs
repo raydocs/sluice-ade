@@ -66,6 +66,13 @@ pub(super) async fn check_account(bin: &Path, expected: Option<[u8; 32]>) -> Res
 }
 
 impl Task {
+    pub(in crate::tui::wish) fn forget_request(&mut self) {
+        *self = Self {
+            account: self.account,
+            ..Self::default()
+        };
+    }
+
     pub(super) async fn prepare(
         &mut self,
         bin: &Path,

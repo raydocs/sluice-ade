@@ -140,6 +140,52 @@ pub(super) fn retainable(prompt: &str) -> bool {
             .any(|s| s.len() >= 24)
 }
 
+// A missing Git baseline and an incomplete scan have different recovery semantics.
+pub(super) const INCOMPLETE: &str = "Cannot verify all workspace files";
+
+fn hash_untracked(folder: &Path, status: &[u8], digest: &mut Sha256) -> Option<()> {
+    let mut paths = status
+        .split(|b| *b == 0)
+        .filter_map(|entry| entry.strip_prefix(b"?? "))
+        .peekable();
+    if paths.peek().is_none() {
+        return Some(());
+    }
+    let root = Repository::checkout(folder)?.canonicalize().ok()?;
+    let mut budget = 256_u64 << 20;
+    for name in paths {
+        #[cfg(unix)]
+        let path = root.join(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(name));
+        #[cfg(not(unix))]
+        let path = root.join(std::str::from_utf8(name).ok()?);
+        if !path.parent()?.canonicalize().ok()?.starts_with(&root) {
+            return None;
+        }
+        let meta = path.symlink_metadata().ok()?;
+        let mut content = Sha256::new();
+        if meta.is_symlink() {
+            content.update(b"link");
+            content.update(fs::read_link(path).ok()?.as_os_str().as_encoded_bytes());
+        } else if meta.is_file() {
+            use std::io::Read;
+            budget = budget.checked_sub(meta.len())?;
+            content.update(b"file");
+            let mut file = File::open(path).ok()?.take(meta.len() + 1);
+            let mut buffer = [0; 16384];
+            while let n @ 1.. = file.read(&mut buffer).ok()? {
+                content.update(&buffer[..n]);
+            }
+            if file.limit() != 1 {
+                return None;
+            }
+        } else {
+            return None;
+        }
+        digest.update(content.finalize());
+    }
+    Some(())
+}
+
 pub(super) fn artifact(folder: &Path) -> Option<String> {
     let git = |args: &[&str]| {
         let output = std::process::Command::new("git")
@@ -150,11 +196,26 @@ pub(super) fn artifact(folder: &Path) -> Option<String> {
         output.status.success().then_some(output.stdout)
     };
     let head = git(&["rev-parse", "--verify", "HEAD"])?;
-    let status = git(&["--no-optional-locks", "status", "--porcelain", "-z"])?;
+    let Some(status) = git(&[
+        "--no-optional-locks",
+        "status",
+        "--porcelain",
+        "--no-renames",
+        "--untracked-files=all",
+        "-z",
+    ]) else {
+        return Some(INCOMPLETE.into());
+    };
     let mut digest = Sha256::new();
     digest.update(&head);
     digest.update(&status);
-    digest.update(git(&["diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"])?);
+    if hash_untracked(folder, &status, &mut digest).is_none() {
+        return Some(INCOMPLETE.into());
+    }
+    let Some(diff) = git(&["diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"]) else {
+        return Some(INCOMPLETE.into());
+    };
+    digest.update(diff);
     let revision = std::str::from_utf8(&head).ok()?.trim();
     if !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
@@ -425,7 +486,9 @@ impl Journal {
         if let Some(check) = &s.artifact {
             lines.push(format!("Checkpoint: {check}"));
             let current = artifact(&s.folder);
-            if current.as_ref() != Some(check) {
+            if current.as_deref() == Some(INCOMPLETE) {
+                lines.push("Cannot verify workspace. Check unreadable files and the 256 MiB untracked limit.".into());
+            } else if current.as_ref() != Some(check) {
                 lines.push("Workspace changed since checkpoint. Inspect git status and git diff.".into());
                 if !s.active
                     && !s.waiting.is_empty()
@@ -537,9 +600,13 @@ impl Journal {
     ) -> io::Result<()> {
         if start.is_some() {
             let mut file = self.0.lock().expect("checkpoint");
+            // The first writer can stop before it produces a review checkpoint.
+            if file.data.wave == 0 && file.data.artifact.is_none() {
+                file.data.artifact = artifact(&file.data.folder);
+            }
             if (!file.data.waiting.is_empty() || file.data.review.is_some())
                 && let Some(expected) = &file.data.artifact
-                && artifact(&file.data.folder).as_ref() != Some(expected)
+                && (expected == INCOMPLETE || artifact(&file.data.folder).as_ref() != Some(expected))
             {
                 return Err(Error::other(
                     "Workspace changed since checkpoint. Inspect edits, then resolve or drop stale work.",
@@ -624,13 +691,14 @@ impl Journal {
 
     pub(super) fn changed_since_write(&self) -> bool {
         let file = self.0.lock().expect("checkpoint");
-        file.data.artifact.is_some() && artifact(&file.data.folder) != file.data.artifact
+        file.data.artifact.as_deref() == Some(INCOMPLETE)
+            || file.data.artifact.is_some() && artifact(&file.data.folder) != file.data.artifact
     }
 
     pub(super) fn changed_version(&self) -> Option<String> {
         let file = self.0.lock().expect("checkpoint");
         let expected = file.data.artifact.as_ref()?;
-        artifact(&file.data.folder).filter(|v| v != expected)
+        artifact(&file.data.folder).filter(|v| v != expected && v != INCOMPLETE)
     }
 
     pub fn progress(&self, stage: &str, finished: bool, check: bool) -> io::Result<()> {
