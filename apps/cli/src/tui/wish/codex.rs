@@ -383,7 +383,6 @@ async fn implement(
                 }
                 return Ok(format!("{summary}\n\n{evidence}"));
             }
-            Err(reason) if checks.failure.is_none() && !checks.passed => return Err(reason),
             Err(reason) => {
                 failure = checks.failure;
                 feedback = reason;
@@ -416,10 +415,17 @@ async fn review(
     review_stage(Review::NotStarted)?;
     let (verdict, checks) = run_with_history(bin, cwd, &review, files, Role::Reviewer, None, batch).await?;
     let evidence = checks.evidence.join("\n");
-    if verdict.lines().next() == Some("PASS") && checks.passed && !checks.failed {
+    let decision = verdict.lines().next();
+    let verified = checks.passed && !checks.failed;
+    if decision == Some("PASS") && verified {
         return Ok((Ok(format!("{verdict}\n{evidence}")), checks));
     }
     review_stage(Review::Failed)?;
+    if checks.failure.is_none() && !(decision == Some("FAIL") && verified) {
+        return Err(format!(
+            "Inconclusive review. Use /verify before further edits:\n{verdict}\n{evidence}"
+        ));
+    }
     Ok((
         Err(format!(
             "Review did not pass or lacked a successful check:\n{verdict}\n{evidence}"

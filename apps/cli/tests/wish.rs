@@ -28,12 +28,20 @@ case "$*" in
   *read-only*--ephemeral*)
     case "$MODE" in
       guard) exit 90;;
+      no_check) echo '{"type":"item.completed","item":{"type":"agent_message","text":"PASS"}}'
+        echo '{"type":"turn.completed"}'; exit 0;;
+      missing_exit) echo '{"type":"item.completed","item":{"type":"command_execution","command":"node --test check.js"}}';;
       blocked) echo '{"type":"item.completed","item":{"type":"agent_message","text":"FAIL: cannot run tests"}}'
         echo '{"type":"turn.completed"}'; exit 0;;
       failed) echo '{"type":"turn.failed"}'; exit 1;;
       lost) echo '{"type":"turn.started"}'; exit 1;;
     esac
     node --test --test-reporter=tap check.js > result
+    if test "$MODE" = unclear; then
+      echo '{"type":"item.completed","item":{"type":"command_execution","command":"node --test check.js","exit_code":0,"aggregated_output":"# pass 1"}}'
+      echo '{"type":"item.completed","item":{"type":"agent_message","text":"Probably OK"}}'
+      echo '{"type":"turn.completed"}'; exit 0
+    fi
     printf '{"type":"item.completed","item":{"type":"command_execution","command":"node --test --test-reporter=tap check.js","exit_code":0,"aggregated_output":"%s"}}\n' "$(grep '^# pass' result)";;
   *read-only*features.shell_tool=false*)
     test "$PWD" != "$HOME"
@@ -122,12 +130,22 @@ echo '{"type":"turn.completed"}'
             .count(),
         1
     );
+    for (i, mode) in ["no_check", "unclear", "missing_exit"].iter().enumerate() {
+        assert!(run("new change", mode, 1).contains("/verify"));
+        run("/verify test", "pass", 0);
+        assert_eq!(
+            fs::read_to_string(root.join("calls"))?
+                .matches("workspace-write")
+                .count(),
+            i + 2
+        );
+    }
     assert!(run("new change", "blocked", 1).contains("review failed"));
     assert_eq!(
         fs::read_to_string(root.join("calls"))?
             .matches("workspace-write")
             .count(),
-        2
+        5
     );
     Ok(())
 }
