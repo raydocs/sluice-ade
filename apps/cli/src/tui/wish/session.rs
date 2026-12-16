@@ -40,15 +40,23 @@ pub(super) enum Review {
     Unconfirmed,
     Interrupted,
     Failed,
+    Unavailable,
+    MissingTest,
+    MissingResult,
+    InvalidVerdict,
 }
 
 impl Review {
-    fn description(self) -> &'static str {
+    pub(super) fn description(self) -> &'static str {
         match self {
             Self::NotStarted => "review not started",
             Self::Unconfirmed => "review start unconfirmed",
             Self::Interrupted => "review outcome unknown",
             Self::Failed => "review failed",
+            Self::Unavailable => "review unavailable · Codex turn failed",
+            Self::MissingTest => "unverified · no recognized standalone test command",
+            Self::MissingResult => "unverified · missing test exit or nonempty suite output",
+            Self::InvalidVerdict => "unverified · expected PASS or FAIL alone on the first line",
         }
     }
 }
