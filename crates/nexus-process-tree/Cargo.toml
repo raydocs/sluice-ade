@@ -12,11 +12,11 @@ homepage.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 # Another process's environment (sysctl KERN_PROCARGS2), its start time (proc_pidinfo) and the list of processes
 # (proc_listallpids).
-libc = "=0.2.191"
+libc = "=0.2.192"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The parent-death signal (prctl PR_SET_PDEATHSIG), and PR_SET_DUMPABLE.
-libc = "=0.2.191"
+libc = "=0.2.192"
 
 [target.'cfg(windows)'.dependencies]
 # The Job Object that holds a run's process tree, and a child on a restricted token (src/restricted.rs).
